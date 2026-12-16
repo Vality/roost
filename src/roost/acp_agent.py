@@ -1,0 +1,327 @@
+"""ACP (Agent Client Protocol) endpoint over stdio.
+
+Implements the `Agent` interface from the `agent-client-protocol` SDK: an editor
+or harness client launches `roost acp` as a subprocess, calls initialize,
+new_session, prompt and cancel, and receives `session/update` notifications as
+the room's birds produce messages and tool activity.
+
+ACP sessions share the same room/feed as the HTTP API: a prompt posts a human
+message to the channel bound to that session; the triggered bird(s) run; their
+feed messages are streamed back as agent_message_chunk / agent_thought_chunk /
+tool_call updates.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import uuid
+from dataclasses import dataclass, field
+from typing import Any
+
+from .core import Roost
+from .models import ContentBlock, Message, utcnow
+
+log = logging.getLogger("roost.acp")
+
+try:  # the SDK is a hard dependency, but keep imports resilient for docs/tests
+    import acp
+    from acp import AgentSideConnection
+    from acp.schema import (AgentCapabilities, AgentMessageChunk, AgentThoughtChunk,
+                            AvailableCommandsUpdate, AvailableCommand, InitializeResponse,
+                            NewSessionResponse, PromptCapabilities, PromptResponse,
+                            SessionNotification, ToolCallProgress, ToolCallStart,
+                            TextContentBlock, ImageContentBlock)
+except Exception:  # pragma: no cover
+    acp = None  # type: ignore
+
+
+@dataclass
+class AcpSession:
+    session_id: str
+    cwd: str
+    channel: str = "general"
+    # ids of birds currently being awaited for this session's prompts
+    waiting_bird: str | None = None
+    last_message_id: int = 0
+    # event queue consumed by the prompt loop
+    update_sent: int = 0
+
+
+def _block_from_acp(block: Any) -> ContentBlock | None:
+    """Convert an ACP prompt content block into a Roost ContentBlock."""
+    btype = getattr(block, "type", None) or (block.get("type") if isinstance(block, dict) else None)
+    if isinstance(block, dict):
+        d = block
+    else:
+        d = block.model_dump() if hasattr(block, "model_dump") else {}
+    if btype == "text":
+        return ContentBlock(type="text", text=str(d.get("text", "")))
+    if btype == "image":
+        return ContentBlock(type="image", data=d.get("data"), mime_type=d.get("mimeType") or d.get("mime_type"))
+    if btype == "audio":
+        return ContentBlock(type="audio", data=d.get("data"), mime_type=d.get("mimeType") or d.get("mime_type"))
+    if btype == "resource_link" or btype == "resource":
+        res = d.get("resource") or d
+        return ContentBlock(type="text", text=str(res.get("text") or res.get("uri") or ""))
+    return None
+
+
+class RoostAcpAgent:
+    """The ACP `Agent` implementation bound to one Roost."""
+
+    def __init__(self, roost: Roost):
+        self.roost = roost
+        self.conn: Any = None
+        self.sessions: dict[str, AcpSession] = {}
+        self._session_tasks: dict[str, asyncio.Task] = {}
+        self._events: dict[str, asyncio.Queue] = {}
+        self._feed_subscribed = False
+        self._last_emitted_msg_id = 0
+
+    # --- ACP lifecycle ----------------------------------------------------------------
+
+    def on_connect(self, conn: Any) -> None:
+        """Called by the SDK when the connection is wired; keep it for session updates."""
+        self.conn = conn
+
+    async def initialize(self, protocol_version: int | str = 1,
+                         client_capabilities: Any = None, client_info: Any = None,
+                         **kwargs: Any) -> Any:
+        return InitializeResponse(
+            protocol_version=int(protocol_version) if str(protocol_version).isdigit() else 1,
+            agent_capabilities=AgentCapabilities(
+                load_session=False,
+                prompt_capabilities=PromptCapabilities(image=True, audio=True,
+                                                       embedded_context=False),
+            ),
+            agent_info=None,
+        )
+
+    async def new_session(self, cwd: str, additional_directories: list[str] | None = None,
+                          mcp_servers: Any = None, system_prompt: Any = None,
+                          config_options: Any = None, **kwargs: Any) -> Any:
+        sid = f"roost-{uuid.uuid4().hex[:12]}"
+        # A session is bound to the `general` channel by default; a cwd matching a
+        # configured channel's cwd selects that channel instead.
+        channel = "general"
+        for c in self.roost.cfg.channels:
+            if c.cwd and c.cwd == cwd:
+                channel = c.id
+                break
+        self.sessions[sid] = AcpSession(session_id=sid, cwd=cwd, channel=channel)
+        self._events[sid] = asyncio.Queue()
+        self._ensure_feed_subscription()
+        session = self.sessions[sid]
+        session.last_message_id = self.roost.store.message_watermark()
+        # advertise available commands
+        await self._send_commands(sid)
+        return NewSessionResponse(session_id=sid)
+
+    async def prompt(self, session_id: str, prompt: list[Any], **kwargs: Any) -> Any:
+        session = self.sessions.get(session_id)
+        if session is None:
+            # tolerate clients that prompt a fresh id: create a session on the fly
+            session = AcpSession(session_id=session_id, cwd=kwargs.get("cwd", "."))
+            self.sessions[session_id] = session
+            self._events[session_id] = asyncio.Queue()
+            self._ensure_feed_subscription()
+        text_parts: list[str] = []
+        content: list[ContentBlock] = []
+        for blk in prompt or []:
+            cb = _block_from_acp(blk)
+            if cb is None:
+                continue
+            content.append(cb)
+            if cb.type == "text" and cb.text:
+                text_parts.append(cb.text)
+        text = "\n".join(p for p in text_parts if p).strip()
+        if not text and content:
+            text = "[multimodal message]"
+        q = self._events[session_id]
+        # drain stale events
+        while not q.empty():
+            try:
+                q.get_nowait()
+            except asyncio.QueueEmpty:
+                break
+        out = await self.roost.post_message(text, channel=session.channel, content=content or None,
+                                            author=self.roost.cfg.human_name or "operator")
+        triggered = out.get("triggered") or []
+        # A command returns a reply directly — stream it as the agent message
+        if out.get("command"):
+            if out.get("reply"):
+                await self._send_chunk(session_id, "agent_message_chunk", out["reply"])
+            return PromptResponse(stop_reason="end_turn")
+        # Wait for the triggered bird(s) to finish their activation, streaming activity as it arrives.
+        if triggered:
+            await self._wait_for_birds(session_id, triggered, timeout=self._await_timeout())
+        # Also stream anything the birds posted further (e.g. triggered each other) for a short beat.
+        await self._flush_feed(session_id)
+        return PromptResponse(stop_reason="end_turn")
+
+    async def cancel(self, session_id: str, **kwargs: Any) -> None:
+        session = self.sessions.get(session_id)
+        if session and session.waiting_bird:
+            self.roost.runner.request_cancel(session.waiting_bird)
+
+    # --- helpers ----------------------------------------------------------------------
+
+    def _await_timeout(self) -> float:
+        return max(5.0, float(self.roost.cfg.run.activation_seconds) + 15.0)
+
+    def _ensure_feed_subscription(self) -> None:
+        if self._feed_subscribed:
+            return
+        self._feed_subscribed = True
+
+        def cb(ev: dict[str, Any]):
+            if ev.get("kind") == "message":
+                m = ev.get("message") or {}
+                try:
+                    mid = int(m.get("id") or 0)
+                except (TypeError, ValueError):
+                    mid = 0
+                if mid <= self._last_emitted_msg_id:
+                    return
+                self._last_emitted_msg_id = mid
+                # put on every session queue; prompt loops filter by channel
+                for sid, q in self._events.items():
+                    try:
+                        q.put_nowait(("message", m))
+                    except asyncio.QueueFull:
+                        pass
+            elif ev.get("kind") == "activity":
+                bid = ev.get("bird_id")
+                for sid, q in self._events.items():
+                    try:
+                        q.put_nowait(("activity", ev))
+                    except asyncio.QueueFull:
+                        pass
+
+        self.roost.subscribe(cb)
+
+    async def _send_chunk(self, session_id: str, kind: str, text: str, **meta: Any) -> None:
+        if self.conn is None:
+            return
+        try:
+            if kind == "agent_thought_chunk":
+                update = AgentThoughtChunk(content=TextContentBlock(text=text))
+            else:
+                update = AgentMessageChunk(content=TextContentBlock(text=text))
+            await self.conn.session_update(session_id=session_id, update=update)
+        except Exception:
+            log.debug("acp session_update failed", exc_info=True)
+
+    async def _send_tool(self, session_id: str, ev: dict[str, Any]) -> None:
+        if self.conn is None:
+            return
+        try:
+            tool = ev.get("tool", "")
+            if ev.get("activity") == "tool_call":
+                update = ToolCallStart(toolCallId=f"{ev.get('bird_id')}-{uuid.uuid4().hex[:6]}",
+                                       title=f"{ev.get('bird_id')}: {tool}",
+                                       name=tool, kind="other", status="in_progress",
+                                       rawInput=ev.get("args"))
+                await self.conn.session_update(session_id=session_id, update=update)
+        except Exception:
+            log.debug("acp tool update failed", exc_info=True)
+
+    async def _send_commands(self, session_id: str) -> None:
+        if self.conn is None:
+            return
+        try:
+            cmds = [AvailableCommand(name=c, description=d) for c, d in [
+                ("help", "List roost commands"), ("status", "Show bird health"),
+                ("pause", "Pause all birds"), ("resume", "Resume all birds"),
+                ("mission", "Get/set the mission"), ("mode", "Get/set the run mode"),
+            ]]
+            await self.conn.session_update(sessionId=session_id,
+                                           update=AvailableCommandsUpdate(available_commands=cmds))
+        except Exception:
+            log.debug("acp commands update failed", exc_info=True)
+
+    async def _flush_feed(self, session_id: str) -> None:
+        session = self.sessions[session_id]
+        rows = self.roost.store.list_messages(channel=session.channel,
+                                              since_id=session.last_message_id)
+        for m in rows:
+            if m.author_type == "bird":
+                await self._send_chunk(session_id, "agent_message_chunk",
+                                       f"[{m.author_name}] {m.text}")
+            session.last_message_id = max(session.last_message_id, m.id or 0)
+
+    async def _wait_for_birds(self, session_id: str, bird_ids: list[str], timeout: float) -> None:
+        """Stream activity for the awaited birds until their activations finish."""
+        session = self.sessions[session_id]
+        q = self._events[session_id]
+        alive = set(bird_ids)
+        session.waiting_bird = next(iter(alive), None)
+        deadline = asyncio.get_event_loop().time() + timeout
+        while asyncio.get_event_loop().time() < deadline:
+            # done when no bird is locked (running) and there is nothing queued
+            running = {b for b in alive if self.roost.runner.lock(b).locked()}
+            try:
+                kind, payload = await asyncio.wait_for(q.get(), timeout=0.2)
+            except asyncio.TimeoutError:
+                if not running and q.empty():
+                    break
+                continue
+            if kind == "message":
+                m = payload
+                if m.get("channel") != session.channel:
+                    continue
+                mid = int(m.get("id") or 0)
+                if mid <= session.last_message_id:
+                    continue
+                session.last_message_id = mid
+                if m.get("author_type") == "system":
+                    await self._send_chunk(session_id, "agent_message_chunk", m.get("text", ""))
+                else:
+                    await self._send_chunk(session_id, "agent_message_chunk",
+                                           f"[{m.get('author_name')}] {m.get('text')}")
+            elif kind == "activity":
+                ev = payload
+                if ev.get("bird_id") not in alive:
+                    continue
+                act = ev.get("activity")
+                if act == "thought" and ev.get("text"):
+                    await self._send_chunk(session_id, "agent_thought_chunk", ev["text"])
+                elif act == "tool_call":
+                    await self._send_tool(session_id, ev)
+                elif act == "activation_end":
+                    alive.discard(ev.get("bird_id"))
+        session.waiting_bird = None
+
+
+async def run_acp_stdio(roost: Roost, input_stream: Any = None,
+                        output_stream: Any = None) -> Any:
+    """Serve ACP over stdio (or the supplied streams) for the given Roost.
+
+    Returns the Agent instance. Uses the SDK's `run_agent`, which constructs the
+    AgentSideConnection and calls `on_connect` on the agent so it can send
+    `session/update` notifications.
+    """
+    if acp is None:  # pragma: no cover
+        raise RuntimeError("agent-client-protocol is not installed")
+    agent = RoostAcpAgent(roost)
+    kwargs = {}
+    if input_stream is not None:
+        kwargs["input_stream"] = input_stream
+        kwargs["output_stream"] = output_stream
+    await acp.run_agent(agent, **kwargs)  # type: ignore[arg-type]
+    return agent
+
+
+async def make_acp_connection(roost: Roost, reader: Any, writer: Any) -> tuple[RoostAcpAgent, Any]:
+    """Create an AgentSideConnection on given asyncio streams (used by tests).
+
+    Convention (matching the SDK): `reader` is the stream the agent READS client
+    messages from; `writer` is the stream it WRITES to the client. The SDK's
+    AgentSideConnection takes (agent, input_stream=StreamWriter, output_stream=StreamReader).
+    """
+    if acp is None:  # pragma: no cover
+        raise RuntimeError("agent-client-protocol is not installed")
+    agent = RoostAcpAgent(roost)
+    conn = AgentSideConnection(agent, writer, reader)
+    return agent, conn

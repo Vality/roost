@@ -1,0 +1,384 @@
+"""HTTP API: REST + SSE + WebSocket + a tiny status page. A thin adapter over `Roost`."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from typing import Any
+
+from fastapi import (Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket,
+                     WebSocketDisconnect)
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from pydantic import BaseModel
+
+from .core import Roost, _msg_dict
+from .models import ContentBlock
+
+log = logging.getLogger("roost.api")
+
+
+class MessageIn(BaseModel):
+    text: str = ""
+    channel: str = "general"
+    author: str | None = None
+    author_type: str = "human"
+    content: list[dict[str, Any]] | None = None
+
+
+class CommandIn(BaseModel):
+    text: str
+    channel: str = "general"
+    author: str | None = None
+
+
+class TriggerIn(BaseModel):
+    text: str | None = None
+    reason: str = "command"
+
+
+class MissionIn(BaseModel):
+    text: str
+
+
+class ModeIn(BaseModel):
+    mode: str
+
+
+class MemoryIn(BaseModel):
+    text: str
+    scope: str = "group"
+    importance: float | None = None
+
+
+class ClassifyIn(BaseModel):
+    action: str
+    action_kind: str = "shell"
+    context: str = ""
+
+
+class ContentBlockIn(BaseModel):
+    type: str = "text"
+    text: str | None = None
+    data: str | None = None
+    mime_type: str | None = None
+    url: str | None = None
+
+
+STATUS_PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Roost</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{color-scheme:dark}
+body{margin:0;font:14px/1.5 system-ui,sans-serif;background:#101418;color:#d8e0e8}
+header{padding:12px 18px;border-bottom:1px solid #243040;display:flex;gap:14px;align-items:baseline;flex-wrap:wrap}
+h1{margin:0;font-size:18px;letter-spacing:.4px}
+.muted{color:#7e8b99;font-size:12px}
+main{display:grid;grid-template-columns:280px 1fr;gap:0;height:calc(100vh - 52px)}
+#birds{border-right:1px solid #243040;overflow:auto;padding:10px}
+#feed{overflow:auto;padding:14px 18px}
+.bird{padding:8px 10px;border:1px solid #243040;border-radius:8px;margin-bottom:8px;background:#141a21}
+.bird .name{font-weight:600}
+.pill{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11px;background:#22303f;margin-left:6px}
+.healthy{color:#59c98a}.unhealthy{color:#ef6a6a}.idle{color:#8fa3b8}
+.msg{margin:6px 0;padding:6px 10px;border-radius:8px;background:#141a21;border-left:3px solid #2c3e52;white-space:pre-wrap;word-break:break-word}
+.msg .who{font-weight:600;color:#9fc4ef}
+.msg.human{border-left-color:#d7a94a}
+.msg.system{border-left-color:#6f7d8c;opacity:.85}
+.msg.bird{border-left-color:#59c98a}
+.msg .ts{color:#66727f;font-size:11px;margin-left:8px}
+#form{position:fixed;bottom:0;right:0;left:281px;background:#101418;border-top:1px solid #243040;padding:8px;display:flex;gap:6px}
+#text{flex:1;background:#141a21;color:#d8e0e8;border:1px solid #243040;border-radius:6px;padding:8px}
+button{background:#22303f;color:#d8e0e8;border:1px solid #2c3e52;border-radius:6px;padding:8px 12px;cursor:pointer}
+</style></head><body>
+<header><h1>Roost</h1><span id="mission" class="muted"></span><span id="mode" class="muted"></span></header>
+<main><section id="birds"></section><section id="feed"></section></main>
+<form id="form"><input id="text" autocomplete="off" placeholder="Message the room, @mention a bird, or type !help"><button>Send</button></form>
+<script>
+const TOKEN = new URLSearchParams(location.search).get("token") || "";
+const H = TOKEN ? {Authorization: "Bearer " + TOKEN} : {};
+async function jget(u){const r=await fetch(u,{headers:H}); if(!r.ok) throw new Error(r.status); return r.json();}
+function esc(s){return (s||"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));}
+async function refresh(){
+  try{
+    const info=await jget("/api/roost");
+    document.getElementById("mission").textContent="mission: "+(info.mission||"—");
+    document.getElementById("mode").textContent="mode: "+info.mode+(info.paused_all?" (paused)":"")+(info.running?"":" (stopped)");
+    document.getElementById("birds").innerHTML=info.birds.map(b=>{
+      const h=b.health||{}; const cls=h.healthy?"healthy":"unhealthy";
+      return `<div class="bird"><div><span class="name">${esc(b.name)}</span><span class="pill">${esc(b.role)}</span>`+
+        `<span class="pill ${cls}">${h.healthy?"ok":"! "+esc(h.reason||"")}</span></div>`+
+        `<div class="muted">${esc(b.id)} · ${esc(b.model)} · ${esc(b.state)}${b.paused?" (paused)":""}</div>`+
+        `<div>${esc(b.intent||"…")}</div>`+
+        `<div class="muted">turns ${b.turn_count} · score ${b.degeneracy_score} · last ${b.last_active_at||"—"}</div></div>`;
+    }).join("");
+  }catch(e){}
+}
+let lastId=0;
+async function feed(){
+  try{
+    const data=await jget("/api/messages?limit=60"+(lastId?"&since_id="+lastId:""));
+    const el=document.getElementById("feed");
+    for(const m of data.messages){
+      if(m.id<=lastId) continue; lastId=m.id;
+      const d=document.createElement("div"); d.className="msg "+esc(m.author_type);
+      d.innerHTML=`<span class="who">${esc(m.author_name)}</span><span class="ts">${esc((m.ts||"").slice(11,19))}</span><br>${esc(m.text)}`;
+      el.appendChild(d); el.scrollTop=el.scrollHeight;
+    }
+  }catch(e){}
+}
+document.getElementById("form").addEventListener("submit", async (ev)=>{
+  ev.preventDefault(); const t=document.getElementById("text"); const text=t.value.trim(); if(!text) return; t.value="";
+  await fetch("/api/messages",{method:"POST",headers:{...H,"Content-Type":"application/json"},body:JSON.stringify({text})});
+  setTimeout(()=>{feed();refresh();},200);
+});
+refresh(); feed(); setInterval(refresh,2000); setInterval(feed,800);
+</script></body></html>"""
+
+
+def create_app(roost: Roost) -> FastAPI:
+    """Build the FastAPI app around a Roost instance."""
+    app = FastAPI(title="Roost", version="0.1.0")
+    app.state.roost = roost
+    app.add_middleware(CORSMiddleware, allow_origins=roost.cfg.server.cors_origins or ["*"],
+                       allow_methods=["*"], allow_headers=["*"])
+
+    token = roost.cfg.server.resolved_token()
+
+    def check_token(authorization: str | None = Header(default=None),
+                    x_roost_token: str | None = Header(default=None),
+                    token_q: str | None = Query(default=None, alias="token")) -> None:
+        if not token:
+            return
+        supplied = None
+        if authorization and authorization.lower().startswith("bearer "):
+            supplied = authorization.split(None, 1)[1]
+        supplied = supplied or x_roost_token or token_q
+        if supplied != token:
+            raise HTTPException(status_code=401, detail="invalid or missing token")
+
+    # --- health & info ------------------------------------------------------------------
+
+    @app.get("/api/health")
+    async def health() -> dict[str, Any]:
+        return roost.health()
+
+    @app.get("/api/roost", dependencies=[Depends(check_token)])
+    async def roost_info() -> dict[str, Any]:
+        return roost.room_info()
+
+    @app.get("/", response_class=HTMLResponse)
+    async def index() -> str:
+        return STATUS_PAGE
+
+    # --- birds -------------------------------------------------------------------------
+
+    @app.get("/api/birds", dependencies=[Depends(check_token)])
+    async def birds() -> dict[str, Any]:
+        return {"birds": roost.list_birds()}
+
+    @app.get("/api/birds/{bird_id}", dependencies=[Depends(check_token)])
+    async def bird(bird_id: str) -> dict[str, Any]:
+        info = roost.bird_info(bird_id)
+        if not info:
+            raise HTTPException(404, "no such bird")
+        return info
+
+    @app.post("/api/birds/{bird_id}/pause", dependencies=[Depends(check_token)])
+    async def bird_pause(bird_id: str) -> dict[str, Any]:
+        if not roost.pause_bird(bird_id):
+            raise HTTPException(404, "no such bird")
+        return {"ok": True, "bird": roost.bird_info(bird_id)}
+
+    @app.post("/api/birds/{bird_id}/resume", dependencies=[Depends(check_token)])
+    async def bird_resume(bird_id: str) -> dict[str, Any]:
+        if not roost.resume_bird(bird_id):
+            raise HTTPException(404, "no such bird")
+        return {"ok": True, "bird": roost.bird_info(bird_id)}
+
+    @app.post("/api/birds/{bird_id}/trigger", dependencies=[Depends(check_token)])
+    async def bird_trigger(bird_id: str, body: TriggerIn | None = None) -> dict[str, Any]:
+        if not roost.store.get_bird_row(bird_id):
+            raise HTTPException(404, "no such bird")
+        body = body or TriggerIn()
+        roost.spawn_trigger(bird_id, reason=body.reason, trigger_text=body.text)
+        return {"ok": True, "triggered": bird_id}
+
+    @app.post("/api/pause", dependencies=[Depends(check_token)])
+    async def pause_all() -> dict[str, Any]:
+        roost.pause_all()
+        return {"ok": True, "paused_all": True}
+
+    @app.post("/api/resume", dependencies=[Depends(check_token)])
+    async def resume_all() -> dict[str, Any]:
+        roost.resume_all()
+        return {"ok": True, "paused_all": False}
+
+    # --- messages & feed -----------------------------------------------------------------
+
+    @app.post("/api/messages", dependencies=[Depends(check_token)])
+    async def post_message(body: MessageIn) -> dict[str, Any]:
+        content = [ContentBlock.from_dict(c) for c in body.content] if body.content else None
+        if content:
+            text = body.text or " ".join(b.text or "" for b in content if b.type == "text")
+        else:
+            text = body.text
+        out = await roost.post_message(text, author=body.author, channel=body.channel,
+                                       content=content, author_type=body.author_type)
+        return out
+
+    @app.get("/api/messages", dependencies=[Depends(check_token)])
+    async def get_messages(channel: str | None = None, since: str | None = None,
+                           since_id: int | None = None, limit: int = Query(default=100, le=1000)
+                           ) -> dict[str, Any]:
+        msgs = roost.store.list_messages(channel=channel, since_ts=since, since_id=since_id,
+                                         limit=limit)
+        return {"messages": [_msg_dict(m) for m in msgs]}
+
+    @app.post("/api/command", dependencies=[Depends(check_token)])
+    async def command(body: CommandIn) -> dict[str, Any]:
+        reply = await roost.commands.handle(body.text, author=body.author or "operator",
+                                            channel=body.channel)
+        return {"reply": reply}
+
+    # --- mission / mode / channels -------------------------------------------------------
+
+    @app.get("/api/mission", dependencies=[Depends(check_token)])
+    async def get_mission() -> dict[str, Any]:
+        return {"mission": roost.cfg.mission}
+
+    @app.post("/api/mission", dependencies=[Depends(check_token)])
+    async def set_mission(body: MissionIn) -> dict[str, Any]:
+        roost.set_mission(body.text)
+        return {"ok": True, "mission": roost.cfg.mission}
+
+    @app.get("/api/mode", dependencies=[Depends(check_token)])
+    async def get_mode() -> dict[str, Any]:
+        return {"mode": roost.mode}
+
+    @app.post("/api/mode", dependencies=[Depends(check_token)])
+    async def set_mode(body: ModeIn) -> dict[str, Any]:
+        try:
+            roost.set_mode(body.mode)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+        return {"ok": True, "mode": roost.mode}
+
+    @app.get("/api/channels", dependencies=[Depends(check_token)])
+    async def channels() -> dict[str, Any]:
+        return {"channels": [{"id": c.id, "name": c.display_name(), "cwd": c.cwd,
+                              "description": c.description} for c in roost.cfg.channels]}
+
+    # --- summaries ---------------------------------------------------------------------
+
+    @app.get("/api/summaries", dependencies=[Depends(check_token)])
+    async def summaries(bucket: str | None = None, channel: str | None = None,
+                        limit: int = 20) -> dict[str, Any]:
+        rows = roost.store.list_summaries(bucket=bucket, channel=channel, limit=limit)
+        return {"summaries": [s.__dict__ for s in rows]}
+
+    @app.post("/api/summaries/rebuild", dependencies=[Depends(check_token)])
+    async def rebuild_summaries() -> dict[str, Any]:
+        out = await roost.rebuild_summaries()
+        return {"ok": True, "count": len(out)}
+
+    # --- memory / notes ------------------------------------------------------------------
+
+    @app.post("/api/memory", dependencies=[Depends(check_token)])
+    async def add_memory(body: MemoryIn) -> dict[str, Any]:
+        m = roost.add_memory(body.text, scope=body.scope, importance=body.importance)
+        return {"ok": True, "id": m.id}
+
+    @app.get("/api/memory/search", dependencies=[Depends(check_token)])
+    async def search_memory(q: str, scope: str | None = None, limit: int = 8) -> dict[str, Any]:
+        hits = roost.recall(q, scope=scope, limit=limit)
+        return {"hits": [{"id": m.id, "text": m.text, "score": round(s, 3), "scope": m.scope}
+                         for m, s in hits]}
+
+    @app.get("/api/birds/{bird_id}/notes", dependencies=[Depends(check_token)])
+    async def bird_notes(bird_id: str) -> dict[str, Any]:
+        notes = roost.store.list_notes(bird_id)
+        return {"notes": [{"id": n.id, "ts": n.ts, "text": n.text, "tags": n.tags} for n in notes]}
+
+    # --- classifier debug -----------------------------------------------------------------
+
+    @app.post("/api/classify", dependencies=[Depends(check_token)])
+    async def classify(body: ClassifyIn) -> dict[str, Any]:
+        v = await roost.classifier.classify(body.action, body.action_kind, body.context)
+        return {"allowed": v.allowed, "verdict": v.verdict, "reason": v.reason, "model": v.model}
+
+    # --- streaming -----------------------------------------------------------------------
+
+    @app.get("/api/stream", dependencies=[Depends(check_token)])
+    async def stream(request: Request) -> StreamingResponse:
+        queue: asyncio.Queue = asyncio.Queue(maxsize=500)
+
+        def cb(ev: dict[str, Any]):
+            try:
+                queue.put_nowait(ev)
+            except asyncio.QueueFull:
+                pass
+
+        roost.subscribe(cb)
+
+        async def gen():
+            try:
+                yield "event: hello\ndata: {\"ok\": true}\n\n"
+                while True:
+                    if await request.is_disconnected():
+                        break
+                    try:
+                        ev = await asyncio.wait_for(queue.get(), timeout=15.0)
+                        yield f"event: {ev.get('kind', 'event')}\ndata: {json.dumps(ev, default=str)}\n\n"
+                    except asyncio.TimeoutError:
+                        yield ": keepalive\n\n"
+            finally:
+                roost.unsubscribe(cb)
+
+        return StreamingResponse(gen(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    @app.websocket("/ws")
+    async def ws_endpoint(ws: WebSocket) -> None:
+        # token via query param when configured
+        if token and ws.query_params.get("token") != token:
+            await ws.close(code=4401)
+            return
+        await ws.accept()
+        queue: asyncio.Queue = asyncio.Queue(maxsize=500)
+
+        def cb(ev: dict[str, Any]):
+            try:
+                queue.put_nowait(ev)
+            except asyncio.QueueFull:
+                pass
+
+        roost.subscribe(cb)
+
+        async def sender():
+            try:
+                while True:
+                    ev = await queue.get()
+                    await ws.send_json(ev)
+            except Exception:
+                pass
+
+        send_task = asyncio.create_task(sender())
+        try:
+            while True:
+                data = await ws.receive_json()
+                if isinstance(data, dict) and data.get("type") == "message":
+                    out = await roost.post_message(str(data.get("text", "")),
+                                                   author=data.get("author"),
+                                                   channel=data.get("channel", "general"))
+                    await ws.send_json({"kind": "ack", **{k: (v if k != "message" else v) for k, v in out.items()}})
+        except WebSocketDisconnect:
+            pass
+        except Exception as exc:
+            log.debug("ws error: %s", exc)
+        finally:
+            roost.unsubscribe(cb)
+            send_task.cancel()
+
+    return app

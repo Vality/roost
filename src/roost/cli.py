@@ -22,9 +22,11 @@ def _setup_logging(level: str) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    from . import __version__
     p = argparse.ArgumentParser(prog="roost", description="Roost — a persistent team of LLM agents in a chat room")
     p.add_argument("--config", "-c", default="roost.yaml", help="path to roost.yaml (default: ./roost.yaml)")
     p.add_argument("--log-level", default="INFO")
+    p.add_argument("--version", action="version", version=f"roost {__version__}")
     sub = p.add_subparsers(dest="command")
 
     sp = sub.add_parser("init", help="write a starter roost.yaml")

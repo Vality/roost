@@ -594,3 +594,15 @@ async def test_non_command_message_not_triggering_without_mention():
     r, fake = make_roost(default=lambda req: ModelTurn(text="x"))
     out = await r.post_message("just chatting, no mentions here")
     assert out["triggered"] == [] and not fake.calls
+
+
+@pytest.mark.asyncio
+async def test_say_can_post_to_another_branch():
+    r, _ = make_roost()
+    from roost.config import ChannelConfigModel
+    r.cfg.channels.append(ChannelConfigModel(id="work", name="Work", cwd="/var/tmp/roost-work"))
+    ctx = ToolContext(store=r.store, cfg=r.cfg, bird_id="wren", channel="general", roost=r)
+    res = await r.tools.execute("say", {"text": "posting to the work branch", "channel": "work"}, ctx)
+    assert res.ok and any(m.channel == "work" for m in r.store.list_messages())
+    bad = await r.tools.execute("say", {"text": "x", "channel": "nope"}, ctx)
+    assert not bad.ok and "unknown channel" in bad.error

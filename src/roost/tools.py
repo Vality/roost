@@ -180,11 +180,16 @@ async def _tool_say(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
             resolved.append(name_to_id[ml])
         elif ml in valid:
             resolved.append(ml)
+    # optional target branch: post to another channel (defaults to the bird's home channel)
+    channel = str(args.get("channel") or ctx.channel)
+    known_channels = {c.id for c in ctx.cfg.channels}
+    if channel not in known_channels:
+        return ToolResult(ok=False, error=f"unknown channel {channel!r}; channels: {', '.join(sorted(known_channels))}")
     if ctx.roost is not None:
-        msg = await ctx.roost.post_bird_message(ctx.bird_id, ctx.channel, text, mentions=resolved,
+        msg = await ctx.roost.post_bird_message(ctx.bird_id, channel, text, mentions=resolved,
                                                  trigger="say")
     else:
-        msg = ctx.store.add_message(Message(channel=ctx.channel, author_type="bird",
+        msg = ctx.store.add_message(Message(channel=channel, author_type="bird",
                                             author_id=ctx.bird_id, author_name=ctx.bird_id.title(),
                                             text=text, mentions=resolved, trigger="say"))
     triggered: list[str] = []
@@ -621,7 +626,9 @@ def default_tools() -> ToolRegistry:
                   "or humans with `to` (a bird id or name, e.g. 'sparrow'); an addressed bird is "
                   "triggered immediately. Use @name in the text to mention.",
                   _obj({"text": {"type": "string", "description": "the message"},
-                        "to": {"type": "string", "description": "bird id or name to address / trigger"}},
+                        "to": {"type": "string", "description": "bird id or name to address / trigger"},
+                        "channel": {"type": "string",
+                                    "description": "optional branch id to post to (default: your home channel)"}},
                        ["text"]), _tool_say, category="comm", gated=False))
     r.register(Tool("note", "Save a short note to your own notebook, to remember across activations.",
                   _obj({"text": {"type": "string"}, "tags": {"type": "array", "items": {"type": "string"}}},

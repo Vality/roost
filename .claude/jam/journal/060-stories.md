@@ -7,7 +7,7 @@ date: 2026-12-16T12:10:00Z
 agent: none
 model_used: none
 dispatch_mode: coordinator
-artefact_sha: c8a083d
+artefact_sha: 2d659c7
 state_sha: c8a083d
 committed: true
 status: complete

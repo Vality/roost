@@ -20,10 +20,16 @@ stdio. It uses the official `agent-client-protocol` Python SDK and implements th
 
 ## Sharing one room
 
-ACP and the HTTP API operate on the same `Roost` instance when run in the same
-process (or against the same `store_path`). A message posted over ACP appears in
-the HTTP feed and vice versa; a `!command` typed over ACP changes state visible
-over HTTP immediately.
+- **Same process** (embedded use, tests): the ACP agent and the HTTP app wrap the
+  same `Roost` instance, so a message or `!command` over ACP is visible over HTTP
+  immediately and vice versa.
+- **Separate processes** (`roost acp` alongside `roost serve`): point both at the
+  same `store_path` (SQLite WAL allows concurrent readers/writers). They then
+  share the feed, the bird state and the mission in the store; each process runs
+  its own scheduler, so run **one** scheduler (the `serve` one) and use the ACP
+  process for conversations. A bird triggered by an ACP prompt runs in the ACP
+  process, and the server's scheduler will also see its messages on the next
+  nudge.
 
 ## Example (Python, using the SDK client)
 

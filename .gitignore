@@ -8,3 +8,5 @@ __pycache__/
 .env
 *.db
 *.db-*
+paseo-plugin/node_modules/
+node_modules/

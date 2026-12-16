@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable
 
 from .config import SummaryConfig
-from .models import Message, Summary, parse_ts, utcnow
+from .models import Message, Summary, iso, parse_ts, utcnow
 from .store import Store
 
 BUCKET_ORDER = ["hour", "day", "week", "month", "year"]
@@ -110,12 +110,12 @@ class SummaryManager:
         seconds = self.cfg.buckets
         start_dt = bucket_start(period_start, bucket)
         end_dt = bucket_end(start_dt, bucket, seconds)
-        start_s = start_dt.isoformat().replace("+00:00", "Z")
-        end_s = end_dt.isoformat().replace("+00:00", "Z")
+        start_s = iso(start_dt)
+        end_s = iso(end_dt)
         if messages is None:
             rows = self.store.list_messages(channel=None if channel == "*" else channel,
                                             since_ts=start_s)
-            messages = [m for m in rows if m.ts < end_s]
+            messages = [m for m in rows if parse_ts(m.ts) < end_dt]
         text = await self._summarise(channel, messages)
         max_id = max((m.id or 0) for m in messages) if messages else 0
         s = Summary(bucket=bucket, period_start=start_s, period_end=end_s, channel=channel,
@@ -169,10 +169,12 @@ class SummaryManager:
 
     def period_summary(self, start_iso: str, end_iso: str, channel: str | None = None) -> dict[str, Any]:
         """Return the best available summaries and the raw messages in a period."""
+        end_dt = parse_ts(end_iso)
+        start_dt = parse_ts(start_iso)
         msgs = [m for m in self.store.list_messages(channel=channel, since_ts=start_iso)
-                if m.ts <= end_iso]
+                if parse_ts(m.ts) <= end_dt]
         sums = [s for s in self.store.list_summaries(channel=channel, since=start_iso)
-                if s.period_start <= end_iso and s.period_end >= start_iso]
+                if parse_ts(s.period_start) <= end_dt and parse_ts(s.period_end) >= start_dt]
         return {
 
             "messages": msgs,
@@ -205,4 +207,4 @@ def parse_period(period: str, now: datetime | None = None) -> tuple[str, str]:
     else:
         delta = timedelta(hours=1)
     start = now - delta
-    return (start.isoformat().replace("+00:00", "Z"), now.isoformat().replace("+00:00", "Z"))
+    return (iso(start), iso(now))

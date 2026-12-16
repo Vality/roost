@@ -1,0 +1,678 @@
+"""Tool registry and built-in tools for Roost birds.
+
+A tool is an async callable `(ctx, **args) -> ToolResult` with a name, description and
+JSON schema. `ToolContext` carries everything a tool may need (store, config, the bird,
+the roost facade callbacks) so tools stay testable in isolation.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Awaitable, Callable
+
+from .config import RoostConfig
+from .models import (BackgroundTask, Message, Note, ToolResult, ToolSpec, iso, parse_ts, utcnow)
+from .store import Store
+
+log = logging.getLogger("roost.tools")
+
+
+@dataclass
+class ToolContext:
+    """Everything a tool needs. `roost` is the facade (may be None in unit tests);"""
+
+    store: Store
+    cfg: RoostConfig
+    bird_id: str
+    channel: str = "general"
+    roost: Any = None  # the Roost facade (post_message, trigger_bird, ...)
+    extra: dict[str, Any] = field(default_factory=dict)
+
+    # convenience accessors -----------------------------------------------------------
+    @property
+    def bird(self):
+        return self.cfg.bird(self.bird_id)
+
+    def cwd(self) -> str | None:
+        b = self.bird
+        if b and b.cwd:
+            return b.cwd
+        return self.cfg.channel_cwd(self.channel)
+
+    def sandbox(self):
+        return self.extra.get("sandbox")
+
+    def classifier(self):
+        return self.extra.get("classifier")
+
+    def web(self):
+        return self.extra.get("web")
+
+    def skills(self):
+        return self.extra.get("skills")
+
+    def mcp(self):
+        return self.extra.get("mcp")
+
+    def summaries(self):
+        return self.extra.get("summaries")
+
+    def memory(self):
+        return self.extra.get("memory")
+
+    def recent_context(self, n: int = 12, max_chars: int = 2000) -> str:
+        rows = self.store.list_messages(channel=self.channel, limit=n)
+        text = "\n".join(f"{m.author_name}: {m.text}" for m in rows)
+        return text[-max_chars:]
+
+
+ToolFn = Callable[[ToolContext, dict[str, Any]], Awaitable[ToolResult]]
+
+
+@dataclass
+class Tool:
+    name: str
+    description: str
+    parameters: dict[str, Any]
+    fn: ToolFn
+    # category used by config permissions/classifier (`read`, `write`, `shell`, `comm`, ...)
+    category: str = "general"
+    # whether this tool requires the classifier gate by default
+    gated: bool = False
+
+    def spec(self) -> ToolSpec:
+        return ToolSpec(name=self.name, description=self.description, parameters=self.parameters)
+
+
+class ToolRegistry:
+    """Holds tools; builds the tool specs; dispatches calls."""
+
+    def __init__(self):
+        self._tools: dict[str, Tool] = {}
+
+    def register(self, tool: Tool) -> None:
+        self._tools[tool.name] = tool
+
+    def get(self, name: str) -> Tool | None:
+        return self._tools.get(name)
+
+    def names(self) -> list[str]:
+        return list(self._tools)
+
+    def specs_for(self, bird_tools: list[str] | None, *, channel_tools: list[str] | None = None,
+                  mcp_tools: list[ToolSpec] | None = None) -> list[ToolSpec]:
+        """The ToolSpecs a bird should see. `bird_tools` is its allowlist ('*' = all)."""
+        allow = set(bird_tools or ["*"])
+        specs: list[ToolSpec] = []
+        for name, t in self._tools.items():
+            if "*" in allow or name in allow:
+                specs.append(t.spec())
+        for s in mcp_tools or []:
+            specs.append(s)
+        return specs
+
+    async def execute(self, name: str, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
+        t = self._tools.get(name)
+        if t is None:
+            return ToolResult(ok=False, error=f"unknown tool {name!r}")
+        # per-bird allowlist
+        b = ctx.bird
+        if b is not None and not b.allows(name):
+            return ToolResult(ok=False, error=f"tool {name!r} is not enabled for {ctx.bird_id}")
+        if not isinstance(args, dict):
+            args = {}
+        try:
+            return await t.fn(ctx, args)
+        except Exception as exc:  # a tool must never crash the runner
+            log.exception("tool %s raised", name)
+            return ToolResult(ok=False, error=f"{type(exc).__name__}: {exc}")
+
+
+# ======================================================================================
+# built-in tools
+# ======================================================================================
+
+
+def _obj(props: dict[str, Any], required: list[str] | None = None) -> dict[str, Any]:
+    return {"type": "object", "properties": props, "required": required or []}
+
+
+async def _tool_say(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    text = str(args.get("text", "")).strip()
+    to = args.get("to") or args.get("to_bird")
+    if not text and not to:
+        return ToolResult(ok=False, error="say needs `text` (and optionally `to`)")
+    targets: list[str] = []
+    if isinstance(to, list):
+        targets = [str(t).lstrip("@") for t in to]
+    elif to:
+        targets = [t.lstrip("@") for t in str(to).replace(",", " ").split() if t.strip()]
+    mentions: list[str] = []
+    # parse @mentions out of the text too
+    import re
+    for m in re.findall(r"@([A-Za-z0-9_\-]+)", text):
+        if m not in mentions:
+            mentions.append(m)
+    for t in targets:
+        if t not in mentions:
+            mentions.append(t)
+    # valid mention ids: birds by id or display name (case-insensitive), humans
+    valid = set()
+    for row in ctx.store.list_bird_rows():
+        valid.add(row["id"])
+        valid.add(row["name"].lower())
+    valid |= {h.lower() for h in (ctx.cfg.humans or [])}
+    resolved: list[str] = []
+    name_to_id = {row["name"].lower(): row["id"] for row in ctx.store.list_bird_rows()}
+    for m in mentions:
+        ml = m.lower()
+        if ml in name_to_id:
+            resolved.append(name_to_id[ml])
+        elif ml in valid:
+            resolved.append(ml)
+    if ctx.roost is not None:
+        msg = await ctx.roost.post_bird_message(ctx.bird_id, ctx.channel, text, mentions=resolved,
+                                                 trigger="say")
+    else:
+        msg = ctx.store.add_message(Message(channel=ctx.channel, author_type="bird",
+                                            author_id=ctx.bird_id, author_name=ctx.bird_id.title(),
+                                            text=text, mentions=resolved, trigger="say"))
+    triggered: list[str] = []
+    if ctx.roost is not None:
+        for mid in resolved:
+            if any(r["id"] == mid for r in ctx.store.list_bird_rows()) and mid != ctx.bird_id:
+                await ctx.roost.trigger_bird(mid, reason="mentioned", trigger_text=text,
+                                             source_bird=ctx.bird_id)
+                triggered.append(mid)
+    return ToolResult(ok=True, content=f"posted message #{msg.id}" +
+                      (f"; triggered {', '.join(triggered)}" if triggered else ""),
+                      data={"message_id": msg.id, "mentions": resolved, "triggered": triggered})
+
+
+async def _tool_note(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    text = str(args.get("text", "")).strip()
+    if not text:
+        return ToolResult(ok=False, error="note needs `text`")
+    tags = args.get("tags") or []
+    if isinstance(tags, str):
+        tags = [t.strip() for t in tags.split(",") if t.strip()]
+    n = ctx.store.add_note(Note(bird_id=ctx.bird_id, text=text, tags=list(tags)))
+    return ToolResult(ok=True, content=f"saved note #{n.id} to your notebook", data={"note_id": n.id})
+
+
+async def _tool_notes_list(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    notes = ctx.store.list_notes(ctx.bird_id, limit=int(args.get("limit", 50)))
+    if not notes:
+        return ToolResult(ok=True, content="(your notebook is empty)")
+    text = "\n".join(f"- [{n.ts[:16]}] {n.text}" + (f" (tags: {', '.join(n.tags)})" if n.tags else "")
+                     for n in notes)
+    return ToolResult(ok=True, content=text, data={"count": len(notes)})
+
+
+async def _tool_remember(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    text = str(args.get("text", "")).strip()
+    if not text:
+        return ToolResult(ok=False, error="remember needs `text`")
+    scope = str(args.get("scope", "group"))
+    if scope not in ("group",) and not scope.startswith("bird:"):
+        scope = "group"
+    importance = args.get("importance")
+    try:
+        importance = float(importance) if importance is not None else None
+    except (TypeError, ValueError):
+        importance = None
+    mm = ctx.memory()
+    if mm is not None:
+        m = mm.add(text, scope=scope, author_id=ctx.bird_id, importance=importance)
+        mid = m.id
+    else:
+        from .models import Memory
+        mid = ctx.store.add_memory(Memory(scope=scope, author_id=ctx.bird_id, text=text)).id
+    return ToolResult(ok=True, content=f"remembered (#{mid}, scope={scope})", data={"memory_id": mid})
+
+
+async def _tool_recall(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    query = str(args.get("query", "")).strip()
+    mm = ctx.memory()
+    if mm is None:
+        return ToolResult(ok=False, error="memory is not available")
+    scope = args.get("scope")
+    if scope is not None:
+        scope = str(scope)
+    hits = mm.recall(query, scope=scope, limit=int(args.get("limit", 6)))
+    if not hits:
+        return ToolResult(ok=True, content="(no relevant memories)", data={"hits": []})
+    lines = []
+    out = []
+    for m, score in hits:
+        mm.touch(m)
+        lines.append(f"- [{m.id}] (score {score:.2f}) {m.text}")
+        out.append({"id": m.id, "text": m.text, "score": round(score, 3), "scope": m.scope})
+    return ToolResult(ok=True, content="\n".join(lines), data={"hits": out})
+
+
+async def _tool_summary(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """Ask for a summary of a period (1h, 1d, 7d, 1w, 1mo, 1y) or a bucket name."""
+    period = str(args.get("period", "1h")).strip().lower()
+    from .summaries import parse_period
+    now = datetime.now(timezone.utc)
+    sm = ctx.summaries()
+    # direct bucket name
+    bucket_alias = {"hour": "hour", "1h": "hour", "day": "day", "1d": "day", "week": "week",
+                    "1w": "week", "7d": "week", "month": "month", "1mo": "month",
+                    "year": "year", "1y": "year"}
+    if period in bucket_alias and sm is not None:
+        b = bucket_alias[period]
+        s = sm.summary_for(b, ctx.channel) or sm.summary_for(b, None)
+        if s and s.text.strip():
+            return ToolResult(ok=True, content=f"[{b}] {s.text.strip()}", data={"bucket": b})
+        # build on demand
+        try:
+            start, end = parse_period(period, now)
+            end_dt = parse_ts(end)
+            msgs = [m for m in ctx.store.list_messages(channel=ctx.channel, since_ts=start) if parse_ts(m.ts) <= end_dt]
+            if msgs:
+                from .summaries import extractive_summary
+                return ToolResult(ok=True, content=f"[{period}] " + extractive_summary(msgs),
+                                  data={"bucket": period, "on_demand": True})
+        except Exception as exc:
+            return ToolResult(ok=False, error=str(exc))
+        return ToolResult(ok=True, content="(no messages in that period)", data={"bucket": b})
+    # generic period: gather messages and extract
+    try:
+        start, end = parse_period(period, now)
+    except Exception:
+        return ToolResult(ok=False, error="unrecognised period")
+    end_dt = parse_ts(end)
+    msgs = [m for m in ctx.store.list_messages(channel=ctx.channel, since_ts=start) if parse_ts(m.ts) <= end_dt]
+    if not msgs:
+        return ToolResult(ok=True, content=f"(no messages in the last {period})", data={"count": 0})
+    from .summaries import extractive_summary
+    return ToolResult(ok=True, content=extractive_summary(msgs, max_chars=3000),
+                      data={"count": len(msgs), "period": period})
+
+
+async def _tool_search_log(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    query = str(args.get("query", "")).strip()
+    if not query:
+        return ToolResult(ok=False, error="search_log needs `query`")
+    limit = int(args.get("limit", 10))
+    channel = args.get("channel") or ctx.channel
+    before = args.get("before")
+    after = args.get("after")
+    # optional extra period filter: `period` = "7d" etc -> after = now - period
+    period = args.get("period")
+    if period:
+        from .summaries import parse_period
+        after = parse_period(str(period))[0]
+    hits = ctx.store.search_messages(query, channel=channel, limit=limit, before_ts=before,
+                                     after_ts=after)
+    if not hits:
+        return ToolResult(ok=True, content="(no matching messages)", data={"hits": []})
+    lines = []
+    out = []
+    for m in hits:
+        lines.append(f"[{m.ts[:19]}] #{m.id} {m.author_name}: {m.text[:300]}")
+        out.append({"id": m.id, "ts": m.ts, "author": m.author_name, "text": m.text[:500]})
+    return ToolResult(ok=True, content="\n".join(lines), data={"hits": out})
+
+
+async def _tool_feed_read(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    limit = int(args.get("limit", 20))
+    channel = args.get("channel") or ctx.channel
+    rows = ctx.store.list_messages(channel=channel, limit=limit)
+    if not rows:
+        return ToolResult(ok=True, content="(no messages)", data={"messages": []})
+    lines = [f"[{m.ts[:19]}] {m.author_name}: {m.text[:400]}" for m in rows]
+    return ToolResult(ok=True, content="\n".join(lines), data={"count": len(rows)})
+
+
+async def _tool_web_search(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    query = str(args.get("query", "")).strip()
+    if not query:
+        return ToolResult(ok=False, error="web_search needs `query`")
+    web = ctx.web()
+    if web is None:
+        return ToolResult(ok=False, error="web access is not configured")
+    try:
+        results = await web.search(query, count=int(args.get("count", 5)))
+    except Exception as exc:
+        return ToolResult(ok=False, error=f"search failed: {exc}")
+    if not results:
+        return ToolResult(ok=True, content="(no results)", data={"results": []})
+    lines = [f"{i + 1}. {r.title}\n   {r.url}\n   {r.snippet}" for i, r in enumerate(results)]
+    return ToolResult(ok=True, content="\n".join(lines),
+                      data={"results": [r.to_dict() for r in results]})
+
+
+async def _tool_web_fetch(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    url = str(args.get("url", "")).strip()
+    if not url:
+        return ToolResult(ok=False, error="web_fetch needs `url`")
+    web = ctx.web()
+    if web is None:
+        return ToolResult(ok=False, error="web access is not configured")
+    try:
+        text = await web.fetch(url, max_chars=int(args.get("max_chars", 8000)))
+    except Exception as exc:
+        return ToolResult(ok=False, error=f"fetch failed: {exc}")
+    return ToolResult(ok=True, content=text or "(empty page)", data={"url": url})
+
+
+async def _tool_shell(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    cmd = str(args.get("command", "")).strip()
+    if not cmd:
+        return ToolResult(ok=False, error="shell needs `command`")
+    sb = ctx.sandbox()
+    if sb is None:
+        return ToolResult(ok=False, error="sandbox is not configured")
+    b = ctx.bird
+    if b is not None and not b.permissions.get("shell", True):
+        return ToolResult(ok=False, error="shell is disabled for this bird by its permissions")
+    # classifier gate
+    cls = ctx.classifier()
+    context = ctx.recent_context()
+    if cls is not None:
+        verdict = await cls.classify(cmd, "shell", context)
+        if not verdict.allowed:
+            if ctx.roost is not None:
+                ctx.roost.record_classifier(ctx.bird_id, "shell", cmd, verdict)
+            return ToolResult(ok=False,
+                              error=f"blocked by the safety classifier ({verdict.verdict}): {verdict.reason}")
+        if ctx.roost is not None:
+            ctx.roost.record_classifier(ctx.bird_id, "shell", cmd, verdict)
+    res = await sb.run(cmd, cwd=args.get("cwd") or ctx.cwd(), timeout=args.get("timeout"))
+    content = ""
+    if res.stdout:
+        content += res.stdout
+    if res.stderr:
+        content += ("\n--stderr--\n" + res.stderr) if content else res.stderr
+    content = content.strip() or f"(exit {res.exit_code})"
+    return ToolResult(ok=res.ok, content=content,
+                      error=res.error if not res.ok else None,
+                      data={"exit_code": res.exit_code, "profile": res.profile})
+
+
+async def _tool_write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    path_s = str(args.get("path", "")).strip()
+    content = args.get("content", "")
+    if not path_s:
+        return ToolResult(ok=False, error="write_file needs `path`")
+    b = ctx.bird
+    if b is not None and not b.permissions.get("write", True):
+        return ToolResult(ok=False, error="writing files is disabled for this bird by its permissions")
+    cwd = ctx.cwd() or "."
+    p = Path(path_s)
+    if not p.is_absolute():
+        p = Path(cwd) / p
+    # confined to cwd unless the bird is explicitly allowed
+    allow_outside = bool(b and b.permissions.get("write_outside_cwd", False))
+    try:
+        resolved = p.resolve()
+        base = Path(cwd).resolve()
+        if not allow_outside and base not in resolved.parents and resolved != base:
+            return ToolResult(ok=False, error=f"path {resolved} is outside the working directory")
+    except OSError as exc:
+        return ToolResult(ok=False, error=str(exc))
+    cls = ctx.classifier()
+    if cls is not None:
+        preview = f"write {len(str(content))} bytes to {resolved}\n{str(content)[:800]}"
+        verdict = await cls.classify(preview, f"write:{resolved}", ctx.recent_context())
+        if not verdict.allowed:
+            if ctx.roost is not None:
+                ctx.roost.record_classifier(ctx.bird_id, "write", str(resolved), verdict)
+            return ToolResult(ok=False,
+                              error=f"blocked by the safety classifier ({verdict.verdict}): {verdict.reason}")
+    try:
+        resolved.parent.mkdir(parents=True, exist_ok=True)
+        resolved.write_text(str(content), encoding="utf-8")
+    except OSError as exc:
+        return ToolResult(ok=False, error=f"cannot write: {exc}")
+    return ToolResult(ok=True, content=f"wrote {len(str(content))} bytes to {resolved}",
+                      data={"path": str(resolved)})
+
+
+async def _tool_read_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    path_s = str(args.get("path", "")).strip()
+    if not path_s:
+        return ToolResult(ok=False, error="read_file needs `path`")
+    cwd = ctx.cwd() or "."
+    p = Path(path_s)
+    if not p.is_absolute():
+        p = Path(cwd) / p
+    try:
+        text = p.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        return ToolResult(ok=False, error=f"cannot read: {exc}")
+    max_chars = int(args.get("max_chars", 8000))
+    if len(text) > max_chars:
+        text = text[:max_chars] + f"\n...[truncated {len(text) - max_chars} chars]"
+    return ToolResult(ok=True, content=text, data={"path": str(p)})
+
+
+async def _tool_list_dir(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    cwd = ctx.cwd() or "."
+    p = Path(args.get("path") or ".")
+    if not p.is_absolute():
+        p = Path(cwd) / p
+    try:
+        entries = sorted(p.iterdir(), key=lambda x: (not x.is_dir(), x.name))
+    except OSError as exc:
+        return ToolResult(ok=False, error=f"cannot list: {exc}")
+    lines = [f"{e.name}/" if e.is_dir() else e.name for e in entries[:200]]
+    return ToolResult(ok=True, content="\n".join(lines) or "(empty)", data={"path": str(p)})
+
+
+async def _tool_skills_list(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    sm = ctx.skills()
+    if sm is None:
+        return ToolResult(ok=True, content="(no skills available)")
+    b = ctx.bird
+    names = b.skills if b else []
+    skills = sm.list(names)
+    if not skills:
+        return ToolResult(ok=True, content="(no skills available to you)")
+    lines = [f"- {s.name}: {s.description}" for s in skills]
+    return ToolResult(ok=True, content="\n".join(lines),
+                      data={"skills": [{"name": s.name, "description": s.description} for s in skills]})
+
+
+async def _tool_skill_load(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    name = str(args.get("name", "")).strip()
+    if not name:
+        return ToolResult(ok=False, error="skill_load needs `name`")
+    sm = ctx.skills()
+    if sm is None:
+        return ToolResult(ok=False, error="no skills manager")
+    b = ctx.bird
+    sk = sm.load(name, names_allowed=(b.skills if b else None))
+    if sk is None:
+        return ToolResult(ok=False, error=f"no skill named {name!r} available to you")
+    return ToolResult(ok=True, content=sk.body, data={"name": sk.name})
+
+
+async def _tool_mcp_list_tools(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    mm = ctx.mcp()
+    if mm is None:
+        return ToolResult(ok=False, error="no MCP manager")
+    server = str(args.get("server", "")).strip()
+    if not server:
+        names = [n for n, st in mm.servers.items() if st.cfg.enabled]
+        return ToolResult(ok=True, content="MCP servers: " + ", ".join(names), data={"servers": names})
+    try:
+        tools = await mm.list_tools(server)
+    except Exception as exc:
+        return ToolResult(ok=False, error=f"mcp list failed: {exc}")
+    lines = [f"- {t.name}: {t.summary()}" for t in tools]
+    return ToolResult(ok=True, content="\n".join(lines) or "(no tools)",
+                      data={"tools": [{"name": t.name, "summary": t.summary()} for t in tools]})
+
+
+async def _tool_mcp_describe(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    mm = ctx.mcp()
+    if mm is None:
+        return ToolResult(ok=False, error="no MCP manager")
+    server = str(args.get("server", "")).strip()
+    tool = str(args.get("tool", "")).strip()
+    try:
+        t = await mm.describe_tool(server, tool)
+    except Exception as exc:
+        return ToolResult(ok=False, error=f"mcp describe failed: {exc}")
+    content = f"{t.name}: {t.description}\n\nInput schema:\n{json.dumps(t.input_schema, indent=1)}"
+    return ToolResult(ok=True, content=content, data={"schema": t.input_schema})
+
+
+async def _tool_mcp_call(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    mm = ctx.mcp()
+    if mm is None:
+        return ToolResult(ok=False, error="no MCP manager")
+    server = str(args.get("server", "")).strip()
+    tool = str(args.get("tool", "")).strip()
+    arguments = args.get("arguments") or {}
+    if isinstance(arguments, str):
+        try:
+            arguments = json.loads(arguments)
+        except json.JSONDecodeError:
+            return ToolResult(ok=False, error="arguments must be a JSON object")
+    try:
+        res = await mm.call(server, tool, arguments)
+    except Exception as exc:
+        return ToolResult(ok=False, error=f"mcp call failed: {exc}")
+    return ToolResult(ok=bool(res.get("ok")), content=res.get("content", ""),
+                      data={"blocks": res.get("blocks", [])})
+
+
+async def _tool_bgtask_start(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    cmd = str(args.get("command", "")).strip()
+    if not cmd:
+        return ToolResult(ok=False, error="bgtask_start needs `command`")
+    b = ctx.bird
+    if b is not None and not b.permissions.get("shell", True):
+        return ToolResult(ok=False, error="shell is disabled for this bird")
+    cls = ctx.classifier()
+    if cls is not None:
+        verdict = await cls.classify(cmd, "shell", ctx.recent_context())
+        if not verdict.allowed:
+            return ToolResult(ok=False,
+                              error=f"blocked by the safety classifier ({verdict.verdict}): {verdict.reason}")
+    sb = ctx.sandbox()
+    pid = await sb.start_background(cmd, cwd=args.get("cwd") or ctx.cwd()) if sb else None
+    t = ctx.store.add_bgtask(BackgroundTask(bird_id=ctx.bird_id, channel=ctx.channel, command=cmd,
+                                            pid=pid, status="running"))
+    return ToolResult(ok=True, content=f"started background task #{t.id} (pid {pid})",
+                      data={"task_id": t.id, "pid": pid})
+
+
+async def _tool_bgtask_list(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    tasks = ctx.store.list_bgtasks(bird_id=ctx.bird_id)
+    if not tasks:
+        return ToolResult(ok=True, content="(no background tasks)")
+    lines = []
+    for t in tasks[-20:]:
+        tail = f" — {t.output_tail[-200:]}" if t.output_tail else ""
+        lines.append(f"- #{t.id} [{t.status}] {t.command}{tail}")
+    return ToolResult(ok=True, content="\n".join(lines), data={"count": len(tasks)})
+
+
+async def _tool_yield(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    reason = str(args.get("reason", "")).strip()
+    return ToolResult(ok=True, content=f"yielded{': ' + reason if reason else ''}",
+                      data={"yield": True, "reason": reason})
+
+
+async def _tool_done(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """Record what the bird is doing next (its intent) and stop this activation."""
+    intent = str(args.get("intent", "") or args.get("text", "")).strip()
+    if intent:
+        ctx.store.update_bird_state(ctx.bird_id, intent=intent[:300])
+    return ToolResult(ok=True, content="noted", data={"yield": True, "intent": intent})
+
+
+def default_tools() -> ToolRegistry:
+    """The built-in tool set."""
+    r = ToolRegistry()
+    r.register(Tool("say", "Post a message to the room channel. Optionally address one or more birds "
+                  "or humans with `to` (a bird id or name, e.g. 'sparrow'); an addressed bird is "
+                  "triggered immediately. Use @name in the text to mention.",
+                  _obj({"text": {"type": "string", "description": "the message"},
+                        "to": {"type": "string", "description": "bird id or name to address / trigger"}},
+                       ["text"]), _tool_say, category="comm", gated=False))
+    r.register(Tool("note", "Save a short note to your own notebook, to remember across activations.",
+                  _obj({"text": {"type": "string"}, "tags": {"type": "array", "items": {"type": "string"}}},
+                       ["text"]), _tool_note, category="memory"))
+    r.register(Tool("notes_list", "Read back the notes in your notebook.",
+                  _obj({"limit": {"type": "integer"}}), _tool_notes_list, category="memory"))
+    r.register(Tool("remember", "Store a fact in long-term memory. `scope` is 'group' (shared with the "
+                  "whole roost) or 'bird:<id>' (personal). Memories fade if never recalled.",
+                  _obj({"text": {"type": "string"}, "scope": {"type": "string"},
+                        "importance": {"type": "number"}}, ["text"]), _tool_remember, category="memory"))
+    r.register(Tool("recall", "Search long-term memory for things the roost (or you) stored before.",
+                  _obj({"query": {"type": "string"}, "scope": {"type": "string"},
+                        "limit": {"type": "integer"}}, ["query"]), _tool_recall, category="memory"))
+    r.register(Tool("summary", "Get a summary of the room for a period: '1h', '1d', '7d'/'1w', "
+                  "'1mo', '1y' (also 'hour','day','week','month','year'). Older/on-demand periods may be "
+                  "slower.",
+                  _obj({"period": {"type": "string", "description": "e.g. 1h, 1d, 1w, 1mo, 1y"}}),
+                  _tool_summary, category="feed"))
+    r.register(Tool("search_log", "Full-text search over the room's history. Returns matching messages; "
+                  "optional `period` (e.g. '7d') or `before`/`after` ISO timestamps narrow the range.",
+                  _obj({"query": {"type": "string"}, "limit": {"type": "integer"},
+                        "period": {"type": "string"}, "before": {"type": "string"},
+                        "after": {"type": "string"}, "channel": {"type": "string"}}, ["query"]),
+                  _tool_search_log, category="feed"))
+    r.register(Tool("feed_read", "Read the most recent messages in a channel.",
+                  _obj({"limit": {"type": "integer"}, "channel": {"type": "string"}}),
+                  _tool_feed_read, category="feed"))
+    r.register(Tool("web_search", "Search the web. Returns titles, URLs and snippets.",
+                  _obj({"query": {"type": "string"}, "count": {"type": "integer"}}, ["query"]),
+                  _tool_web_search, category="web"))
+    r.register(Tool("web_fetch", "Fetch a URL and return its readable text.",
+                  _obj({"url": {"type": "string"}, "max_chars": {"type": "integer"}}, ["url"]),
+                  _tool_web_fetch, category="web"))
+    r.register(Tool("shell", "Run a shell command in the roost's sandbox (the channel's working "
+                  "directory). Gated by the safety classifier. Returns stdout/stderr/exit code.",
+                  _obj({"command": {"type": "string"}, "cwd": {"type": "string"},
+                        "timeout": {"type": "number"}}, ["command"]), _tool_shell, category="shell",
+                  gated=True))
+    r.register(Tool("write_file", "Write text to a file inside the working directory. Gated by the "
+                  "safety classifier.",
+                  _obj({"path": {"type": "string"}, "content": {"type": "string"}}, ["path", "content"]),
+                  _tool_write_file, category="write", gated=True))
+    r.register(Tool("read_file", "Read a text file inside the working directory.",
+                  _obj({"path": {"type": "string"}, "max_chars": {"type": "integer"}}, ["path"]),
+                  _tool_read_file, category="read"))
+    r.register(Tool("list_dir", "List the contents of a directory in the working directory.",
+                  _obj({"path": {"type": "string"}}), _tool_list_dir, category="read"))
+    r.register(Tool("skills_list", "List the skills available to you (name + description).",
+                  _obj({}), _tool_skills_list, category="skills"))
+    r.register(Tool("skill_load", "Load the full instructions of a skill by name.",
+                  _obj({"name": {"type": "string"}}, ["name"]), _tool_skill_load, category="skills"))
+    r.register(Tool("mcp_list_tools", "List the tools a configured MCP server offers (names + one-line "
+                  "summaries). Call with no server to list servers.",
+                  _obj({"server": {"type": "string"}}), _tool_mcp_list_tools, category="mcp"))
+    r.register(Tool("mcp_describe_tool", "Get the full description and input schema of one MCP tool.",
+                  _obj({"server": {"type": "string"}, "tool": {"type": "string"}}, ["server", "tool"]),
+                  _tool_mcp_describe, category="mcp"))
+    r.register(Tool("mcp_call", "Call a tool on an MCP server.",
+                  _obj({"server": {"type": "string"}, "tool": {"type": "string"},
+                        "arguments": {"type": "object"}}, ["server", "tool"]),
+                  _tool_mcp_call, category="mcp", gated=False))
+    r.register(Tool("bgtask_start", "Start a long-running shell command in the background. It keeps "
+                  "running while you sleep; check on it next activation with bgtask_list.",
+                  _obj({"command": {"type": "string"}, "cwd": {"type": "string"}}, ["command"]),
+                  _tool_bgtask_start, category="shell", gated=True))
+    r.register(Tool("bgtask_list", "List your background tasks and their status.",
+                  _obj({}), _tool_bgtask_list, category="shell"))
+    r.register(Tool("yield", "End your activation now, optionally with a short reason. Use this when "
+                  "you have nothing further to say or do this turn.",
+                  _obj({"reason": {"type": "string"}}), _tool_yield, category="control"))
+    r.register(Tool("set_intent", "Record in one line what you are doing / plan to do next (shown in "
+                  "the room's status view), then stop this activation.",
+                  _obj({"intent": {"type": "string"}}, ["intent"]), _tool_done, category="control"))
+    return r

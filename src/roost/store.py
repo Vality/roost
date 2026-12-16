@@ -1,0 +1,557 @@
+"""SQLite-backed store for the roost: birds, feed, summaries, memories, notes, events."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from pathlib import Path
+from typing import Any, Iterable
+
+from .models import (
+    BackgroundTask,
+    BirdState,
+    Memory,
+    Message,
+    Note,
+    Summary,
+    utcnow,
+)
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS birds (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT '',
+    prompt TEXT NOT NULL DEFAULT '',
+    model TEXT,
+    thinking TEXT NOT NULL DEFAULT 'off',
+    cwd TEXT,
+    channel TEXT NOT NULL DEFAULT 'general',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    paused INTEGER NOT NULL DEFAULT 0,
+    state TEXT NOT NULL DEFAULT 'idle',
+    intent TEXT,
+    last_active_at TEXT,
+    turn_count INTEGER NOT NULL DEFAULT 0,
+    error_count INTEGER NOT NULL DEFAULT 0,
+    degeneracy_score REAL NOT NULL DEFAULT 0,
+    config_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts TEXT NOT NULL,
+    channel TEXT NOT NULL DEFAULT 'general',
+    author_type TEXT NOT NULL DEFAULT 'system',
+    author_id TEXT NOT NULL DEFAULT 'system',
+    author_name TEXT NOT NULL DEFAULT 'system',
+    text TEXT NOT NULL DEFAULT '',
+    content_json TEXT,
+    mentions TEXT,
+    trigger TEXT,
+    meta_json TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_messages_channel_ts ON messages(channel, ts);
+CREATE INDEX IF NOT EXISTS idx_messages_ts ON messages(ts);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
+    text, content='messages', content_rowid='id', tokenize='unicode61'
+);
+CREATE TRIGGER IF NOT EXISTS messages_ai AFTER INSERT ON messages BEGIN
+    INSERT INTO messages_fts(rowid, text) VALUES (new.id, new.text || ' ' || COALESCE(new.mentions, ''));
+END;
+CREATE TRIGGER IF NOT EXISTS messages_ad AFTER DELETE ON messages BEGIN
+    INSERT INTO messages_fts(messages_fts, rowid, text) VALUES('delete', old.id, old.text || ' ' || COALESCE(old.mentions, ''));
+END;
+CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE ON messages BEGIN
+    INSERT INTO messages_fts(messages_fts, rowid, text) VALUES('delete', old.id, old.text || ' ' || COALESCE(old.mentions, ''));
+    INSERT INTO messages_fts(rowid, text) VALUES (new.id, new.text || ' ' || COALESCE(new.mentions, ''));
+END;
+
+CREATE TABLE IF NOT EXISTS summaries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bucket TEXT NOT NULL,
+    period_start TEXT NOT NULL,
+    period_end TEXT NOT NULL,
+    channel TEXT NOT NULL DEFAULT '*',
+    text TEXT NOT NULL,
+    source_ids TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    UNIQUE(bucket, period_start, channel)
+);
+
+CREATE TABLE IF NOT EXISTS memories (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts TEXT NOT NULL,
+    scope TEXT NOT NULL DEFAULT 'group',
+    author_id TEXT NOT NULL DEFAULT 'system',
+    text TEXT NOT NULL,
+    importance REAL NOT NULL DEFAULT 0.5,
+    embedding BLOB,
+    embedding_model TEXT,
+    access_count INTEGER NOT NULL DEFAULT 0,
+    last_accessed_at TEXT,
+    strength REAL NOT NULL DEFAULT 0.5,
+    expires_at TEXT,
+    meta_json TEXT,
+    aged_out INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_memories_scope ON memories(scope);
+
+CREATE TABLE IF NOT EXISTS notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bird_id TEXT NOT NULL,
+    ts TEXT NOT NULL,
+    text TEXT NOT NULL,
+    tags TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_notes_bird ON notes(bird_id);
+
+CREATE TABLE IF NOT EXISTS background_tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bird_id TEXT NOT NULL,
+    channel TEXT NOT NULL DEFAULT 'general',
+    command TEXT NOT NULL,
+    pid INTEGER,
+    status TEXT NOT NULL DEFAULT 'running',
+    output_tail TEXT,
+    created_at TEXT NOT NULL,
+    finished_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    bird_id TEXT,
+    data TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
+
+CREATE TABLE IF NOT EXISTS kv (
+    key TEXT PRIMARY KEY,
+    value TEXT
+);
+"""
+
+
+class Store:
+    """A thread-safe SQLite store. One connection guarded by a re-entrant lock."""
+
+    def __init__(self, path: str | Path = ":memory:"):
+        self.path = str(path)
+        if self.path != ":memory:":
+            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self._conn = sqlite3.connect(self.path, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        with self._lock:
+            self._conn.execute("PRAGMA journal_mode=WAL")
+            self._conn.execute("PRAGMA synchronous=NORMAL")
+            self._conn.executescript(SCHEMA)
+            self._conn.commit()
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
+    # --- low-level -------------------------------------------------------------------
+
+    def _exec(self, sql: str, params: Iterable[Any] = ()) -> sqlite3.Cursor:
+        with self._lock:
+            cur = self._conn.execute(sql, tuple(params))
+            self._conn.commit()
+            return cur
+
+    def _query(self, sql: str, params: Iterable[Any] = ()) -> list[sqlite3.Row]:
+        with self._lock:
+            return self._conn.execute(sql, tuple(params)).fetchall()
+
+    # --- kv ----------------------------------------------------------------------------
+
+    def kv_get(self, key: str, default: str | None = None) -> str | None:
+        rows = self._query("SELECT value FROM kv WHERE key=?", (key,))
+        return rows[0]["value"] if rows else default
+
+    def kv_set(self, key: str, value: str) -> None:
+        self._exec("INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                   (key, value))
+
+    # --- birds -------------------------------------------------------------------------
+
+    def upsert_bird(self, cfg: Any) -> None:
+        """Persist a BirdConfig (or dict-like) into the birds table, preserving runtime state."""
+        d = cfg.model_dump() if hasattr(cfg, "model_dump") else dict(cfg)
+        existing = self._query("SELECT * FROM birds WHERE id=?", (d["id"],))
+        config_json = json.dumps(d, default=str)
+        if existing:
+            self._exec(
+                "UPDATE birds SET name=?, role=?, prompt=?, model=?, thinking=?, cwd=?, channel=?, "
+                "enabled=?, config_json=? WHERE id=?",
+                (d.get("name") or d["id"], d.get("role", ""), d.get("prompt", ""), d.get("model"),
+                 d.get("thinking", "off"), d.get("cwd"), d.get("channel", "general"),
+                 1 if d.get("enabled", True) else 0, config_json, d["id"]),
+            )
+        else:
+            self._exec(
+                "INSERT INTO birds(id,name,role,prompt,model,thinking,cwd,channel,enabled,config_json,created_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (d["id"], d.get("name") or d["id"], d.get("role", ""), d.get("prompt", ""), d.get("model"),
+                 d.get("thinking", "off"), d.get("cwd"), d.get("channel", "general"),
+                 1 if d.get("enabled", True) else 0, config_json, utcnow()),
+            )
+
+    def get_bird_row(self, bird_id: str) -> dict[str, Any] | None:
+        rows = self._query("SELECT * FROM birds WHERE id=?", (bird_id,))
+        return dict(rows[0]) if rows else None
+
+    def list_bird_rows(self) -> list[dict[str, Any]]:
+        return [dict(r) for r in self._query("SELECT * FROM birds ORDER BY rowid")]
+
+    def bird_config(self, bird_id: str) -> dict[str, Any] | None:
+        row = self.get_bird_row(bird_id)
+        if not row:
+            return None
+        try:
+            return json.loads(row["config_json"])
+        except Exception:
+            return None
+
+    def get_bird_state(self, bird_id: str) -> BirdState | None:
+        row = self.get_bird_row(bird_id)
+        if not row:
+            return None
+        return BirdState(
+            id=row["id"], state=row["state"], intent=row["intent"],
+            last_active_at=row["last_active_at"], turn_count=row["turn_count"],
+            error_count=row["error_count"], degeneracy_score=row["degeneracy_score"],
+            paused=bool(row["paused"]), enabled=bool(row["enabled"]),
+        )
+
+    def update_bird_state(self, bird_id: str, **fields: Any) -> None:
+        allowed = {"state", "intent", "last_active_at", "turn_count", "error_count",
+                   "degeneracy_score", "paused", "enabled"}
+        sets, vals = [], []
+        for k, v in fields.items():
+            if k not in allowed:
+                raise ValueError(f"unknown bird field {k}")
+            if isinstance(v, bool):
+                v = 1 if v else 0
+            sets.append(f"{k}=?")
+            vals.append(v)
+        if not sets:
+            return
+        vals.append(bird_id)
+        self._exec(f"UPDATE birds SET {', '.join(sets)} WHERE id=?", vals)
+
+    # --- messages ----------------------------------------------------------------------
+
+    def add_message(self, m: Message) -> Message:
+        cur = self._exec(
+            "INSERT INTO messages(ts,channel,author_type,author_id,author_name,text,content_json,"
+            "mentions,trigger,meta_json) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (m.ts, m.channel, m.author_type, m.author_id, m.author_name, m.text,
+             json.dumps([b.to_dict() for b in m.content]) if m.content else None,
+             json.dumps(m.mentions) if m.mentions else None,
+             m.trigger, json.dumps(m.meta) if m.meta else None),
+        )
+        m.id = cur.lastrowid
+        return m
+
+    def _row_to_message(self, r: sqlite3.Row) -> Message:
+        return Message(
+            id=r["id"], ts=r["ts"], channel=r["channel"], author_type=r["author_type"],
+            author_id=r["author_id"], author_name=r["author_name"], text=r["text"],
+            content=[_block(b) for b in json.loads(r["content_json"])] if r["content_json"] else None,
+            mentions=json.loads(r["mentions"]) if r["mentions"] else [],
+            trigger=r["trigger"], meta=json.loads(r["meta_json"]) if r["meta_json"] else {},
+        )
+
+    def get_message(self, mid: int) -> Message | None:
+        rows = self._query("SELECT * FROM messages WHERE id=?", (mid,))
+        return self._row_to_message(rows[0]) if rows else None
+
+    def list_messages(self, channel: str | None = None, since_ts: str | None = None,
+                      since_id: int | None = None, limit: int | None = None,
+                      ascending: bool = True, author_type: str | None = None) -> list[Message]:
+        sql = "SELECT * FROM messages WHERE 1=1"
+        params: list[Any] = []
+        if channel and channel != "*":
+            sql += " AND channel=?"
+            params.append(channel)
+        if since_ts:
+            sql += " AND ts>=?"
+            params.append(since_ts)
+        if since_id is not None:
+            sql += " AND id>?"
+            params.append(since_id)
+        if author_type:
+            sql += " AND author_type=?"
+            params.append(author_type)
+        if limit is not None:
+            sql += " ORDER BY id DESC LIMIT ?"
+            params.append(limit)
+            rows = self._query(sql, params)
+            rows = list(reversed(rows))
+        else:
+            sql += " ORDER BY id ASC"
+            rows = self._query(sql, params)
+        return [self._row_to_message(r) for r in rows]
+
+    def count_messages(self, channel: str | None = None) -> int:
+        if channel:
+            return self._query("SELECT COUNT(*) c FROM messages WHERE channel=?", (channel,))[0]["c"]
+        return self._query("SELECT COUNT(*) c FROM messages")[0]["c"]
+
+    def search_messages(self, query: str, channel: str | None = None, limit: int = 20,
+                        before_ts: str | None = None, after_ts: str | None = None) -> list[Message]:
+        """Full-text search over the feed (FTS5 MATCH with a sanitised query)."""
+        match = _fts_query(query)
+        if not match:
+            return []
+        sql = ("SELECT m.* FROM messages_fts f JOIN messages m ON m.id=f.rowid "
+               "WHERE messages_fts MATCH ?")
+        params: list[Any] = [match]
+        if channel and channel != "*":
+            sql += " AND m.channel=?"
+            params.append(channel)
+        if before_ts:
+            sql += " AND m.ts<=?"
+            params.append(before_ts)
+        if after_ts:
+            sql += " AND m.ts>=?"
+            params.append(after_ts)
+        sql += " ORDER BY bm25(messages_fts) LIMIT ?"
+        params.append(limit)
+        try:
+            rows = self._query(sql, params)
+        except sqlite3.OperationalError:
+            # fall back to a LIKE search if the FTS query is malformed
+            like = f"%{query}%"
+            rows = self._query("SELECT * FROM messages WHERE text LIKE ? ORDER BY id DESC LIMIT ?",
+                               (like, limit))
+        return [self._row_to_message(r) for r in rows]
+
+    def prune_messages_before(self, ts: str) -> int:
+        cur = self._exec("DELETE FROM messages WHERE ts<?", (ts,))
+        return cur.rowcount or 0
+
+    def message_watermark(self) -> int:
+        row = self._query("SELECT COALESCE(MAX(id),0) m FROM messages")[0]
+        return int(row["m"])
+
+    # --- summaries -----------------------------------------------------------------------
+
+    def upsert_summary(self, s: Summary) -> Summary:
+        self._exec(
+            "INSERT INTO summaries(bucket,period_start,period_end,channel,text,source_ids,created_at) "
+            "VALUES(?,?,?,?,?,?,?) ON CONFLICT(bucket,period_start,channel) DO UPDATE SET "
+            "period_end=excluded.period_end, text=excluded.text, source_ids=excluded.source_ids",
+            (s.bucket, s.period_start, s.period_end, s.channel, s.text, s.source_ids, s.created_at),
+        )
+        rows = self._query("SELECT * FROM summaries WHERE bucket=? AND period_start=? AND channel=?",
+                           (s.bucket, s.period_start, s.channel))
+        return self._row_to_summary(rows[0])
+
+    def _row_to_summary(self, r: sqlite3.Row) -> Summary:
+        return Summary(id=r["id"], bucket=r["bucket"], period_start=r["period_start"],
+                       period_end=r["period_end"], channel=r["channel"], text=r["text"],
+                       source_ids=r["source_ids"], created_at=r["created_at"])
+
+    def list_summaries(self, bucket: str | None = None, channel: str | None = None,
+                       since: str | None = None, limit: int | None = None) -> list[Summary]:
+        sql = "SELECT * FROM summaries WHERE 1=1"
+        params: list[Any] = []
+        if bucket:
+            sql += " AND bucket=?"
+            params.append(bucket)
+        if channel:
+            sql += " AND channel=?"
+            params.append(channel)
+        if since:
+            sql += " AND period_end>=?"
+            params.append(since)
+        sql += " ORDER BY period_start ASC"
+        if limit:
+            sql += " DESC LIMIT ?"
+            params.append(limit)
+        rows = self._query(sql, params)
+        if limit:
+            rows = list(reversed(rows))
+        return [self._row_to_summary(r) for r in rows]
+
+    def get_summary(self, bucket: str, channel: str | None = None) -> Summary | None:
+        sql = "SELECT * FROM summaries WHERE bucket=?"
+        params: list[Any] = [bucket]
+        if channel:
+            sql += " AND channel=?"
+            params.append(channel)
+        sql += " ORDER BY period_start DESC LIMIT 1"
+        rows = self._query(sql, params)
+        return self._row_to_summary(rows[0]) if rows else None
+
+    # --- memories ------------------------------------------------------------------------
+
+    def add_memory(self, m: Memory) -> Memory:
+        cur = self._exec(
+            "INSERT INTO memories(ts,scope,author_id,text,importance,embedding,embedding_model,"
+            "access_count,last_accessed_at,strength,expires_at,meta_json,aged_out) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (m.ts, m.scope, m.author_id, m.text, m.importance, m.embedding, m.embedding_model,
+             m.access_count, m.last_accessed_at, m.strength, m.expires_at,
+             json.dumps(m.meta) if m.meta else None, 1 if m.aged_out else 0),
+        )
+        m.id = cur.lastrowid
+        return m
+
+    def _row_to_memory(self, r: sqlite3.Row) -> Memory:
+        return Memory(
+            id=r["id"], ts=r["ts"], scope=r["scope"], author_id=r["author_id"], text=r["text"],
+            importance=r["importance"], embedding=r["embedding"], embedding_model=r["embedding_model"],
+            access_count=r["access_count"], last_accessed_at=r["last_accessed_at"],
+            strength=r["strength"], expires_at=r["expires_at"],
+            meta=json.loads(r["meta_json"]) if r["meta_json"] else {},
+            aged_out=bool(r["aged_out"]),
+        )
+
+    def get_memory(self, mid: int) -> Memory | None:
+        rows = self._query("SELECT * FROM memories WHERE id=?", (mid,))
+        return self._row_to_memory(rows[0]) if rows else None
+
+    def list_memories(self, scope: str | None = None, include_aged: bool = False) -> list[Memory]:
+        sql = "SELECT * FROM memories WHERE 1=1"
+        params: list[Any] = []
+        if scope:
+            sql += " AND scope=?"
+            params.append(scope)
+        if not include_aged:
+            sql += " AND aged_out=0"
+        sql += " ORDER BY id ASC"
+        return [self._row_to_memory(r) for r in self._query(sql, params)]
+
+    def update_memory(self, mid: int, **fields: Any) -> None:
+        allowed = {"importance", "access_count", "last_accessed_at", "strength", "expires_at",
+                   "aged_out", "embedding", "embedding_model"}
+        sets, vals = [], []
+        for k, v in fields.items():
+            if k not in allowed:
+                raise ValueError(f"unknown memory field {k}")
+            if k == "aged_out":
+                v = 1 if v else 0
+            sets.append(f"{k}=?")
+            vals.append(v)
+        if not sets:
+            return
+        vals.append(mid)
+        self._exec(f"UPDATE memories SET {', '.join(sets)} WHERE id=?", vals)
+
+    # --- notes ---------------------------------------------------------------------------
+
+    def add_note(self, n: Note) -> Note:
+        cur = self._exec("INSERT INTO notes(bird_id,ts,text,tags) VALUES(?,?,?,?)",
+                         (n.bird_id, n.ts, n.text, json.dumps(n.tags) if n.tags else None))
+        n.id = cur.lastrowid
+        return n
+
+    def list_notes(self, bird_id: str, limit: int | None = None) -> list[Note]:
+        sql = "SELECT * FROM notes WHERE bird_id=? ORDER BY id ASC"
+        params: list[Any] = [bird_id]
+        if limit:
+            sql = "SELECT * FROM (SELECT * FROM notes WHERE bird_id=? ORDER BY id DESC LIMIT ?) ORDER BY id ASC"
+            params.append(limit)
+        return [Note(id=r["id"], bird_id=r["bird_id"], ts=r["ts"], text=r["text"],
+                     tags=json.loads(r["tags"]) if r["tags"] else []) for r in self._query(sql, params)]
+
+    # --- background tasks -----------------------------------------------------------------
+
+    def add_bgtask(self, t: BackgroundTask) -> BackgroundTask:
+        cur = self._exec(
+            "INSERT INTO background_tasks(bird_id,channel,command,pid,status,output_tail,created_at,finished_at) "
+            "VALUES(?,?,?,?,?,?,?,?)",
+            (t.bird_id, t.channel, t.command, t.pid, t.status, t.output_tail, t.created_at, t.finished_at),
+        )
+        t.id = cur.lastrowid
+        return t
+
+    def update_bgtask(self, tid: int, **fields: Any) -> None:
+        allowed = {"pid", "status", "output_tail", "finished_at"}
+        sets, vals = [], []
+        for k, v in fields.items():
+            if k not in allowed:
+                raise ValueError(k)
+            sets.append(f"{k}=?")
+            vals.append(v)
+        if not sets:
+            return
+        vals.append(tid)
+        self._exec(f"UPDATE background_tasks SET {', '.join(sets)} WHERE id=?", vals)
+
+    def list_bgtasks(self, bird_id: str | None = None, status: str | None = None) -> list[BackgroundTask]:
+        sql = "SELECT * FROM background_tasks WHERE 1=1"
+        params: list[Any] = []
+        if bird_id:
+            sql += " AND bird_id=?"
+            params.append(bird_id)
+        if status:
+            sql += " AND status=?"
+            params.append(status)
+        sql += " ORDER BY id ASC"
+        return [BackgroundTask(id=r["id"], bird_id=r["bird_id"], channel=r["channel"], command=r["command"],
+                               pid=r["pid"], status=r["status"], output_tail=r["output_tail"],
+                               created_at=r["created_at"], finished_at=r["finished_at"])
+                for r in self._query(sql, params)]
+
+    # --- events ----------------------------------------------------------------------------
+
+    def add_event(self, kind: str, bird_id: str | None = None, **data: Any) -> int:
+        cur = self._exec("INSERT INTO events(ts,kind,bird_id,data) VALUES(?,?,?,?)",
+                         (utcnow(), kind, bird_id, json.dumps(data, default=str)))
+        return cur.lastrowid or 0
+
+    def list_events(self, kind: str | None = None, bird_id: str | None = None,
+                    limit: int = 100) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM events WHERE 1=1"
+        params: list[Any] = []
+        if kind:
+            sql += " AND kind=?"
+            params.append(kind)
+        if bird_id:
+            sql += " AND bird_id=?"
+            params.append(bird_id)
+        sql += " ORDER BY id DESC LIMIT ?"
+        params.append(limit)
+        out = []
+        for r in self._query(sql, params):
+            d = dict(r)
+            d["data"] = json.loads(d["data"]) if d["data"] else {}
+            out.append(d)
+        return out
+
+    # --- stats -----------------------------------------------------------------------------
+
+    def size_bytes(self) -> int:
+        if self.path == ":memory:":
+            return 0
+        p = Path(self.path)
+        total = p.stat().st_size if p.exists() else 0
+        for suffix in ("-wal", "-shm"):
+            q = Path(self.path + suffix)
+            if q.exists():
+                total += q.stat().st_size
+        return total
+
+
+def _block(d: dict[str, Any]):
+    from .models import ContentBlock
+    return ContentBlock.from_dict(d)
+
+
+def _fts_query(q: str) -> str:
+    """Turn a free-text query into a safe FTS5 MATCH expression (OR of quoted terms)."""
+    terms = [t for t in "".join(c if (c.isalnum() or c in "_- ") else " " for c in q).split() if t]
+    if not terms:
+        return ""
+    quoted = ['"' + t.replace('"', "") + '"' for t in terms[:12]]
+    return " OR ".join(quoted)

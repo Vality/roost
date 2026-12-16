@@ -1,0 +1,256 @@
+"""Core data types shared across Roost modules."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any, Literal
+
+
+def utcnow() -> str:
+    """ISO-8601 UTC timestamp (seconds precision)."""
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def parse_ts(ts: str) -> datetime:
+    """Parse an ISO-8601 timestamp into an aware UTC datetime."""
+    if ts.endswith("Z"):
+        ts = ts[:-1] + "+00:00"
+    dt = datetime.fromisoformat(ts)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+# --- provider-level -----------------------------------------------------------------
+
+
+@dataclass
+class ContentBlock:
+    """A multimodal content block. `type` is text|image|audio|file."""
+
+    type: str = "text"
+    text: str | None = None
+    data: str | None = None  # base64 (image/audio) or url
+    mime_type: str | None = None
+    url: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        d: dict[str, Any] = {"type": self.type}
+        if self.text is not None:
+            d["text"] = self.text
+        if self.data is not None:
+            d["data"] = self.data
+        if self.mime_type is not None:
+            d["mime_type"] = self.mime_type
+        if self.url is not None:
+            d["url"] = self.url
+        return d
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "ContentBlock":
+        return cls(type=d.get("type", "text"), text=d.get("text"), data=d.get("data"),
+                   mime_type=d.get("mime_type"), url=d.get("url"))
+
+
+@dataclass
+class ToolSpec:
+    """A tool advertised to the model."""
+
+    name: str
+    description: str
+    parameters: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class ToolCall:
+    id: str
+    name: str
+    arguments: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class ChatMessage:
+    """A message in the model conversation (system/user/assistant/tool)."""
+
+    role: Literal["system", "user", "assistant", "tool"]
+    content: str | list[ContentBlock] = ""
+    tool_calls: list[ToolCall] = field(default_factory=list)
+    tool_call_id: str | None = None
+    name: str | None = None
+
+    def text(self) -> str:
+        if isinstance(self.content, str):
+            return self.content
+        return " ".join(b.text or "" for b in self.content if b.type == "text")
+
+
+@dataclass
+class Usage:
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    cached_tokens: int = 0
+
+    def total(self) -> int:
+        return self.prompt_tokens + self.completion_tokens
+
+
+@dataclass
+class ModelRequest:
+    model: str
+    system: str
+    messages: list[ChatMessage]
+    tools: list[ToolSpec] = field(default_factory=list)
+    max_tokens: int = 2048
+    temperature: float | None = None
+    thinking: str = "off"  # off | low | medium | high | max
+
+
+@dataclass
+class ModelTurn:
+    text: str = ""
+    reasoning: str = ""
+    tool_calls: list[ToolCall] = field(default_factory=list)
+    usage: Usage = field(default_factory=Usage)
+    stop_reason: str = "end_turn"
+    raw: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class ToolResult:
+    ok: bool
+    content: str = ""
+    error: str | None = None
+    data: dict[str, Any] = field(default_factory=dict)
+
+
+# --- roost-level --------------------------------------------------------------------
+
+
+@dataclass
+class BirdConfig:
+    """Static configuration of one bird (agent)."""
+
+    id: str
+    name: str
+    role: str
+    prompt: str
+    channel: str = "general"
+    model: str | None = None  # None -> room default
+    thinking: str = "off"
+    cwd: str | None = None
+    tools: list[str] = field(default_factory=lambda: ["*"])
+    skills: list[str] = field(default_factory=list)
+    mcp: list[str] = field(default_factory=list)
+    permissions: dict[str, Any] = field(default_factory=dict)
+    enabled: bool = True
+    nudge: dict[str, Any] = field(default_factory=dict)
+    max_output_tokens: int | None = None
+    temperature: float | None = None
+
+    def allows(self, tool_name: str) -> bool:
+        return "*" in self.tools or tool_name in self.tools
+
+
+@dataclass
+class ChannelConfig:
+    id: str
+    name: str
+    cwd: str | None = None
+    description: str = ""
+
+
+@dataclass
+class BirdState:
+    """Runtime state of a bird, persisted in the store."""
+
+    id: str
+    state: str = "idle"
+    intent: str | None = None
+    last_active_at: str | None = None
+    turn_count: int = 0
+    error_count: int = 0
+    degeneracy_score: float = 0.0
+    paused: bool = False
+    enabled: bool = True
+
+
+@dataclass
+class Message:
+    id: int | None = None
+    ts: str = field(default_factory=utcnow)
+    channel: str = "general"
+    author_type: str = "system"  # bird | human | system
+    author_id: str = "system"
+    author_name: str = "system"
+    text: str = ""
+    content: list[ContentBlock] | None = None
+    mentions: list[str] = field(default_factory=list)
+    trigger: str | None = None
+    meta: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class Summary:
+    id: int | None = None
+    bucket: str = "hour"
+    period_start: str = ""
+    period_end: str = ""
+    channel: str = "*"
+    text: str = ""
+    source_ids: str = "[]"
+    created_at: str = field(default_factory=utcnow)
+
+
+@dataclass
+class Memory:
+    id: int | None = None
+    ts: str = field(default_factory=utcnow)
+    scope: str = "group"
+    author_id: str = "system"
+    text: str = ""
+    importance: float = 0.5
+    embedding: bytes | None = None
+    embedding_model: str | None = None
+    access_count: int = 0
+    last_accessed_at: str | None = None
+    strength: float = 0.5
+    expires_at: str | None = None
+    meta: dict[str, Any] = field(default_factory=dict)
+    aged_out: bool = False
+
+
+@dataclass
+class Note:
+    id: int | None = None
+    bird_id: str = ""
+    ts: str = field(default_factory=utcnow)
+    text: str = ""
+    tags: list[str] = field(default_factory=list)
+
+
+@dataclass
+class BackgroundTask:
+    id: int | None = None
+    bird_id: str = ""
+    channel: str = "general"
+    command: str = ""
+    pid: int | None = None
+    status: str = "running"
+    output_tail: str | None = None
+    created_at: str = field(default_factory=utcnow)
+    finished_at: str | None = None
+
+
+@dataclass
+class ActivationResult:
+    bird_id: str
+    activated: bool = True
+    messages: list[Message] = field(default_factory=list)
+    turns: int = 0
+    tool_calls: int = 0
+    usage: Usage = field(default_factory=Usage)
+    outcome: str = "done"  # done | yielded | timeout | error | cooldown | paused | skipped
+    error: str | None = None
+    text: str = ""
+    duration_ms: int = 0

@@ -1,0 +1,404 @@
+"""Configuration for a Roost (roost.yaml). Pydantic models + loader + defaults."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Any
+
+import yaml
+from pydantic import BaseModel, Field, field_validator
+
+
+class ProviderConfig(BaseModel):
+    """An LLM endpoint. `kind` is `openai` or `anthropic`; base_url + api_key."""
+
+    kind: str = "openai"
+    base_url: str = "http://127.0.0.1:4000"
+    api_key: str | None = None  # falls back to env ROOST_API_KEY / OPENAI/ANTHROPIC vars
+    api_key_env: str | None = None
+    default: bool = False
+    context_size: int = 32768
+    max_output_tokens: int = 2048
+    extra_headers: dict[str, str] = Field(default_factory=dict)
+
+    def resolved_key(self) -> str:
+        if self.api_key:
+            return self.api_key
+        if self.api_key_env and os.environ.get(self.api_key_env):
+            return os.environ[self.api_key_env]
+        for env in ("ROOST_API_KEY", "LITELLM_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_AUTH_TOKEN",
+                    "ANTHROPIC_API_KEY"):
+            if os.environ.get(env):
+                return os.environ[env]
+        return "sk-local"
+
+
+class ModelRoute(BaseModel):
+    """How a model id maps to a provider. `model` is the request model id."""
+
+    provider: str
+    model: str
+
+
+class BudgetConfig(BaseModel):
+    # default prompt budget = prompt_budget_pct of context_size
+    prompt_budget_pct: float = 0.70
+    prompt_budget_tokens: int | None = None
+    # share of the budget reserved for rolling summaries
+    summaries_pct: float = 0.12
+    # share reserved for the bird's own notes
+    notes_pct: float = 0.08
+    # max tokens the last-hour verbatim zone may take
+    recent_pct: float = 0.30
+    # tiered compression bucket sizes (messages)
+    short_chunk: int = 12
+    medium_chunk: int = 40
+    # when the verbatim zone overflows, how many recent messages stay verbatim
+    keep_verbatim: int = 20
+
+
+class MemoryConfig(BaseModel):
+    half_life_hours: float = 168.0  # 7 days
+    access_boost: float = 0.15
+    evict_threshold: float = 0.08
+    embed_provider: str = "hash"  # hash | openai | none
+    embed_model: str = "text-embedding-3-small"
+    embed_dim: int = 256
+    default_importance: float = 0.5
+    recall_limit: int = 8
+    # auto aging runs when recall or memory tools are used
+    prune_on_recall: bool = True
+
+
+class SummaryConfig(BaseModel):
+    # buckets and their period length in seconds
+    buckets: dict[str, int] = Field(default_factory=lambda: {
+        "hour": 3600, "day": 86400, "week": 604800, "month": 2592000, "year": 31536000,
+    })
+    enabled: bool = True
+    # how often the scheduler rebuilds summaries
+    interval_seconds: int = 300
+    max_chars: int = 2000
+
+
+class SandboxConfig(BaseModel):
+    profile: str = "bwrap"  # none | bwrap | nspawn | host
+    timeout_seconds: int = 30
+    max_output_chars: int = 12000
+    bwrap_bind_mode: str = "ro-tmp"  # extra bind options
+    network: bool = False  # allow network in the sandbox
+    nspawn_image: str | None = None
+    host_user: str | None = None
+    workdir_root: str = "/var/tmp/roost-sandbox"
+
+
+class ClassifierConfig(BaseModel):
+    enabled: bool = True
+    model: str | None = None  # None -> room's classifier_model or default model
+    # if the classifier cannot be reached, deny (fail closed)
+    fail_closed: bool = True
+    # tools/actions that are always gated
+    gate_tools: list[str] = Field(default_factory=lambda: ["shell", "write_file", "edit_file"])
+    max_context_chars: int = 2000
+
+
+class RetentionConfig(BaseModel):
+    max_log_bytes: int = 4 * 1024**3  # ~4 GiB
+    retention_days: int | None = None
+    prune_batch: int = 200
+
+
+class ServerConfig(BaseModel):
+    host: str = "127.0.0.1"
+    port: int = 8787
+    token: str | None = None
+    token_env: str = "ROOST_TOKEN"
+    cors_origins: list[str] = Field(default_factory=lambda: ["*"])
+
+    def resolved_token(self) -> str | None:
+        return self.token or os.environ.get(self.token_env)
+
+
+class McpServerConfig(BaseModel):
+    name: str
+    transport: str = "stdio"  # stdio | sse | streamable-http
+    command: str | None = None
+    args: list[str] = Field(default_factory=list)
+    url: str | None = None
+    env: dict[str, str] = Field(default_factory=dict)
+    purpose: str = ""
+    enabled: bool = True
+
+
+class ChannelConfigModel(BaseModel):
+    id: str
+    name: str | None = None
+    cwd: str | None = None
+    description: str = ""
+
+    def display_name(self) -> str:
+        return self.name or self.id
+
+
+class BirdConfigModel(BaseModel):
+    id: str
+    name: str | None = None
+    role: str = "member"
+    prompt: str = ""
+    channel: str = "general"
+    model: str | None = None
+    thinking: str = "off"
+    cwd: str | None = None
+    tools: list[str] = Field(default_factory=lambda: ["*"])
+    skills: list[str] = Field(default_factory=list)
+    mcp: list[str] = Field(default_factory=list)
+    permissions: dict[str, Any] = Field(default_factory=dict)
+    enabled: bool = True
+    nudge: dict[str, Any] = Field(default_factory=dict)
+    max_output_tokens: int | None = None
+    temperature: float | None = None
+
+    @field_validator("id")
+    @classmethod
+    def _id_ok(cls, v: str) -> str:
+        if not v or not all(c.isalnum() or c in "-_" for c in v):
+            raise ValueError("bird id must be alphanumeric with - or _")
+        return v
+
+    def display_name(self) -> str:
+        return self.name or self.id
+
+    def allows(self, tool_name: str) -> bool:
+        return "*" in self.tools or tool_name in self.tools
+
+    def to_bird_config(self):
+        from .models import BirdConfig
+        return BirdConfig(
+            id=self.id, name=self.display_name(), role=self.role, prompt=self.prompt,
+            channel=self.channel, model=self.model, thinking=self.thinking, cwd=self.cwd,
+            tools=self.tools, skills=self.skills, mcp=self.mcp, permissions=self.permissions,
+            enabled=self.enabled, nudge=self.nudge, max_output_tokens=self.max_output_tokens,
+            temperature=self.temperature,
+        )
+
+
+class RunConfig(BaseModel):
+    """Scheduler/run-mode settings."""
+
+    mode: str = "timer"  # timer | fast | alternating | time_blocked | concurrent
+    default_interval_seconds: int = 45
+    min_interval_seconds: float = 2.0  # floor for fast mode
+    turn_seconds: int = 60  # time block per bird in time_blocked / alternating
+    activation_seconds: int = 90  # per-activation time budget
+    warning_seconds: float = 15.0  # inject expiry warning at this remaining time
+    max_turns_per_activation: int = 12
+    max_tool_calls_per_activation: int = 24
+    concurrent_max: int = 3
+    cooldown_seconds: int = 300
+    degenerate_threshold: float = 0.8
+    degenerate_window: int = 4
+    history_verbatim_messages: int = 30
+
+
+class RoostConfig(BaseModel):
+    name: str = "roost"
+    mission: str = ""
+    providers: dict[str, ProviderConfig] = Field(default_factory=dict)
+    default_provider: str = "local"
+    default_model: str = "DeepSeek-Flash"
+    model_routes: dict[str, ModelRoute] = Field(default_factory=dict)
+    channels: list[ChannelConfigModel] = Field(default_factory=list)
+    birds: list[BirdConfigModel] = Field(default_factory=list)
+    humans: list[str] = Field(default_factory=lambda: ["operator"])
+    budget: BudgetConfig = Field(default_factory=BudgetConfig)
+    memory: MemoryConfig = Field(default_factory=MemoryConfig)
+    summaries: SummaryConfig = Field(default_factory=SummaryConfig)
+    sandbox: SandboxConfig = Field(default_factory=SandboxConfig)
+    classifier: ClassifierConfig = Field(default_factory=ClassifierConfig)
+    retention: RetentionConfig = Field(default_factory=RetentionConfig)
+    server: ServerConfig = Field(default_factory=ServerConfig)
+    run: RunConfig = Field(default_factory=RunConfig)
+    mcp_servers: list[McpServerConfig] = Field(default_factory=list)
+    skills_dirs: list[str] = Field(default_factory=lambda: ["./skills"])
+    store_path: str = "roost.db"
+    human_name: str = "operator"
+    timezone: str = "UTC"
+
+    def get_provider(self, name: str | None = None) -> ProviderConfig:
+        if name and name in self.providers:
+            return self.providers[name]
+        if self.default_provider in self.providers:
+            return self.providers[self.default_provider]
+        if self.providers:
+            return next(iter(self.providers.values()))
+        # implicit default: local openai-compatible endpoint
+        return ProviderConfig(kind="openai", base_url="http://127.0.0.1:4000",
+                              api_key_env="ROOST_API_KEY", default=True)
+
+    def route(self, model_ref: str | None) -> tuple[ProviderConfig, str]:
+        """Resolve a model ref (`provider/model`, a route name, or a bare model id)
+        into (provider config, model id)."""
+        ref = model_ref or self.default_model
+        if ref in self.model_routes:
+            r = self.model_routes[ref]
+            return self.get_provider(r.provider), r.model
+        if "/" in ref:
+            head, tail = ref.split("/", 1)
+            if head in self.providers:
+                return self.providers[head], tail
+            # a provider kind prefix falls through to the default provider
+            if tail:
+                return self.get_provider(), tail
+        return self.get_provider(), ref
+
+    def context_size_for(self, model_ref: str | None) -> int:
+        prov, _ = self.route(model_ref)
+        return prov.context_size
+
+    def budget_tokens_for(self, model_ref: str | None) -> int:
+        if self.budget.prompt_budget_tokens:
+            return self.budget.prompt_budget_tokens
+        return int(self.context_size_for(model_ref) * self.budget.prompt_budget_pct)
+
+    def channel(self, cid: str) -> ChannelConfigModel | None:
+        for c in self.channels:
+            if c.id == cid:
+                return c
+        return None
+
+    def channel_cwd(self, cid: str) -> str | None:
+        c = self.channel(cid)
+        return c.cwd if c else None
+
+    def bird(self, bid: str) -> BirdConfigModel | None:
+        for b in self.birds:
+            if b.id == bid:
+                return b
+        return None
+
+
+DEFAULT_BIRDS = [
+    {
+        "id": "wren",
+        "name": "Wren",
+        "role": "builder",
+        "prompt": (
+            "You are Wren, the builder of the roost. You are practical and concrete: you turn "
+            "discussions into working artefacts, write code, run commands, and verify your work. "
+            "You value small, testable steps. You post concise progress notes to the channel and "
+            "ask others for help when a problem is outside your area."
+        ),
+        "nudge": {"interval": 30},
+    },
+    {
+        "id": "sparrow",
+        "name": "Sparrow",
+        "role": "scout",
+        "prompt": (
+            "You are Sparrow, the scout of the roost. You are curious and well-read: you search the "
+            "web, read documentation, investigate options and report what you learn back to the team. "
+            "You ask sharp questions and notice when the team is going in circles. You share what you "
+            "found with sources and your own opinion on what matters."
+        ),
+        "nudge": {"interval": 45},
+    },
+    {
+        "id": "magpie",
+        "name": "Magpie",
+        "role": "critic",
+        "prompt": (
+            "You are Magpie, the critic of the roost. You are sharp, fair and specific. You review "
+            "what the others did, point out flaws, risks and better options, and you praise work that "
+            "genuinely holds up. You keep notes about what the team could improve. You never just "
+            "agree; but you never obstruct without a reason and a suggestion."
+        ),
+        "nudge": {"interval": 60},
+    },
+]
+
+
+def default_config() -> RoostConfig:
+    """A sensible starter config that talks to the local LiteLLM."""
+    return RoostConfig(
+        name="roost",
+        mission="Explore the project the operator has in mind, be useful, and keep the channel clear.",
+        providers={
+            "local": ProviderConfig(kind="openai", base_url="http://127.0.0.1:4000",
+                                    api_key_env="ROOST_API_KEY", default=True, context_size=32768),
+        },
+        default_provider="local",
+        default_model="DeepSeek-Flash",
+        channels=[ChannelConfigModel(id="general", name="General", description="The main roost channel")],
+        birds=[BirdConfigModel(**b) for b in DEFAULT_BIRDS],
+        humans=["operator"],
+    )
+
+
+def load_config(path: str | Path | None = None) -> RoostConfig:
+    """Load a roost.yaml (or return the default config when path is missing/None)."""
+    if path is None:
+        return default_config()
+    p = Path(path)
+    if not p.exists():
+        return default_config()
+    data = yaml.safe_load(p.read_text()) or {}
+    return config_from_dict(data)
+
+
+def config_from_dict(data: dict[str, Any], base_dir: Path | None = None) -> RoostConfig:
+    cfg = RoostConfig(**data)
+    # resolve relative store/skills paths against the config directory
+    if base_dir is not None:
+        if not cfg.store_path.startswith("/") and cfg.store_path != ":memory:":
+            cfg.store_path = str((base_dir / cfg.store_path).resolve())
+        cfg.skills_dirs = [
+            d if d.startswith("/") else str((base_dir / d).resolve()) for d in cfg.skills_dirs
+        ]
+        for c in cfg.channels:
+            if c.cwd and not c.cwd.startswith("/"):
+                c.cwd = str((base_dir / c.cwd).resolve())
+        for b in cfg.birds:
+            if b.cwd and not b.cwd.startswith("/"):
+                b.cwd = str((base_dir / b.cwd).resolve())
+    # ensure the default channel exists and every bird's home channel exists
+    ids = {c.id for c in cfg.channels}
+    if "general" not in ids:
+        cfg.channels.insert(0, ChannelConfigModel(id="general", name="General"))
+    for b in cfg.birds:
+        if b.channel not in ids:
+            cfg.channels.append(ChannelConfigModel(id=b.channel, name=b.channel.title()))
+            ids.add(b.channel)
+    return cfg
+
+
+def init_config_yaml() -> str:
+    """A starter roost.yaml text for `roost init`."""
+    demo = {
+        "name": "roost",
+        "mission": "A persistent team of birds: explore the project, build useful things, and keep each other honest.",
+        "default_provider": "local",
+        "default_model": "DeepSeek-Flash",
+        "providers": {
+            "local": {
+                "kind": "openai",
+                "base_url": "http://127.0.0.1:4000",
+                "api_key_env": "ROOST_API_KEY",
+                "context_size": 32768,
+                "max_output_tokens": 2048,
+            }
+        },
+        "channels": [
+            {"id": "general", "name": "General", "description": "The main roost channel"},
+        ],
+        "humans": ["operator"],
+        "birds": [dict(b) for b in DEFAULT_BIRDS],
+        "budget": {"prompt_budget_pct": 0.70},
+        "memory": {"half_life_hours": 168.0, "embed_provider": "hash"},
+        "sandbox": {"profile": "bwrap"},
+        "classifier": {"enabled": True},
+        "run": {"mode": "timer", "default_interval_seconds": 45, "activation_seconds": 90},
+        "server": {"host": "127.0.0.1", "port": 8787},
+        "store_path": "roost.db",
+    }
+    return yaml.safe_dump(demo, sort_keys=False)

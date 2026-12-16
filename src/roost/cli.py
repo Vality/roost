@@ -173,31 +173,38 @@ def cmd_send(args: argparse.Namespace) -> int:
 
 
 async def _run_oneshot(roost: Roost, text: str | None, bird: str | None, seconds: float | None) -> int:
-    await roost.start()
+    """One-shot run: do only what was asked, wait for it, print the feed, stop.
+
+    The background scheduler is NOT started here — only the explicit trigger runs,
+    so `roost run "@wren …"` does not nudge the other birds.
+    """
+    started = False
     try:
         if text:
             out = await roost.post_message(text)
             if out.get("reply"):
                 print(out["reply"])
             triggered = out.get("triggered") or []
-            if not triggered and bird:
-                await roost.trigger_bird(roost.commands._resolve_bird(bird) or bird, reason="command",
-                                         trigger_text=text)
+            if triggered:
+                started = True  # the mention already spawned the task(s)
+            elif bird:
+                bid = roost.commands._resolve_bird(bird) or bird
+                await roost.trigger_bird(bid, reason="command", trigger_text=text)
+                started = True
         elif bird:
             bid = roost.commands._resolve_bird(bird) or bird
             await roost.trigger_bird(bid, reason="command", trigger_text="")
+            started = True
         else:
-            # no explicit target: one scheduler pass
             await roost.scheduler.run_once()
-        await asyncio.sleep(0.1)
-        deadline = asyncio.get_event_loop().time() + (seconds or max(30.0, roost.cfg.run.activation_seconds * 2))
-        while asyncio.get_event_loop().time() < deadline:
-            await roost.wait_background()
-            if roost.scheduler._in_flight:
-                await asyncio.gather(*list(roost.scheduler._in_flight), return_exceptions=True)
-            if roost.scheduler._in_flight or roost._bg_tasks:
-                continue
-            break
+            started = True
+        if started:
+            deadline = asyncio.get_event_loop().time() + (seconds or max(30.0, roost.cfg.run.activation_seconds * 2))
+            while asyncio.get_event_loop().time() < deadline:
+                pending = bool(roost._bg_tasks or roost.scheduler._in_flight)
+                await roost.wait_background()
+                if not pending and not roost._bg_tasks and not roost.scheduler._in_flight:
+                    break
         for m in roost.store.list_messages(limit=50):
             print(f"[{m.ts}] {m.author_name}: {m.text}")
     finally:

@@ -44,12 +44,12 @@ class Scheduler:
     def interval_for(self, bird_id: str) -> float:
         b = self.cfg.bird(bird_id)
         d = b.nudge if b else {}
-        if d.get("interval"):
+        if d.get("interval") is not None:
             try:
                 return max(self.cfg.run.min_interval_seconds, float(d["interval"]))
             except (TypeError, ValueError):
                 pass
-        return float(self.cfg.run.default_interval_seconds)
+        return max(self.cfg.run.min_interval_seconds, float(self.cfg.run.default_interval_seconds))
 
     def _now(self) -> float:
         return time.monotonic()

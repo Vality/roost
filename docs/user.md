@@ -150,8 +150,10 @@ gives an ephemeral store (tests).
 - All birds on one model: set `default_model`.
 - Per-bird models: set `model:` on each bird (`local/MiniMax-M3`, `MiniMax-M3`,
   or a `model_routes` name).
-- Thinking level: `thinking:` (maps to an Anthropic thinking budget; ignored on
-  the OpenAI shape).
+- Thinking level: `thinking:` (`off | low | medium | high | max`). On the
+  Anthropic shape it becomes a thinking budget; on the OpenAI shape it is sent as
+  `reasoning_effort` (LiteLLM/DeepSeek accepts it). Backends that do not support
+  it ignore the field.
 
 ## Chat commands
 
@@ -243,7 +245,8 @@ Configure `mcp_servers`. The prompt carries only a catalogue: server name, purpo
 and a rough capability line. The bird calls `mcp_list_tools(server)` for names +
 one-line summaries, `mcp_describe_tool(server, tool)` for the full schema, then
 `mcp_call(server, tool, arguments)`. A `purpose` string is the one-line summary
-shown in the catalogue.
+shown in the catalogue. A bird's `mcp:` allowlist is enforced: only the listed
+servers appear in its catalogue and `mcp_*` calls to other servers are refused.
 
 ### Skills (progressive discovery)
 

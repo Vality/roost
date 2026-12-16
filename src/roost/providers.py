@@ -1,0 +1,411 @@
+"""Provider layer: one ModelRequest/ModelTurn contract over two API shapes.
+
+- OpenAIProvider   → POST {base}/v1/chat/completions  (OpenAI-compatible, e.g. LiteLLM)
+- AnthropicProvider→ POST {base}/v1/messages          (Anthropic Messages shape)
+- FakeProvider     → scripted turns for tests (no network)
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any, Callable
+
+import httpx
+
+from .config import ProviderConfig, RoostConfig
+from .models import ChatMessage, ContentBlock, ModelRequest, ModelTurn, ToolCall, ToolSpec, Usage
+
+log = logging.getLogger("roost.providers")
+
+
+class ProviderError(RuntimeError):
+    """Raised when a provider call fails (network, HTTP error, malformed response)."""
+
+    def __init__(self, message: str, status: int | None = None, body: str | None = None):
+        super().__init__(message)
+        self.status = status
+        self.body = body
+
+
+# --- shared helpers -------------------------------------------------------------------
+
+
+def _content_to_openai(content: str | list[ContentBlock]) -> Any:
+    if isinstance(content, str):
+        return content
+    parts: list[dict[str, Any]] = []
+    for b in content:
+        if b.type == "text":
+            parts.append({"type": "text", "text": b.text or ""})
+        elif b.type == "image":
+            url = b.url or (f"data:{b.mime_type or 'image/png'};base64,{b.data}" if b.data else "")
+            parts.append({"type": "image_url", "image_url": {"url": url}})
+        elif b.type == "audio":
+            # OpenAI-style input_audio block
+            parts.append({"type": "input_audio", "input_audio": {
+                "data": b.data or "", "format": (b.mime_type or "audio/wav").split("/")[-1]}})
+        else:
+            parts.append({"type": "text", "text": b.text or ""})
+    return parts
+
+
+def _content_to_anthropic(content: str | list[ContentBlock]) -> list[dict[str, Any]]:
+    blocks: list[dict[str, Any]] = []
+    if isinstance(content, str):
+        return [{"type": "text", "text": content}]
+    for b in content:
+        if b.type == "text":
+            blocks.append({"type": "text", "text": b.text or ""})
+        elif b.type == "image":
+            if b.data:
+                blocks.append({"type": "image", "source": {
+                    "type": "base64", "media_type": b.mime_type or "image/png", "data": b.data}})
+            elif b.url:
+                blocks.append({"type": "image", "source": {"type": "url", "url": b.url}})
+        elif b.type == "audio":
+            if b.data:
+                blocks.append({"type": "audio", "source": {
+                    "type": "base64", "media_type": b.mime_type or "audio/wav", "data": b.data}})
+        else:
+            blocks.append({"type": "text", "text": b.text or ""})
+    return blocks
+
+
+def _parse_args(arguments: Any) -> dict[str, Any]:
+    if isinstance(arguments, dict):
+        return arguments
+    if isinstance(arguments, str):
+        s = arguments.strip()
+        if not s:
+            return {}
+        try:
+            val = json.loads(s)
+            return val if isinstance(val, dict) else {"value": val}
+        except json.JSONDecodeError:
+            return {"_raw": s}
+    return {}
+
+
+def _thinking_budget(thinking: str, max_tokens: int) -> int | None:
+    """Map a thinking level to an Anthropic thinking budget (None = no thinking param)."""
+    if thinking in ("off", "", None):
+        return None
+    frac = {"low": 0.15, "medium": 0.3, "high": 0.5, "max": 0.7}.get(thinking, 0.3)
+    return max(256, min(int(max_tokens * frac), 8192))
+
+
+class BaseProvider:
+    kind = "base"
+
+    def __init__(self, cfg: ProviderConfig, client: httpx.AsyncClient | None = None):
+        self.cfg = cfg
+        self._client = client
+        self._own_client = client is None
+
+    def _http(self) -> httpx.AsyncClient:
+        if self._client is None:
+            self._client = httpx.AsyncClient(timeout=httpx.Timeout(connect=10.0, read=180.0,
+                                                                     write=30.0, pool=30.0))
+        return self._client
+
+    async def aclose(self) -> None:
+        if self._client is not None and self._own_client:
+            await self._client.aclose()
+            self._client = None
+
+    async def turn(self, req: ModelRequest) -> ModelTurn:  # pragma: no cover - interface
+        raise NotImplementedError
+
+    def _headers(self) -> dict[str, str]:
+        h = {"Content-Type": "application/json"}
+        h.update(self.cfg.extra_headers)
+        return h
+
+
+# --- OpenAI-compatible -----------------------------------------------------------------
+
+
+class OpenAIProvider(BaseProvider):
+    kind = "openai"
+
+    def build_payload(self, req: ModelRequest) -> dict[str, Any]:
+        messages: list[dict[str, Any]] = []
+        if req.system:
+            messages.append({"role": "system", "content": req.system})
+        for m in req.messages:
+            if m.role == "tool":
+                messages.append({"role": "tool", "tool_call_id": m.tool_call_id or "",
+                                 "content": _content_to_openai(m.content) if isinstance(m.content, str)
+                                 else m.text()})
+            elif m.role == "assistant":
+                d: dict[str, Any] = {"role": "assistant", "content": _content_to_openai(m.content)}
+                if m.tool_calls:
+                    d["tool_calls"] = [
+                        {"id": tc.id, "type": "function",
+                         "function": {"name": tc.name, "arguments": json.dumps(tc.arguments)}}
+                        for tc in m.tool_calls
+                    ]
+                messages.append(d)
+            else:
+                messages.append({"role": m.role, "content": _content_to_openai(m.content)})
+        payload: dict[str, Any] = {
+            "model": req.model,
+            "messages": messages,
+            "max_tokens": req.max_tokens,
+        }
+        if req.tools:
+            payload["tools"] = [
+                {"type": "function", "function": {"name": t.name, "description": t.description,
+                                                   "parameters": t.parameters or {"type": "object", "properties": {}}}}
+                for t in req.tools
+            ]
+        if req.temperature is not None:
+            payload["temperature"] = req.temperature
+        return payload
+
+    def parse_response(self, data: dict[str, Any]) -> ModelTurn:
+        choices = data.get("choices") or []
+        if not choices:
+            raise ProviderError("no choices in provider response", body=json.dumps(data)[:500])
+        c = choices[0]
+        m = c.get("message") or {}
+        tcs: list[ToolCall] = []
+        for i, tc in enumerate(m.get("tool_calls") or []):
+            fn = tc.get("function") or {}
+            tcs.append(ToolCall(id=tc.get("id") or f"call_{i}", name=fn.get("name", ""),
+                                 arguments=_parse_args(fn.get("arguments"))))
+        u = data.get("usage") or {}
+        ptd = u.get("prompt_tokens_details") or {}
+        usage = Usage(prompt_tokens=u.get("prompt_tokens", 0),
+                      completion_tokens=u.get("completion_tokens", 0),
+                      cached_tokens=ptd.get("cached_tokens", 0) or u.get("cache_read_input_tokens", 0))
+        stop = c.get("finish_reason") or "stop"
+        stop_map = {"stop": "end_turn", "tool_calls": "tool_use", "length": "max_tokens",
+                    "content_filter": "refusal"}
+        return ModelTurn(text=m.get("content") or "", reasoning=m.get("reasoning_content") or "",
+                         tool_calls=tcs, usage=usage, stop_reason=stop_map.get(stop, stop), raw=data)
+
+    async def turn(self, req: ModelRequest) -> ModelTurn:
+        url = self.cfg.base_url.rstrip("/") + "/v1/chat/completions"
+        headers = self._headers()
+        headers.setdefault("Authorization", f"Bearer {self.cfg.resolved_key()}")
+        payload = self.build_payload(req)
+        try:
+            resp = await self._http().post(url, headers=headers, json=payload)
+        except httpx.HTTPError as exc:
+            raise ProviderError(f"provider request failed: {exc}") from exc
+        if resp.status_code >= 400:
+            raise ProviderError(f"provider HTTP {resp.status_code}: {resp.text[:300]}",
+                                status=resp.status_code, body=resp.text[:1000])
+        try:
+            data = resp.json()
+        except Exception as exc:
+            raise ProviderError(f"provider returned non-JSON: {resp.text[:200]}") from exc
+        if isinstance(data, dict) and data.get("error"):
+            raise ProviderError(f"provider error: {data['error']}", body=json.dumps(data)[:1000])
+        return self.parse_response(data)
+
+
+# --- Anthropic Messages ----------------------------------------------------------------
+
+
+class AnthropicProvider(BaseProvider):
+    kind = "anthropic"
+
+    def build_payload(self, req: ModelRequest) -> dict[str, Any]:
+        messages: list[dict[str, Any]] = []
+        for m in req.messages:
+            if m.role == "system":
+                continue
+            if m.role == "tool":
+                messages.append({"role": "user", "content": [{
+                    "type": "tool_result", "tool_use_id": m.tool_call_id or "",
+                    "content": m.text()}]})
+                continue
+            if m.role == "assistant":
+                blocks: list[dict[str, Any]] = []
+                txt = m.text()
+                if txt:
+                    blocks.append({"type": "text", "text": txt})
+                for tc in m.tool_calls:
+                    blocks.append({"type": "tool_use", "id": tc.id, "name": tc.name,
+                                   "input": tc.arguments})
+                messages.append({"role": "assistant", "content": blocks or [{"type": "text", "text": ""}]})
+                continue
+            messages.append({"role": "user", "content": _content_to_anthropic(m.content)})
+        # merge consecutive same-role messages into one (Anthropic requires alternation)
+        merged: list[dict[str, Any]] = []
+        for msg in messages:
+            if merged and merged[-1]["role"] == msg["role"]:
+                prev = merged[-1]["content"]
+                cur = msg["content"]
+                if isinstance(prev, str):
+                    prev = [{"type": "text", "text": prev}]
+                if isinstance(cur, str):
+                    cur = [{"type": "text", "text": cur}]
+                merged[-1]["content"] = prev + cur
+            else:
+                merged.append(msg)
+        if not merged or merged[0]["role"] != "user":
+            merged.insert(0, {"role": "user", "content": [{"type": "text", "text": "(context)"}]})
+
+        payload: dict[str, Any] = {
+            "model": req.model,
+            "max_tokens": req.max_tokens,
+            "messages": merged,
+        }
+        if req.system:
+            payload["system"] = req.system
+        if req.tools:
+            payload["tools"] = [
+                {"name": t.name, "description": t.description,
+                 "input_schema": t.parameters or {"type": "object", "properties": {}}}
+                for t in req.tools
+            ]
+        if req.temperature is not None:
+            payload["temperature"] = req.temperature
+        budget = _thinking_budget(req.thinking, req.max_tokens)
+        if budget:
+            payload["thinking"] = {"type": "enabled", "budget_tokens": budget}
+        return payload
+
+    def parse_response(self, data: dict[str, Any]) -> ModelTurn:
+        if data.get("type") == "error" or "error" in data and not data.get("content"):
+            raise ProviderError(f"provider error: {data.get('error')}", body=json.dumps(data)[:500])
+        texts: list[str] = []
+        thinking: list[str] = []
+        tcs: list[ToolCall] = []
+        for i, blk in enumerate(data.get("content") or []):
+            t = blk.get("type")
+            if t == "text":
+                texts.append(blk.get("text", ""))
+            elif t == "thinking":
+                thinking.append(blk.get("thinking", ""))
+            elif t == "tool_use":
+                tcs.append(ToolCall(id=blk.get("id") or f"toolu_{i}", name=blk.get("name", ""),
+                                    arguments=_parse_args(blk.get("input"))))
+        u = data.get("usage") or {}
+        usage = Usage(prompt_tokens=u.get("input_tokens", 0),
+                      completion_tokens=u.get("output_tokens", 0),
+                      cached_tokens=u.get("cache_read_input_tokens", 0) or 0)
+        stop = data.get("stop_reason") or "end_turn"
+        stop_map = {"end_turn": "end_turn", "tool_use": "tool_use", "max_tokens": "max_tokens",
+                    "stop_sequence": "end_turn", "refusal": "refusal"}
+        return ModelTurn(text="".join(texts), reasoning="".join(thinking), tool_calls=tcs,
+                         usage=usage, stop_reason=stop_map.get(stop, stop), raw=data)
+
+    async def turn(self, req: ModelRequest) -> ModelTurn:
+        url = self.cfg.base_url.rstrip("/") + "/v1/messages"
+        headers = self._headers()
+        headers.setdefault("x-api-key", self.cfg.resolved_key())
+        headers.setdefault("anthropic-version", "2023-06-01")
+        payload = self.build_payload(req)
+        try:
+            resp = await self._http().post(url, headers=headers, json=payload)
+        except httpx.HTTPError as exc:
+            raise ProviderError(f"provider request failed: {exc}") from exc
+        if resp.status_code >= 400:
+            raise ProviderError(f"provider HTTP {resp.status_code}: {resp.text[:300]}",
+                                status=resp.status_code, body=resp.text[:1000])
+        try:
+            data = resp.json()
+        except Exception as exc:
+            raise ProviderError(f"provider returned non-JSON: {resp.text[:200]}") from exc
+        return self.parse_response(data)
+
+
+# --- Fake provider (tests) ---------------------------------------------------------------
+
+
+class FakeProvider(BaseProvider):
+    """A scripted provider. `script` is a list of ModelTurn or callables(req)->ModelTurn.
+
+    When the script is exhausted, it falls back to `default` (or an empty end_turn).
+    `calls` records every ModelRequest for assertions.
+    """
+
+    kind = "fake"
+
+    def __init__(self, script: list[Any] | None = None,
+                 default: Callable[[ModelRequest], ModelTurn] | ModelTurn | None = None):
+        super().__init__(ProviderConfig(kind="openai", base_url="http://fake", api_key="fake"))
+        self.script: list[Any] = list(script or [])
+        self.default = default
+        self.calls: list[ModelRequest] = []
+
+    async def turn(self, req: ModelRequest) -> ModelTurn:
+        self.calls.append(req)
+        if self.script:
+            item = self.script.pop(0)
+            if callable(item):
+                return item(req)
+            return item
+        if callable(self.default):
+            return self.default(req)
+        if isinstance(self.default, ModelTurn):
+            return self.default
+        return ModelTurn(text="", stop_reason="end_turn")
+
+
+# --- Router ----------------------------------------------------------------------------
+
+
+class ProviderRouter:
+    """Holds provider instances and dispatches a ModelRequest by provider name."""
+
+    def __init__(self, cfg: RoostConfig, client: httpx.AsyncClient | None = None,
+                 fake: FakeProvider | None = None):
+        self.cfg = cfg
+        self._client = client
+        self.fake = fake
+        self._instances: dict[str, BaseProvider] = {}
+        self._lock_ready = True
+
+    def _make(self, name: str, pc: ProviderConfig) -> BaseProvider:
+        if self.fake is not None:
+            return self.fake
+        if pc.kind == "anthropic":
+            return AnthropicProvider(pc, self._client)
+        if pc.kind == "fake":
+            return FakeProvider()
+        return OpenAIProvider(pc, self._client)
+
+    def resolve(self, model_ref: str | None) -> tuple[str, BaseProvider, str]:
+        """Return (provider_name, provider, model_id)."""
+        ref = model_ref or self.cfg.default_model
+        name: str | None = None
+        model = ref
+        if ref in self.cfg.model_routes:
+            r = self.cfg.model_routes[ref]
+            name, model = r.provider, r.model
+        elif "/" in ref:
+            head, tail = ref.split("/", 1)
+            if head in self.cfg.providers:
+                name, model = head, tail
+            else:
+                model = tail or ref
+        if name is None:
+            if self.cfg.default_provider in self.cfg.providers:
+                name = self.cfg.default_provider
+            elif self.cfg.providers:
+                name = next(iter(self.cfg.providers))
+            else:
+                name = "__default__"
+        if name not in self._instances:
+            pc = self.cfg.providers.get(name) or ProviderConfig(
+                kind="openai", base_url="http://127.0.0.1:4000")
+            self._instances[name] = self._make(name, pc)
+        return name, self._instances[name], model
+
+    async def turn(self, req: ModelRequest) -> ModelTurn:
+        _, provider, model = self.resolve(req.model)
+        req2 = ModelRequest(model=model, system=req.system, messages=req.messages, tools=req.tools,
+                            max_tokens=req.max_tokens, temperature=req.temperature,
+                            thinking=req.thinking)
+        return await provider.turn(req2)
+
+    async def aclose(self) -> None:
+        for p in self._instances.values():
+            await p.aclose()
+        self._instances.clear()

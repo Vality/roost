@@ -1,0 +1,241 @@
+"""Foundation tests: store, config, providers."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+
+import pytest
+
+from roost.config import (BirdConfigModel, ChannelConfigModel, ProviderConfig, RoostConfig,
+                          config_from_dict, default_config, init_config_yaml, load_config)
+from roost.models import (ChatMessage, ContentBlock, Memory, Message, ModelRequest, ModelTurn,
+                          Note, Summary, ToolCall, ToolSpec, Usage)
+from roost.providers import (AnthropicProvider, FakeProvider, OpenAIProvider, ProviderError,
+                             ProviderRouter)
+from roost.store import Store
+
+
+# --- store -----------------------------------------------------------------------------
+
+
+def test_store_message_roundtrip_and_search(tmp_path):
+    s = Store(tmp_path / "r.db")
+    m = s.add_message(Message(channel="general", author_type="bird", author_id="wren",
+                              author_name="Wren", text="The quick brown fox builds a roost",
+                              mentions=["sparrow"], trigger="nudge", meta={"k": 1}))
+    assert m.id and m.id > 0
+    back = s.get_message(m.id)
+    assert back.text == m.text and back.mentions == ["sparrow"] and back.meta == {"k": 1}
+    # search (FTS)
+    hits = s.search_messages("roost")
+    assert any(h.id == m.id for h in hits)
+    # keyword OR
+    hits2 = s.search_messages("sparrow")
+    assert hits2
+    s.close()
+    # survives reopen
+    s2 = Store(tmp_path / "r.db")
+    assert s2.count_messages() == 1
+    s2.close()
+
+
+def test_store_bird_state_persistence(tmp_path):
+    s = Store(tmp_path / "r.db")
+    cfg = BirdConfigModel(id="wren", role="builder", prompt="p", model="m")
+    s.upsert_bird(cfg)
+    s.update_bird_state("wren", state="thinking", intent="planning", turn_count=3,
+                        paused=True, degeneracy_score=0.25)
+    st = s.get_bird_state("wren")
+    assert st.state == "thinking" and st.intent == "planning" and st.turn_count == 3
+    assert st.paused is True and st.degeneracy_score == pytest.approx(0.25)
+    # upsert again preserves runtime state
+    s.upsert_bird(BirdConfigModel(id="wren", role="builder-v2", prompt="p2"))
+    st2 = s.get_bird_state("wren")
+    assert st2.turn_count == 3 and st2.state == "thinking"
+    row = s.get_bird_row("wren")
+    assert row["role"] == "builder-v2"
+    s.close()
+
+
+def test_store_notes_memories_summaries_events(tmp_path):
+    s = Store(tmp_path / "r.db")
+    s.add_note(Note(bird_id="wren", text="remember the build passes", tags=["ci"]))
+    notes = s.list_notes("wren")
+    assert len(notes) == 1 and notes[0].tags == ["ci"]
+
+    m = s.add_memory(Memory(scope="group", text="the mission is to build a roost", strength=0.5))
+    assert m.id
+    s.update_memory(m.id, strength=0.9, access_count=2, last_accessed_at="2026-01-01T00:00:00Z")
+    got = s.get_memory(m.id)
+    assert got.strength == pytest.approx(0.9) and got.access_count == 2
+
+    sm = s.upsert_summary(Summary(bucket="hour", period_start="2026-01-01T00:00:00Z",
+                                  period_end="2026-01-01T01:00:00Z", text="first hour"))
+    assert sm.id
+    sm2 = s.upsert_summary(Summary(bucket="hour", period_start="2026-01-01T00:00:00Z",
+                                   period_end="2026-01-01T01:00:00Z", text="first hour v2"))
+    assert sm2.id == sm.id
+    assert s.list_summaries(bucket="hour")[0].text == "first hour v2"
+
+    s.add_event("command", "wren", cmd="!pause")
+    ev = s.list_events(kind="command")
+    assert ev and ev[0]["data"]["cmd"] == "!pause"
+    s.close()
+
+
+def test_bgtasks_and_prune(tmp_path):
+    from roost.models import BackgroundTask
+    s = Store(tmp_path / "r.db")
+    t = s.add_bgtask(BackgroundTask(bird_id="wren", command="sleep 1", pid=123))
+    assert t.id
+    s.update_bgtask(t.id, status="done", output_tail="ok")
+    assert s.list_bgtasks("wren")[0].status == "done"
+    s.add_message(Message(ts="2020-01-01T00:00:00Z", text="old"))
+    s.add_message(Message(ts="2030-01-01T00:00:00Z", text="new"))
+    removed = s.prune_messages_before("2025-01-01T00:00:00Z")
+    assert removed == 1
+    assert s.count_messages() == 1
+    s.close()
+
+
+# --- config ----------------------------------------------------------------------------
+
+
+def test_default_config_and_route():
+    cfg = default_config()
+    assert cfg.default_model == "DeepSeek-Flash"
+    assert len(cfg.birds) == 3
+    prov, model = cfg.route(None)
+    assert prov.base_url.endswith(":4000") and model == "DeepSeek-Flash"
+    assert cfg.route("local/MiniMax-M3")[1] == "MiniMax-M3"
+    assert cfg.route("anthropic/claude-x")[1] == "claude-x"
+    assert cfg.context_size_for(None) == 32768
+    assert cfg.budget_tokens_for(None) == int(32768 * 0.70)
+
+
+def test_config_from_dict_ensures_channels(tmp_path):
+    data = {
+        "birds": [{"id": "a", "channel": "work", "role": "x"}],
+        "channels": [{"id": "general"}],
+        "store_path": "x.db",
+    }
+    cfg = config_from_dict(data, base_dir=tmp_path)
+    ids = [c.id for c in cfg.channels]
+    assert "general" in ids and "work" in ids
+    assert cfg.store_path == str((tmp_path / "x.db").resolve())
+
+
+def test_init_yaml_roundtrips(tmp_path):
+    p = tmp_path / "roost.yaml"
+    p.write_text(init_config_yaml())
+    cfg = load_config(p)
+    assert len(cfg.birds) == 3
+    assert cfg.birds[0].id == "wren"
+    # missing file -> default
+    cfg2 = load_config(tmp_path / "nope.yaml")
+    assert cfg2.default_model == "DeepSeek-Flash"
+
+
+def test_bird_validation_and_allows():
+    with pytest.raises(Exception):
+        BirdConfigModel(id="bad id!", name="x")
+    b = BirdConfigModel(id="wren", tools=["shell", "say"])
+    assert b.allows("shell") and not b.allows("write_file")
+    b2 = BirdConfigModel(id="wren2", tools=["*"])
+    assert b2.allows("anything")
+
+
+# --- providers -------------------------------------------------------------------------
+
+
+def test_openai_build_payload_and_parse():
+    prov = OpenAIProvider(ProviderConfig(kind="openai", base_url="http://x", api_key="k"))
+    req = ModelRequest(model="m", system="sys", messages=[
+        ChatMessage(role="user", content="hi"),
+        ChatMessage(role="assistant", content="", tool_calls=[ToolCall(id="c1", name="say", arguments={"t": "x"})]),
+        ChatMessage(role="tool", content="ok", tool_call_id="c1"),
+    ], tools=[ToolSpec(name="say", description="post", parameters={"type": "object", "properties": {}})],
+        max_tokens=100, temperature=0.2)
+    p = prov.build_payload(req)
+    assert p["model"] == "m" and p["messages"][0] == {"role": "system", "content": "sys"}
+    assert p["messages"][2]["tool_calls"][0]["function"]["name"] == "say"
+    assert p["messages"][3]["role"] == "tool" and p["messages"][3]["tool_call_id"] == "c1"
+    assert p["tools"][0]["function"]["name"] == "say"
+    assert "reasoning" not in json.dumps(p)
+    turn = prov.parse_response({
+        "choices": [{"finish_reason": "tool_calls", "message": {
+            "content": None, "reasoning_content": "think", "tool_calls": [
+                {"id": "c9", "type": "function", "function": {"name": "say", "arguments": "{\"t\": \"hi\"}"}}]}}],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 4, "prompt_tokens_details": {"cached_tokens": 3}},
+    })
+    assert turn.text == "" and turn.reasoning == "think"
+    assert turn.tool_calls[0].arguments == {"t": "hi"} and turn.stop_reason == "tool_use"
+    assert turn.usage.prompt_tokens == 10 and turn.usage.cached_tokens == 3
+
+
+def test_openai_multimodal_payload():
+    prov = OpenAIProvider(ProviderConfig(kind="openai", base_url="http://x", api_key="k"))
+    req = ModelRequest(model="m", system="s", messages=[ChatMessage(role="user", content=[
+        ContentBlock(type="text", text="look"), ContentBlock(type="image", data="AAAA", mime_type="image/png"),
+        ContentBlock(type="audio", data="BBBB", mime_type="audio/wav")])])
+    p = prov.build_payload(req)
+    parts = p["messages"][1]["content"]
+    assert parts[0] == {"type": "text", "text": "look"}
+    assert parts[1]["type"] == "image_url" and parts[1]["image_url"]["url"].startswith("data:image/png;base64,")
+    assert parts[2]["type"] == "input_audio"
+
+
+def test_anthropic_build_payload_and_parse():
+    prov = AnthropicProvider(ProviderConfig(kind="anthropic", base_url="http://x", api_key="k"))
+    req = ModelRequest(model="m", system="sys", messages=[
+        ChatMessage(role="user", content="hi"),
+        ChatMessage(role="assistant", content="", tool_calls=[ToolCall(id="c1", name="say", arguments={"t": "x"})]),
+        ChatMessage(role="tool", content="ok", tool_call_id="c1"),
+        ChatMessage(role="user", content="more"),
+    ], tools=[ToolSpec(name="say", description="post", parameters={"type": "object"})],
+        max_tokens=200, thinking="high")
+    p = prov.build_payload(req)
+    assert p["system"] == "sys"
+    assert p["tools"][0]["input_schema"] == {"type": "object"}
+    assert p["messages"][1]["content"][0]["type"] == "tool_use"
+    # tool result and follow-up user message merged into one user turn
+    last = p["messages"][-1]
+    assert last["role"] == "user" and last["content"][0]["type"] == "tool_result"
+    assert last["content"][1]["text"] == "more"
+    assert p["thinking"]["type"] == "enabled" and p["thinking"]["budget_tokens"] > 0
+
+    turn = prov.parse_response({"content": [
+        {"type": "thinking", "thinking": "hmm"},
+        {"type": "text", "text": "hello"},
+        {"type": "tool_use", "id": "t1", "name": "say", "input": {"t": "y"}},
+    ], "usage": {"input_tokens": 20, "output_tokens": 5, "cache_read_input_tokens": 7},
+        "stop_reason": "tool_use"})
+    assert turn.text == "hello" and turn.reasoning == "hmm" and turn.tool_calls[0].name == "say"
+    assert turn.usage.cached_tokens == 7 and turn.stop_reason == "tool_use"
+
+
+def test_fake_provider_and_router():
+    fake = FakeProvider(script=[ModelTurn(text="one"), ModelTurn(text="two")])
+    cfg = default_config()
+    router = ProviderRouter(cfg, fake=fake)
+    pname, prov, model = router.resolve("local/MiniMax-M3")
+    assert pname == "local" and model == "MiniMax-M3" and prov is fake
+    r1 = asyncio.run(router.turn(ModelRequest(model="local/MiniMax-M3", system="", messages=[])))
+    assert r1.text == "one"
+    assert fake.calls[-1].model == "MiniMax-M3"  # router rewrites model to the resolved id
+    r2 = asyncio.run(router.turn(ModelRequest(model="x", system="", messages=[])))
+    assert r2.text == "two"
+    r3 = asyncio.run(router.turn(ModelRequest(model="x", system="", messages=[])))
+    assert r3.text == "" and r3.stop_reason == "end_turn"
+
+
+def test_provider_http_error_is_wrapped():
+    import httpx
+    transport = httpx.MockTransport(lambda request: httpx.Response(500, text="boom"))
+    client = httpx.AsyncClient(transport=transport)
+    prov = OpenAIProvider(ProviderConfig(kind="openai", base_url="http://x", api_key="k"), client)
+    with pytest.raises(ProviderError) as ei:
+        asyncio.run(prov.turn(ModelRequest(model="m", system="", messages=[ChatMessage(role="user", content="hi")])))
+    assert ei.value.status == 500
+    asyncio.run(client.aclose())

@@ -29,19 +29,22 @@ def _endpoint_up() -> bool:
 up = pytest.mark.skipif(not _endpoint_up(), reason="LiteLLM endpoint not reachable")
 
 
-def _roost():
+def _roost(workdir: str | None = None, sandbox: str = "none"):
+    import tempfile
     from roost.config import ClassifierConfig, SandboxConfig, default_config
     from roost.core import Roost
-    from roost.providers import ProviderRouter
     cfg = default_config()
     cfg.store_path = ":memory:"
     cfg.providers["local"].base_url = LITELLM
     cfg.default_model = MODEL
     cfg.classifier = ClassifierConfig(enabled=False)
-    cfg.sandbox = SandboxConfig(profile="none", timeout_seconds=20)
+    # each live run gets a fresh working directory so runs do not leak state into each other
+    wd = workdir or tempfile.mkdtemp(prefix="roost-live-", dir="/var/tmp")
+    cfg.sandbox = SandboxConfig(profile=sandbox, timeout_seconds=20, workdir_root=wd)
+    cfg.channels[0].cwd = wd
     cfg.run.default_interval_seconds = 3600
-    cfg.run.activation_seconds = 90
-    cfg.run.max_turns_per_activation = 14
+    cfg.run.activation_seconds = 120
+    cfg.run.max_turns_per_activation = 18
     for b in cfg.birds:
         b.nudge = {}
         b.model = MODEL
@@ -57,7 +60,7 @@ async def test_live_provider_openai_shape():
     from roost.config import ProviderConfig
     p = OpenAIProvider(ProviderConfig(kind="openai", base_url=LITELLM, api_key="sk-local"))
     req = ModelRequest(model=MODEL, system="You are a terse assistant. Answer in one word.",
-                       messages=[ChatMessage(role="user", content="Say 'ok'.")], max_tokens=16)
+                       messages=[ChatMessage(role="user", content="Say 'ok'.")], max_tokens=200)
     turn = await p.turn(req)
     assert turn.text.strip().lower().startswith("ok")
     # tool call round trip
@@ -81,7 +84,7 @@ async def test_live_anthropic_shape():
     p = AnthropicProvider(ProviderConfig(kind="anthropic", base_url=LITELLM, api_key="sk-local"))
     turn = await p.turn(ModelRequest(model=MODEL, system="Answer in one word.",
                                      messages=[ChatMessage(role="user", content="Say 'ok'.")],
-                                     max_tokens=16))
+                                     max_tokens=200))
     assert "ok" in turn.text.lower()
     await p.aclose()
 

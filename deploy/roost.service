@@ -1,0 +1,20 @@
+[Unit]
+Description=Roost — persistent LLM agent room (HTTP API + scheduler)
+Documentation=https://github.com/Vality/roost
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/code/roost
+EnvironmentFile=-%h/.config/roost/env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=%h/code/roost/.venv/bin/roost --config %h/code/roost/roost.yaml serve
+Restart=on-failure
+RestartSec=3
+# keep the service within reasonable bounds
+TimeoutStopSec=20
+KillSignal=SIGINT
+
+[Install]
+WantedBy=default.target

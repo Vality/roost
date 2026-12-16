@@ -341,6 +341,20 @@ class Store:
                                (like, limit))
         return [self._row_to_message(r) for r in rows]
 
+    def prune_oldest(self, count: int, keep_newest: int = 50) -> int:
+        """Delete up to `count` of the oldest messages, never touching the newest `keep_newest`."""
+        total = self.count_messages()
+        removable = max(0, total - keep_newest)
+        n = min(max(0, count), removable)
+        if n <= 0:
+            return 0
+        rows = self._query("SELECT id FROM messages ORDER BY id ASC LIMIT ?", (n,))
+        if not rows:
+            return 0
+        max_id = rows[-1]["id"]
+        cur = self._exec("DELETE FROM messages WHERE id <= ?", (max_id,))
+        return cur.rowcount or 0
+
     def prune_messages_before(self, ts: str) -> int:
         cur = self._exec("DELETE FROM messages WHERE ts<?", (ts,))
         return cur.rowcount or 0

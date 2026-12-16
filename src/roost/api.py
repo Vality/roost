@@ -136,9 +136,26 @@ refresh(); feed(); setInterval(refresh,2000); setInterval(feed,800);
 </script></body></html>"""
 
 
-def create_app(roost: Roost) -> FastAPI:
-    """Build the FastAPI app around a Roost instance."""
-    app = FastAPI(title="Roost", version="0.1.0")
+def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
+    """Build the FastAPI app around a Roost instance.
+
+    With `manage_lifecycle` the app's lifespan starts the scheduler on startup and
+    stops the roost on shutdown (the `roost serve` case). Tests that drive the
+    roost themselves pass `manage_lifecycle=False`.
+    """
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        if manage_lifecycle:
+            await roost.start()
+        try:
+            yield
+        finally:
+            if manage_lifecycle:
+                await roost.stop()
+
+    app = FastAPI(title="Roost", version="0.1.0", lifespan=lifespan)
     app.state.roost = roost
     app.add_middleware(CORSMiddleware, allow_origins=roost.cfg.server.cors_origins or ["*"],
                        allow_methods=["*"], allow_headers=["*"])

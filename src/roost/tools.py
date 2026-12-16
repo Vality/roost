@@ -641,6 +641,151 @@ async def _tool_done(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     return ToolResult(ok=True, content="noted", data={"yield": True, "intent": intent})
 
 
+# --- task board tools -----------------------------------------------------------------
+
+
+def _task_line(task) -> str:
+    who = f" @{task.assignee}" if task.assignee else ""
+    desc = f" — {task.description}" if task.description else ""
+    return f"#{task.id} [{task.status}|p{task.priority}] {task.title}{who}{desc}"
+
+
+async def _tool_task_list(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    if ctx.roost is not None:
+        tasks = ctx.roost.list_tasks(status=args.get("status"), channel=args.get("channel"),
+                                     assignee=args.get("assignee"))
+    else:
+        tasks = ctx.store.list_tasks(status=args.get("status"), channel=args.get("channel"),
+                                     assignee=args.get("assignee"))
+    if not tasks:
+        return ToolResult(ok=True, content="(no tasks on the board)", data={"tasks": []})
+    lines = [_task_line(x) for x in tasks]
+    # include notes on detail request or when the caller asks for one task via task_show
+    return ToolResult(ok=True, content="\n".join(lines),
+                      data={"tasks": [{"id": x.id, "title": x.title, "status": x.status,
+                                       "priority": x.priority, "assignee": x.assignee,
+                                       "description": x.description,
+                                       "notes": [n["text"] for n in x.notes]} for x in tasks]})
+
+
+async def _tool_task_show(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    tid = _as_int(args.get("id") or args.get("task_id"))
+    if tid is None:
+        return ToolResult(ok=False, error="task_show needs `id`")
+    task = ctx.store.get_task(tid)
+    if task is None:
+        return ToolResult(ok=False, error=f"no task #{tid}")
+    lines = [_task_line(task), f"created by {task.created_by} at {task.created_at}; updated {task.updated_at}"]
+    if task.done_at:
+        lines.append(f"done at {task.done_at}")
+    if task.description:
+        lines.append("description: " + task.description)
+    if task.notes:
+        lines.append("notes:")
+        for n in task.notes:
+            lines.append(f"  - [{n['ts'][:16]}] {n['author_name'] or n['author_id']}: {n['text']}")
+    return ToolResult(ok=True, content="\n".join(lines),
+                      data={"task": {"id": task.id, "title": task.title, "status": task.status,
+                                     "priority": task.priority, "assignee": task.assignee,
+                                     "description": task.description, "notes": task.notes}})
+
+
+async def _tool_task_add(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    title = str(args.get("title", "")).strip()
+    if not title:
+        return ToolResult(ok=False, error="task_add needs `title`")
+    b = ctx.bird
+    name = b.display_name() if b is not None else ctx.bird_id
+    desc = str(args.get("description", ""))
+    priority = _as_int(args.get("priority")) or 2
+    assignee = args.get("assignee")
+    channel = str(args.get("channel") or ctx.channel)
+    if ctx.roost is not None:
+        task = await ctx.roost.add_task(title, description=desc, channel=channel, priority=priority,
+                                        assignee=(str(assignee) if assignee else None),
+                                        author_id=ctx.bird_id, author_name=name)
+    else:
+        from .models import Task
+        if assignee and ctx.store.get_bird_row(str(assignee)) is None:
+            assignee = None
+        task = ctx.store.add_task(Task(title=title[:200], description=desc, channel=channel,
+                                       priority=min(3, max(1, priority)),
+                                       assignee=(str(assignee) if assignee else None),
+                                       created_by=ctx.bird_id))
+    return ToolResult(ok=True, content=f"added task #{task.id}: {_task_line(task)}",
+                      data={"task_id": task.id})
+
+
+async def _tool_task_update(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    tid = _as_int(args.get("id") or args.get("task_id"))
+    if tid is None:
+        return ToolResult(ok=False, error="task_update needs `id`")
+    fields: dict[str, Any] = {}
+    for k in ("title", "description", "status", "priority", "assignee"):
+        if k in args and args[k] is not None:
+            fields[k] = args[k]
+    if "status" in fields:
+        st = str(fields["status"]).strip().lower()
+        from .models import TASK_STATUSES
+        if st not in TASK_STATUSES:
+            return ToolResult(ok=False, error=f"unknown status {st!r}; valid: {', '.join(TASK_STATUSES)}")
+        fields["status"] = st
+    if not fields:
+        return ToolResult(ok=False, error="task_update needs at least one of: title, description, "
+                                          "status, priority, assignee")
+    if ctx.roost is not None:
+        try:
+            task = await ctx.roost.update_task(tid, author_id=ctx.bird_id, **fields)
+        except ValueError as exc:
+            return ToolResult(ok=False, error=str(exc))
+    else:
+        task = ctx.store.update_task(tid, **fields)
+        if task is not None and fields.get("status") == "done":
+            task = ctx.store.update_task(tid, done_at=utcnow())
+    if task is None:
+        return ToolResult(ok=False, error=f"no task #{tid}")
+    return ToolResult(ok=True, content=f"updated task: {_task_line(task)}", data={"task_id": tid})
+
+
+async def _tool_task_note(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    tid = _as_int(args.get("id") or args.get("task_id"))
+    text = str(args.get("text", "")).strip()
+    if tid is None or not text:
+        return ToolResult(ok=False, error="task_note needs `id` and `text`")
+    b = ctx.bird
+    name = b.display_name() if b is not None else ctx.bird_id
+    if ctx.roost is not None:
+        note = await ctx.roost.add_task_note(tid, text, author_id=ctx.bird_id, author_name=name)
+        if note is None:
+            return ToolResult(ok=False, error=f"no task #{tid}")
+    else:
+        if ctx.store.get_task(tid) is None:
+            return ToolResult(ok=False, error=f"no task #{tid}")
+        nid = ctx.store.add_task_note(tid, ctx.bird_id, name, text[:2000])
+        note = {"id": nid}
+    return ToolResult(ok=True, content=f"added a note to task #{tid}", data={"task_id": tid, "note_id": note["id"]})
+
+
+async def _tool_task_delete(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    tid = _as_int(args.get("id") or args.get("task_id"))
+    if tid is None:
+        return ToolResult(ok=False, error="task_delete needs `id`")
+    if ctx.roost is not None:
+        ok = await ctx.roost.delete_task(tid, author_id=ctx.bird_id)
+    else:
+        ok = ctx.store.delete_task(tid)
+    if not ok:
+        return ToolResult(ok=False, error=f"no task #{tid}")
+    return ToolResult(ok=True, content=f"removed task #{tid}", data={"task_id": tid})
+
+
+def _as_int(v: Any) -> int | None:
+    try:
+        return int(str(v).lstrip("#"))
+    except (TypeError, ValueError):
+        return None
+
+
 def default_tools() -> ToolRegistry:
     """The built-in tool set."""
     r = ToolRegistry()
@@ -718,6 +863,32 @@ def default_tools() -> ToolRegistry:
                   _tool_bgtask_start, category="shell", gated=True))
     r.register(Tool("bgtask_list", "List your background tasks and their status.",
                   _obj({}), _tool_bgtask_list, category="shell"))
+    r.register(Tool("task_list", "List the roost's shared task board. Optional filters: status "
+                  "(todo/in_progress/blocked/done/cancelled/all), channel, assignee.",
+                  _obj({"status": {"type": "string"}, "channel": {"type": "string"},
+                        "assignee": {"type": "string"}}), _tool_task_list, category="tasks"))
+    r.register(Tool("task_show", "Show one task in full, including its description and all notes left "
+                  "by anyone.",
+                  _obj({"id": {"type": "integer"}}, ["id"]), _tool_task_show, category="tasks"))
+    r.register(Tool("task_add", "Add a task to the shared board. Anyone (you, other birds, the operator) "
+                  "will see it. Optionally assign it to a bird id and set a priority (1 high..3 low).",
+                  _obj({"title": {"type": "string"}, "description": {"type": "string"},
+                        "priority": {"type": "integer"}, "assignee": {"type": "string"},
+                        "channel": {"type": "string"}}, ["title"]), _tool_task_add, category="tasks"))
+    r.register(Tool("task_update", "Update a task: change its status (todo/in_progress/blocked/done/"
+                  "cancelled), title, description, priority or assignee (a bird id, or 'none'). Mark a "
+                  "task done when it is finished.",
+                  _obj({"id": {"type": "integer"}, "status": {"type": "string"},
+                        "title": {"type": "string"}, "description": {"type": "string"},
+                        "priority": {"type": "integer"}, "assignee": {"type": "string"}}, ["id"]),
+                  _tool_task_update, category="tasks"))
+    r.register(Tool("task_note", "Leave a note on a task — findings, blockers, questions, a decision. "
+                  "Everyone sees the notes when they open the task.",
+                  _obj({"id": {"type": "integer"}, "text": {"type": "string"}}, ["id", "text"]),
+                  _tool_task_note, category="tasks"))
+    r.register(Tool("task_delete", "Remove a task from the board (use for duplicates or mistakes; prefer "
+                  "status 'cancelled' for a task that was deliberately dropped).",
+                  _obj({"id": {"type": "integer"}}, ["id"]), _tool_task_delete, category="tasks"))
     r.register(Tool("yield", "End your activation now, optionally with a short reason. Use this when "
                   "you have nothing further to say or do this turn.",
                   _obj({"reason": {"type": "string"}}), _tool_yield, category="control"))

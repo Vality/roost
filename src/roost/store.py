@@ -16,6 +16,7 @@ from .models import (
     Message,
     Note,
     Summary,
+    Task,
     utcnow,
 )
 
@@ -135,6 +136,32 @@ CREATE TABLE IF NOT EXISTS kv (
     key TEXT PRIMARY KEY,
     value TEXT
 );
+
+CREATE TABLE IF NOT EXISTS tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'todo',
+    priority INTEGER NOT NULL DEFAULT 2,
+    channel TEXT NOT NULL DEFAULT 'general',
+    assignee TEXT,
+    created_by TEXT NOT NULL DEFAULT 'operator',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    done_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
+CREATE INDEX IF NOT EXISTS idx_tasks_channel ON tasks(channel);
+
+CREATE TABLE IF NOT EXISTS task_notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id INTEGER NOT NULL,
+    ts TEXT NOT NULL,
+    author_id TEXT NOT NULL,
+    author_name TEXT NOT NULL DEFAULT '',
+    text TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_task_notes_task ON task_notes(task_id);
 """
 
 
@@ -523,6 +550,84 @@ class Store:
                                pid=r["pid"], status=r["status"], output_tail=r["output_tail"],
                                created_at=r["created_at"], finished_at=r["finished_at"])
                 for r in self._query(sql, params)]
+
+    # --- tasks (shared board) ----------------------------------------------------------------
+
+    def add_task(self, task: Task) -> Task:
+        cur = self._exec(
+            "INSERT INTO tasks(title,description,status,priority,channel,assignee,created_by,"
+            "created_at,updated_at,done_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (task.title, task.description, task.status, task.priority, task.channel, task.assignee,
+             task.created_by, task.created_at, task.updated_at, task.done_at),
+        )
+        task.id = cur.lastrowid
+        return task
+
+    def _row_to_task(self, r: sqlite3.Row, with_notes: bool = True) -> Task:
+        from .models import Task as _Task
+        notes = self.list_task_notes(r["id"]) if with_notes else []
+        return _Task(id=r["id"], title=r["title"], description=r["description"], status=r["status"],
+                     priority=r["priority"], channel=r["channel"], assignee=r["assignee"],
+                     created_by=r["created_by"], created_at=r["created_at"], updated_at=r["updated_at"],
+                     done_at=r["done_at"], notes=notes)
+
+    def get_task(self, task_id: int) -> Task | None:
+        rows = self._query("SELECT * FROM tasks WHERE id=?", (task_id,))
+        return self._row_to_task(rows[0]) if rows else None
+
+    def list_tasks(self, status: str | None = None, channel: str | None = None,
+                   assignee: str | None = None) -> list[Task]:
+        sql = "SELECT * FROM tasks WHERE 1=1"
+        params: list[Any] = []
+        if status and status != "all":
+            sql += " AND status=?"
+            params.append(status)
+        if channel:
+            sql += " AND channel=?"
+            params.append(channel)
+        if assignee:
+            sql += " AND assignee=?"
+            params.append(assignee)
+        # open work first, by priority then id
+        sql += (" ORDER BY CASE status WHEN 'in_progress' THEN 0 WHEN 'todo' THEN 1 "
+                "WHEN 'blocked' THEN 2 WHEN 'done' THEN 3 ELSE 4 END, priority ASC, id ASC")
+        return [self._row_to_task(r) for r in self._query(sql, params)]
+
+    def update_task(self, task_id: int, **fields: Any) -> Task | None:
+        allowed = {"title", "description", "status", "priority", "channel", "assignee",
+                   "updated_at", "done_at"}
+        sets, vals = [], []
+        for k, v in fields.items():
+            if k not in allowed:
+                raise ValueError(f"unknown task field {k}")
+            sets.append(f"{k}=?")
+            vals.append(v)
+        if not sets:
+            return self.get_task(task_id)
+        sets.append("updated_at=?")
+        from .models import utcnow
+        vals.append(utcnow())
+        vals.append(task_id)
+        self._exec(f"UPDATE tasks SET {', '.join(sets)} WHERE id=?", vals)
+        return self.get_task(task_id)
+
+    def delete_task(self, task_id: int) -> bool:
+        self._exec("DELETE FROM task_notes WHERE task_id=?", (task_id,))
+        cur = self._exec("DELETE FROM tasks WHERE id=?", (task_id,))
+        return bool(cur.rowcount)
+
+    def add_task_note(self, task_id: int, author_id: str, author_name: str, text: str) -> int:
+        from .models import utcnow
+        cur = self._exec("INSERT INTO task_notes(task_id,ts,author_id,author_name,text) VALUES(?,?,?,?,?)",
+                         (task_id, utcnow(), author_id, author_name, text))
+        # touching a task with a note updates its timestamp
+        self._exec("UPDATE tasks SET updated_at=? WHERE id=?", (utcnow(), task_id))
+        return cur.lastrowid or 0
+
+    def list_task_notes(self, task_id: int) -> list[dict[str, Any]]:
+        rows = self._query("SELECT * FROM task_notes WHERE task_id=? ORDER BY id ASC", (task_id,))
+        return [{"id": r["id"], "task_id": r["task_id"], "ts": r["ts"], "author_id": r["author_id"],
+                 "author_name": r["author_name"], "text": r["text"]} for r in rows]
 
     # --- events ----------------------------------------------------------------------------
 

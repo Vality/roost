@@ -169,3 +169,26 @@ async def test_live_classifier_blocks_destructive():
         assert not bad.allowed, f"destructive command allowed: {bad.reason}"
     finally:
         await r.stop()
+
+
+@up
+@pytest.mark.asyncio
+async def test_live_task_board_workflow():
+    """Operator adds a task; a bird is woken, works it, marks it done and leaves a note."""
+    import tempfile
+    wd = tempfile.mkdtemp(prefix="roost-live-tasks-", dir="/var/tmp")
+    r = _roost(workdir=wd)
+    r.cfg.mission = "Keep the task board moving."
+    try:
+        t = await r.add_task("Add a one-line note to the board about what you did today",
+                             description="a single sentence", assignee="wren")
+        out = await r.post_message(f"@wren please do task #{t.id}; mark it done and leave your sentence as a note.")
+        assert "wren" in out["triggered"]
+        await r.wait_background()
+        task = r.store.get_task(t.id)
+        assert task is not None
+        assert task.status == "done" or task.notes, "wren should have worked the task"
+        assert any(n["text"].strip() for n in task.notes), "the bird should have left a note on the task"
+        print("LIVE task:", task.status, "| notes:", [n["text"][:120] for n in task.notes])
+    finally:
+        await r.stop()

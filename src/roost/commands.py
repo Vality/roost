@@ -21,6 +21,13 @@ HELP_TEXT = """Roost commands:
 - `!mode <timer|fast|alternating|time_blocked|concurrent>` — set the run mode
 - `!status` — health summary of every bird
 - `!summary <period>` — rebuild/summarise the room for a period (e.g. 1h, 1d, 1w)
+- `!task add <title> [| description] [@bird] [p1|p2|p3]` — add a task (§board)
+- `!task list` / `!task show <id>` — list the board / show one task with its notes
+- `!task <id> <status> [| note]` — set status (todo|in_progress|blocked|done|cancelled) and optionally add a note
+- `!task note <id> <text>` — leave a note on a task
+- `!task assign <id> <bird|none>` — assign / unassign
+- `!task rm <id>` — remove a task from the board
+- `!task` — alias for `!task list`
 - `!remember <text>` — add a shared long-term memory
 - `!note <bird> <text>` — add a note to a bird's notebook
 - `!clear <bird>` — reset a bird's local history and degeneration score
@@ -182,6 +189,185 @@ class CommandHandler:
     async def cmd_stop(self, rest: str, **kw) -> str:
         await self.roost.scheduler.stop()
         return "Scheduler stopped."
+
+    async def cmd_task(self, rest: str, **kw) -> str:
+        """`!task <subcommand>` — the shared task board (add/list/show/note/assign/rm/<id> <status>)."""
+        r = self.roost
+        author = kw.get("author", "operator")
+        channel = kw.get("channel", "general")
+        rest = (rest or "").strip()
+        if not rest or rest.lower() in ("list", "ls"):
+            return self._task_list_text(r.list_tasks())
+        parts = rest.split(None, 1)
+        sub = parts[0].lower()
+        arg = parts[1].strip() if len(parts) > 1 else ""
+        if sub in ("add", "new"):
+            return await self._task_add(arg, author, channel)
+        if sub in ("show", "get"):
+            return self._task_show_text(arg)
+        if sub == "note":
+            return await self._task_note(arg, author)
+        if sub == "assign":
+            return await self._task_assign(arg, author)
+        if sub in ("rm", "delete", "del", "remove"):
+            return await self._task_delete(arg, author)
+        # `!task <id> <status> [| note]`
+        try:
+            tid = int(sub.lstrip("#"))
+        except ValueError:
+            return ("Unknown `!task` subcommand. Try `!task list`, `!task add <title>`, "
+                    "`!task show <id>`, `!task <id> <status>`, `!task note <id> <text>`, "
+                    "`!task assign <id> <bird|none>`, `!task rm <id>`.")
+        return await self._task_set_status(tid, arg, author)
+
+    # task helpers --------------------------------------------------------------------
+
+    @staticmethod
+    def _task_line(task) -> str:
+        who = f" @{task.assignee}" if task.assignee else ""
+        desc = f" — {task.description[:160]}" if task.description else ""
+        notes = f" ({len(task.notes)} notes)" if task.notes else ""
+        return f"#{task.id} [{task.status}|p{task.priority}] {task.title}{who}{desc}{notes}"
+
+    def _task_list_text(self, tasks) -> str:
+        if not tasks:
+            return "The task board is empty. Add one with `!task add <title>`."
+        open_t = [x for x in tasks if x.status not in ("done", "cancelled")]
+        closed = [x for x in tasks if x.status in ("done", "cancelled")]
+        lines = ["Task board (open):"] + [self._task_line(x) for x in open_t] if open_t else ["Task board: (no open tasks)"]
+        if closed:
+            lines.append("Done / cancelled:")
+            lines += [self._task_line(x) for x in closed]
+        return "\n".join(lines)
+
+    def _task_show_text(self, arg: str) -> str:
+        try:
+            tid = int(arg.strip().lstrip("#"))
+        except ValueError:
+            return "Usage: `!task show <id>`"
+        task = self.roost.store.get_task(tid)
+        if task is None:
+            return f"No task #{tid}."
+        lines = [self._task_line(task), f"created by {task.created_by} at {task.created_at}"]
+        if task.done_at:
+            lines.append(f"done at {task.done_at}")
+        if task.description:
+            lines.append("description: " + task.description)
+        if task.notes:
+            lines.append("notes:")
+            for n in task.notes:
+                lines.append(f"  - [{n['ts'][:16]}] {n['author_name'] or n['author_id']}: {n['text']}")
+        else:
+            lines.append("(no notes yet)")
+        return "\n".join(lines)
+
+    async def _task_add(self, arg: str, author: str, channel: str) -> str:
+        if not arg:
+            return "Usage: `!task add <title> [| description] [@bird] [p1|p2|p3]`"
+        title, _, desc = arg.partition("|")
+        title = title.strip()
+        desc = desc.strip()
+        # @bird and p1/p2/p3 tags may appear anywhere (title or description); strip them out
+        import re as _re
+        assignee = None
+
+        def _strip_at(text: str) -> str:
+            nonlocal assignee
+            def repl(m: _re.Match[str]) -> str:
+                nonlocal assignee
+                bid = self._resolve_bird(m.group(1))
+                if bid and assignee is None:
+                    assignee = bid
+                    return " "
+                return m.group(0)
+            return _re.sub(r"(?:^|\s)@([A-Za-z0-9_\-]+)(?=\s|$)", repl, text)
+
+        def _strip_p(text: str) -> str:
+            nonlocal priority
+            def repl(m: _re.Match[str]) -> str:
+                nonlocal priority
+                priority = int(m.group(1))
+                return " "
+            return _re.sub(r"(?:^|\s)[pP]([1-3])(?=\s|$)", repl, text)
+
+        priority = 2
+        title = " ".join(_strip_at(title).split())
+        title = " ".join(_strip_p(title).split())
+        desc = " ".join(_strip_at(desc).split())
+        desc = " ".join(_strip_p(desc).split())
+        if not title:
+            return "Usage: `!task add <title> [| description] [@bird] [p1|p2|p3]`"
+        task = await self.roost.add_task(title, description=desc.strip(), channel=channel,
+                                         priority=priority, assignee=assignee, author_id=author)
+        return f"Added task #{task.id}: {self._task_line(task)}"
+
+    async def _task_note(self, arg: str, author: str) -> str:
+        parts = arg.split(None, 1)
+        if len(parts) < 2:
+            return "Usage: `!task note <id> <text>`"
+        try:
+            tid = int(parts[0].lstrip("#"))
+        except ValueError:
+            return "Usage: `!task note <id> <text>`"
+        note = await self.roost.add_task_note(tid, parts[1].strip(), author_id=author)
+        if note is None:
+            return f"No task #{tid}."
+        return f"Note added to task #{tid}."
+
+    async def _task_assign(self, arg: str, author: str) -> str:
+        parts = arg.split(None, 1)
+        if len(parts) < 2:
+            return "Usage: `!task assign <id> <bird|none>`"
+        try:
+            tid = int(parts[0].lstrip("#"))
+        except ValueError:
+            return "Usage: `!task assign <id> <bird|none>`"
+        who = parts[1].strip()
+        if who.lower() in ("none", "unassigned", "-"):
+            target = None
+        else:
+            target = self._resolve_bird(who)
+            if target is None:
+                return f"No bird named `{who}`."
+        try:
+            task = await self.roost.update_task(tid, author_id=author, assignee=target)
+        except ValueError as exc:
+            return str(exc)
+        if task is None:
+            return f"No task #{tid}."
+        return f"Task #{tid} assigned to {task.assignee or 'nobody'}."
+
+    async def _task_delete(self, arg: str, author: str) -> str:
+        try:
+            tid = int(arg.strip().lstrip("#"))
+        except ValueError:
+            return "Usage: `!task rm <id>`"
+        ok = await self.roost.delete_task(tid, author_id=author)
+        return f"Removed task #{tid}." if ok else f"No task #{tid}."
+
+    async def _task_set_status(self, tid: int, arg: str, author: str) -> str:
+        from .models import TASK_STATUSES
+        status_part, _, note = arg.partition("|")
+        status = status_part.strip().lower().replace("-", "_")
+        if not status:
+            return f"Usage: `!task {tid} <{'|'.join(TASK_STATUSES)}> [| note]`"
+        if status not in TASK_STATUSES:
+            return f"Unknown status `{status}`. Valid: {', '.join(TASK_STATUSES)}."
+        try:
+            task = await self.roost.update_task(tid, author_id=author, status=status)
+        except ValueError as exc:
+            return str(exc)
+        if task is None:
+            return f"No task #{tid}."
+        reply = f"Task #{tid} is now `{task.status}`: {task.title}"
+        if note.strip():
+            await self.roost.add_task_note(tid, note.strip(), author_id=author)
+            reply += " (note added)"
+        return reply
+
+    async def cmd_tasks(self, rest: str, **kw) -> str:
+        """Alias for `!task list`."""
+        return self._task_list_text(self.roost.list_tasks())
 
     # --- helpers ----------------------------------------------------------------------
 

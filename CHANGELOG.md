@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.1] — 2026-12-16
+
+### Added
+- **Task board** — see 0.1.0 notes below (included in v0.1.0's "Added" list).
+
 ## [0.1.0] — 2026-12-16
 
 First usable release: a persistent, self-directed team of LLM agents in a shared
@@ -7,6 +12,12 @@ chat room.
 
 ### Added
 
+- **Task board** — a shared, editable list of tasks (title, description, status
+  todo/in_progress/blocked/done/cancelled, priority, assignee, notes) that the
+  operator and every bird can add to, claim, note on, finish or remove; shown in
+  every bird's prompt; `task_list`/`task_show`/`task_add`/`task_update`/
+  `task_note`/`task_delete` tools, `!task …` chat commands, `/api/tasks`
+  endpoints, `task` stream events and a status-page panel.
 - **Core room** — birds with roles, prompts, per-bird or shared models, thinking
   levels, home channels, tool allowlists, skills, MCP servers and permissions.
 - **Providers** — OpenAI-compatible (`/v1/chat/completions`) and Anthropic

@@ -52,6 +52,21 @@ mcp, tools`.
 | GET | `/api/memory/search` | query `q`, `scope`, `limit` → `{"hits":[{id,text,score,scope}]}` |
 | POST | `/api/classify` | body `{"action", "action_kind"?, "context"?}` → `{"allowed","verdict","reason","model"}` (debug/smoke of the classifier) |
 
+## Task board
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/tasks` | query `status` (or `all`), `channel`, `assignee` → `{"tasks":[…]}`, open work first |
+| POST | `/api/tasks` | body `{"title","description"?,"channel"?,"priority"?,"assignee"?}` → `{"ok","task"}`; 400 for an empty title |
+| GET | `/api/tasks/{id}` | one task with its notes; 404 if unknown |
+| POST/PATCH | `/api/tasks/{id}` | any of `title, description, status, priority, assignee` (assignee `null`/`"none"` unassigns) → `{"ok","task"}`; 400 for a bad status or unknown assignee |
+| DELETE | `/api/tasks/{id}` | remove a task → `{"ok": true}`; 404 if unknown |
+| POST | `/api/tasks/{id}/notes` | body `{"text"}` → `{"ok","note"}` |
+
+`!task …` chat commands (`/api/command` or `/api/messages`) drive the same
+board, and the board emits `task` events on the SSE/WebSocket stream
+(`{"kind":"task","action":"added|updated|note|deleted", …}`).
+
 ## Streaming
 
 - **SSE** `GET /api/stream` — `text/event-stream`. First event `event: hello`.
@@ -60,6 +75,7 @@ mcp, tools`.
   - `trigger` — `{bird_id, reason, text}`
   - `activity` — `{bird_id, activity, …}` (`tool_call`, `tool_result`, `thought`,
     `activation_end`)
+  - `task` — the task board changed (`{action, task|task_id, …}`)
   - `bird_state`, `nudged`, `degeneration`, `mention_skipped`, `classifier`, …
   A `: keepalive` comment is sent every 15 s.
 - **WebSocket** `WS /ws` — server pushes the same event objects as JSON. Client

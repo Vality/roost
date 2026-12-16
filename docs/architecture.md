@@ -62,7 +62,8 @@ between activations → prefix-cacheable); zones 3–4 are user messages.
 2. **Rolling summaries** — last hour / day / week / month / year for the channel.
 3. **Local context** — recent messages verbatim (up to `keep_verbatim` and 60% of
    the local budget), then tiered compressed buckets, then the bird's notebook,
-   its personal memories and the shared memory block.
+   its personal memories, the shared memory block and the task board
+   (`tasks_zone`, open work first, up to 40 items, within a small token share).
 4. **Trigger** — the reason for this activation (start / nudge / mentioned by X /
    command / human) plus any multimodal content blocks (images/audio).
 
@@ -107,6 +108,10 @@ source_ids; unique on (bucket, period_start, channel).
 `memories` — ts, scope, author_id, text, importance, embedding (float32 blob),
 embedding_model, access_count, last_accessed_at, strength, expires_at, meta_json,
 aged_out.
+
+`tasks` — id, title, description, status, priority, channel, assignee,
+created_by, created_at, updated_at, done_at. `task_notes` — task_id, ts,
+author_id, author_name, text. (The shared task board; see `Roost.add_task` etc.)
 
 `notes` — bird_id, ts, text, tags. `background_tasks` — bird_id, channel,
 command, pid, status, output_tail, created_at, finished_at. `events` — ts, kind,

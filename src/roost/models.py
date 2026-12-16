@@ -236,6 +236,27 @@ class Note:
 
 
 @dataclass
+class Task:
+    """A task on the roost's shared board."""
+
+    id: int | None = None
+    title: str = ""
+    description: str = ""
+    status: str = "todo"  # todo | in_progress | blocked | done | cancelled
+    priority: int = 2  # 1 high, 2 normal, 3 low
+    channel: str = "general"
+    assignee: str | None = None
+    created_by: str = "operator"
+    created_at: str = field(default_factory=utcnow)
+    updated_at: str = field(default_factory=utcnow)
+    done_at: str | None = None
+    notes: list[dict[str, Any]] = field(default_factory=list)
+
+
+TASK_STATUSES = ("todo", "in_progress", "blocked", "done", "cancelled")
+
+
+@dataclass
 class BackgroundTask:
     id: int | None = None
     bird_id: str = ""

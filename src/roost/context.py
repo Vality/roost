@@ -336,6 +336,33 @@ class ContextBuilder:
             text = text[: max_tokens * 4]
         return text
 
+    def tasks_zone(self, channel: str, max_tokens: int) -> str:
+        """The shared task board, rendered compactly for the prompt."""
+        if not hasattr(self.store, "list_tasks"):
+            return ""
+        try:
+            tasks = self.store.list_tasks()
+        except Exception:
+            return ""
+        if not tasks:
+            return ""
+        from .models import Task  # noqa: F401
+        lines = ["The roost's shared task board (use task_list / task_add / task_update / "
+                 "task_note / task_delete to work with it; anyone can add, claim, finish, "
+                 "remove or leave a note):"]
+        for x in tasks[:40]:
+            who = f" @{x.assignee}" if x.assignee else ""
+            desc = f" — {x.description[:200]}" if x.description else ""
+            note_n = f" ({len(x.notes)} notes)" if x.notes else ""
+            lines.append(f"- #{x.id} [{x.status}|p{x.priority}] {x.title}{who}{desc}{note_n}")
+        if len(tasks) > 40:
+            lines.append(f"... and {len(tasks) - 40} more on the board.")
+        text = "\n".join(lines)
+        if count_tokens(text) > max_tokens:
+            keep_chars = max(0, max_tokens * 4)
+            text = text[: max(0, keep_chars - 1)].rstrip() + "…"
+        return text
+
     # --- build --------------------------------------------------------------------------
 
     def build(self, bird_id: str, trigger: str, now: datetime | None = None,
@@ -371,7 +398,10 @@ class ContextBuilder:
         mem_text = self.memories_zone(bird_id, int(budget * b.notes_pct))
         mem_tokens = count_tokens(mem_text)
 
-        local_budget = max(0, remaining - sum_tokens - notes_tokens - mem_tokens)
+        tasks_text = self.tasks_zone(channel, max(120, int(budget * 0.08)))
+        tasks_tokens = count_tokens(tasks_text)
+
+        local_budget = max(0, remaining - sum_tokens - notes_tokens - mem_tokens - tasks_tokens)
         # never let local context alone exceed recent_pct of the whole budget?
         # recent_pct is a floor-share guide: the verbatim zone is capped inside
         # local_context; the rest of the budget can be used by compressed tiers.
@@ -388,6 +418,8 @@ class ContextBuilder:
             bundle_parts.append(notes_text)
         if mem_text:
             bundle_parts.append(mem_text)
+        if tasks_text:
+            bundle_parts.append(tasks_text)
         bundle = "\n\n".join(bundle_parts) if bundle_parts else "(The room is empty so far.)"
 
         # strict budget check: if still over, trim the bundle from the top (oldest summaries)
@@ -410,12 +442,14 @@ class ContextBuilder:
 
         tokens = sys_tokens + count_tokens(bundle) + trigger_tokens
         breakdown = {"system": sys_tokens, "summaries": sum_tokens, "notes": notes_tokens,
-                     "memory": mem_tokens, "local": count_tokens(local_text), "trigger": trigger_tokens,
+                     "memory": mem_tokens, "tasks": tasks_tokens,
+                     "local": count_tokens(local_text), "trigger": trigger_tokens,
                      **{f"bucket_{k}": v for k, v in bucket_tokens.items()}}
         return BuiltContext(system=system, messages=messages, tokens=tokens, budget=budget,
                             breakdown=breakdown,
                             zone_text={"summaries": summaries_text, "local": local_text,
-                                       "notes": notes_text, "memory": mem_text, "trigger": trigger})
+                                       "notes": notes_text, "memory": mem_text,
+                                       "tasks": tasks_text, "trigger": trigger})
 
 
 DEFAULT_PREAMBLE = """You are a member of a persistent, self-directed team of AI agents called a roost.
@@ -433,6 +467,11 @@ How the room works
 - You have tools. Use only the tools available to you. Call several in one turn when they are
   independent. When you have said what you wanted to say or done what you set out to do, stop calling
   tools and finish with a short note (or call `yield`).
+- The roost has a shared task board (see "The roost's shared task board" below, if there are tasks).
+  Anyone — the operator, you, or another bird — can add a task, claim one, change its status
+  (todo / in_progress / blocked / done / cancelled), leave a note on it, or remove it. Use the
+  task tools to keep the board honest: claim what you are working on, mark it done when it is,
+  and leave a note when you learn something useful about an item.
 - You may be given a mission. It is a standing reminder, not an order: you decide how to pursue it,
   what to work on, and when to discuss a change of direction with the others.
 - Be a real teammate: form opinions, share findings and sources, criticise constructively, praise

@@ -6,28 +6,37 @@ Transports (HTTP, ACP, CLI) call methods on this class only.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import re
-from datetime import datetime, timedelta, timezone
-from typing import Any, Awaitable, Callable
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
+from typing import Any
 
 from .classifier import Classification, Classifier
-from .config import (BirdConfigModel, ChannelConfigModel, ClassifierConfig, RoostConfig,
-                     SandboxConfig, SummaryConfig, default_config, load_config)
-from .context import ContextBuilder, count_tokens
+from .config import (
+    RoostConfig,
+    default_config,
+)
+from .context import ContextBuilder
 from .health import DegeneracyDetector, HealthReport
 from .mcp import McpManager
 from .memory import MemoryManager, make_embedder
-from .models import (ActivationResult, BackgroundTask, BirdConfig, ChatMessage, ContentBlock,
-                     Memory, Message, ModelTurn, Note, Summary, ToolResult, parse_ts, utcnow)
+from .models import (
+    ActivationResult,
+    ContentBlock,
+    Memory,
+    Message,
+    Summary,
+    parse_ts,
+    utcnow,
+)
 from .providers import ProviderRouter
 from .runner import ActivationHooks, ActivationInput, AgentRunner
 from .sandbox import Sandbox
 from .skills import SkillManager
 from .store import Store
 from .summaries import SummaryManager
-from .tools import ToolContext, ToolRegistry, default_tools
+from .tools import ToolRegistry, default_tools
 from .web import WebClient
 
 log = logging.getLogger("roost.core")
@@ -245,7 +254,7 @@ class Roost:
         if last_activity:
             try:
                 dt = parse_ts(last_activity)
-                secs = int((datetime.now(timezone.utc) - dt).total_seconds())
+                secs = int((datetime.now(UTC) - dt).total_seconds())
                 when = f" It has been {_human_age(secs)} since your last activation."
             except Exception:
                 pass
@@ -429,7 +438,7 @@ class Roost:
         cd_active = False
         if cooldown:
             try:
-                cd_active = parse_ts(cooldown) > datetime.now(timezone.utc)
+                cd_active = parse_ts(cooldown) > datetime.now(UTC)
             except Exception:
                 cd_active = False
         healthy = True

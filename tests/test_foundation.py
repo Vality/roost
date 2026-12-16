@@ -7,14 +7,28 @@ import json
 
 import pytest
 
-from roost.config import (BirdConfigModel, ChannelConfigModel, ProviderConfig, RoostConfig,
-                          config_from_dict, default_config, init_config_yaml, load_config)
-from roost.models import (ChatMessage, ContentBlock, Memory, Message, ModelRequest, ModelTurn,
-                          Note, Summary, ToolCall, ToolSpec, Usage)
-from roost.providers import (AnthropicProvider, FakeProvider, OpenAIProvider, ProviderError,
-                             ProviderRouter)
+from roost.config import (
+    BirdConfigModel,
+    ProviderConfig,
+    config_from_dict,
+    default_config,
+    init_config_yaml,
+    load_config,
+)
+from roost.models import (
+    ChatMessage,
+    ContentBlock,
+    Memory,
+    Message,
+    ModelRequest,
+    ModelTurn,
+    Note,
+    Summary,
+    ToolCall,
+    ToolSpec,
+)
+from roost.providers import AnthropicProvider, FakeProvider, OpenAIProvider, ProviderError, ProviderRouter
 from roost.store import Store
-
 
 # --- store -----------------------------------------------------------------------------
 

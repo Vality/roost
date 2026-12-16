@@ -16,10 +16,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
-from .models import parse_ts, utcnow
+from .models import parse_ts
 
 log = logging.getLogger("roost.scheduler")
 
@@ -68,7 +68,7 @@ class Scheduler:
         cd = self.roost.store.kv_get(f"cooldown:{bird_id}")
         if cd:
             try:
-                if parse_ts(cd) > datetime.now(timezone.utc):
+                if parse_ts(cd) > datetime.now(UTC):
                     return False, "cooldown"
             except Exception:
                 pass
@@ -170,7 +170,7 @@ class Scheduler:
         if self._task:
             try:
                 await asyncio.wait_for(self._task, timeout=5.0)
-            except (asyncio.TimeoutError, asyncio.CancelledError):
+            except (TimeoutError, asyncio.CancelledError):
                 self._task.cancel()
             self._task = None
         for t in list(self._in_flight):

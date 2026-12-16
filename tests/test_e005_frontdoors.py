@@ -9,7 +9,7 @@ import sys
 import httpx
 import pytest
 
-from roost.config import ClassifierConfig, SandboxConfig, default_config
+from roost.config import ClassifierConfig, default_config
 from roost.core import Roost
 from roost.models import ModelTurn
 from roost.providers import FakeProvider
@@ -146,10 +146,9 @@ async def test_http_sse_stream_pushes_message(app_client):
     assert any(e.get("kind") == "message" for e in got)
     # SSE endpoint: the StreamingResponse generator yields `event: hello` first and
     # forwards events; drive the response body iterator directly with a timeout.
+
     from roost.api import create_app
-    from fastapi import Request
     app = create_app(r)
-    import roost.api as api_mod
     # call the endpoint function through the route table
     route = [rt for rt in app.routes if getattr(rt, "path", "") == "/api/stream"][0]
 
@@ -197,13 +196,12 @@ async def test_http_websocket_roundtrip(app_client):
 @pytest.mark.asyncio
 async def test_acp_over_real_stdio_subprocess():
     """Launch `roost acp` as a real subprocess and drive it with the SDK's ClientSideConnection."""
-    import acp
     from acp import ClientSideConnection
-    from acp.schema import AgentMessageChunk
 
     config_path = "/var/tmp/roost-acp-test.yaml"
-    from roost.config import init_config_yaml
     import yaml
+
+    from roost.config import init_config_yaml
     data = yaml.safe_load(init_config_yaml())
     data["store_path"] = "/var/tmp/roost-acp-test.db"
     data["providers"]["local"]["base_url"] = "http://127.0.0.1:4000"
@@ -268,7 +266,7 @@ async def test_acp_over_real_stdio_subprocess():
             pass
         try:
             await asyncio.wait_for(proc.wait(), timeout=5)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             proc.kill()
 
 
@@ -300,9 +298,10 @@ def test_cli_init_status_doctor(tmp_path, capsys):
 @pytest.mark.asyncio
 async def test_cli_run_oneshot_in_process(tmp_path, monkeypatch):
     """`roost run` with a fake provider wired in-process: trigger a bird and print the feed."""
-    from roost.config import init_config_yaml, config_from_dict
-    from roost.cli import _run_oneshot
     import yaml
+
+    from roost.cli import _run_oneshot
+    from roost.config import config_from_dict, init_config_yaml
     data = yaml.safe_load(init_config_yaml())
     data["store_path"] = str(tmp_path / "r.db")
     data["classifier"]["enabled"] = False
@@ -322,12 +321,13 @@ async def test_cli_run_oneshot_in_process(tmp_path, monkeypatch):
 @pytest.mark.asyncio
 async def test_cli_send_to_running_server(app_client):
     r, fake, transport = app_client
-    from roost.cli import cmd_send
     import types
-    import roost.cli as climod
+
+    from roost.cli import cmd_send
     orig_post = httpx.post
     # cmd_send uses a sync httpx.post; run the ASGI app through a sync transport instead
     from starlette.testclient import TestClient
+
     from roost.api import create_app
     app = create_app(r)
 

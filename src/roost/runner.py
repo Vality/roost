@@ -7,14 +7,22 @@ import json
 import logging
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
-from .config import RoostConfig, RunConfig
+from .config import RoostConfig
 from .context import BuiltContext, ContextBuilder
 from .health import DegeneracyDetector
-from .models import (ActivationResult, ChatMessage, ContentBlock, Message, ModelRequest,
-                     ModelTurn, ToolCall, ToolResult, Usage, utcnow)
+from .models import (
+    ActivationResult,
+    ChatMessage,
+    ContentBlock,
+    Message,
+    ModelRequest,
+    ModelTurn,
+    ToolResult,
+    utcnow,
+)
 from .providers import ProviderError, ProviderRouter
 from .store import Store
 from .tools import ToolContext, ToolRegistry
@@ -183,7 +191,7 @@ class AgentRunner:
         run_cfg = self.cfg.run
         model_ref, max_out, temp, thinking = self._model_for(bird_id)
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         built: BuiltContext = self.builder.build(
             bird_id, inp.trigger, now=now, trigger_content=inp.trigger_content)
         res.usage.prompt_tokens += built.tokens
@@ -241,7 +249,7 @@ class AgentRunner:
             turn_timeout = max(1.0, min(remaining, 180.0))
             try:
                 turn: ModelTurn = await asyncio.wait_for(self.router.turn(req), timeout=turn_timeout)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 res.outcome = "timeout"
                 await self._emit_activity("timeout", bird_id)
                 break
@@ -354,7 +362,7 @@ class AgentRunner:
         if score >= run_cfg.degenerate_threshold:
             # cooldown: mark unhealthy; the scheduler skips until the cooldown passes
             from datetime import timedelta
-            until = (datetime.now(timezone.utc) + timedelta(seconds=run_cfg.cooldown_seconds))
+            until = (datetime.now(UTC) + timedelta(seconds=run_cfg.cooldown_seconds))
             self.store.kv_set(f"cooldown:{bird_id}", until.isoformat())
             updates["state"] = "cooldown"
             await self._event("degeneration", bird_id, score=round(score, 3),

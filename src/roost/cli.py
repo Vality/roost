@@ -8,7 +8,6 @@ import json
 import logging
 import sys
 from pathlib import Path
-from typing import Any
 
 from .config import RoostConfig, init_config_yaml, load_config
 from .core import Roost
@@ -97,6 +96,7 @@ def cmd_init(args: argparse.Namespace) -> int:
 
 def cmd_serve(args: argparse.Namespace) -> int:
     import uvicorn
+
     from .api import create_app
     roost = make_roost(args.config)
     app = create_app(roost)

@@ -2,26 +2,22 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from roost.classifier import Classifier
-from roost.config import (ClassifierConfig, McpServerConfig, RoostConfig, SandboxConfig,
-                          default_config)
+from roost.config import ClassifierConfig, McpServerConfig, SandboxConfig, default_config
 from roost.core import Roost
 from roost.health import DegeneracyDetector, jaccard_trigrams
-from roost.models import (ChatMessage, ContentBlock, ModelRequest, ModelTurn, Note, ToolCall,
-                          ToolResult, Usage)
+from roost.models import ModelTurn, ToolCall, Usage
 from roost.providers import FakeProvider, ProviderRouter
 from roost.sandbox import Sandbox
-from roost.skills import Skill, SkillManager, parse_skill_md
-from roost.store import Store
-from roost.tools import ToolContext, default_tools
+from roost.skills import SkillManager
+from roost.tools import ToolContext
 
 
 def make_roost(script=None, default=None, **cfg_kw) -> tuple[Roost, FakeProvider]:
@@ -503,9 +499,8 @@ async def test_scheduler_cooldown_skips_degenerate_bird():
     score, reason = r.detector.score("wren")
     assert score >= 0.6 and reason
     # after an activation, wren is in cooldown and not eligible
-    from roost.models import ModelTurn as MT
     r.detector.record("wren", "I am stuck in a loop saying the same thing over and over forever", False)
-    r.store.kv_set("cooldown:wren", (datetime.now(timezone.utc) + timedelta(seconds=60)).isoformat())
+    r.store.kv_set("cooldown:wren", (datetime.now(UTC) + timedelta(seconds=60)).isoformat())
     ok, why = r.scheduler._eligible("wren")
     assert not ok and why == "cooldown"
     h = r.bird_health("wren")

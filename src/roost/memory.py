@@ -7,15 +7,14 @@ from __future__ import annotations
 import hashlib
 import math
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
 
 from .config import MemoryConfig, RoostConfig
-from .models import Memory, parse_ts, utcnow
+from .models import Memory, parse_ts
 from .store import Store
-
 
 # --- embeddings ------------------------------------------------------------------------
 
@@ -148,7 +147,7 @@ class MemoryManager:
 
     def decayed_strength(self, m: Memory, now: datetime | None = None) -> float:
         """Strength after exponential decay since the later of creation/last access."""
-        now = now or datetime.now(timezone.utc)
+        now = now or datetime.now(UTC)
         anchor = parse_ts(m.last_accessed_at) if m.last_accessed_at else parse_ts(m.ts)
         dt_hours = max(0.0, (now - anchor).total_seconds() / 3600.0)
         half_life = max(1e-6, self.cfg.half_life_hours)
@@ -156,7 +155,7 @@ class MemoryManager:
 
     def expiry_time(self, m: Memory, now: datetime | None = None) -> str | None:
         """When a memory's strength will fall below the evict threshold."""
-        now = now or datetime.now(timezone.utc)
+        now = now or datetime.now(UTC)
         s = max(1e-9, float(m.strength))
         thr = max(1e-9, self.cfg.evict_threshold)
         if s <= thr:
@@ -185,7 +184,7 @@ class MemoryManager:
 
         Aged-out (below threshold) memories are excluded and marked aged out.
         """
-        now = now or datetime.now(timezone.utc)
+        now = now or datetime.now(UTC)
         limit = limit or self.cfg.recall_limit
         if prune is None:
             prune = self.cfg.prune_on_recall
@@ -209,7 +208,7 @@ class MemoryManager:
 
     def touch(self, m: Memory, now: datetime | None = None) -> Memory:
         """A recall bumped strength: apply decay since the last access, then add the boost."""
-        now = now or datetime.now(timezone.utc)
+        now = now or datetime.now(UTC)
         strength = min(1.0, self._effective(m, now) + self.cfg.access_boost)
         self.store.update_memory(m.id, strength=strength, access_count=m.access_count + 1,
                                  last_accessed_at=now.isoformat().replace("+00:00", "Z"),
@@ -221,7 +220,7 @@ class MemoryManager:
 
     def sweep(self, now: datetime | None = None) -> int:
         """Mark every memory whose decayed strength is below threshold as aged out."""
-        now = now or datetime.now(timezone.utc)
+        now = now or datetime.now(UTC)
         n = 0
         for m in self.store.list_memories(include_aged=False):
             s = self._effective(m, now)
@@ -233,7 +232,7 @@ class MemoryManager:
     def prompt_block(self, scope: str | None = None, now: datetime | None = None,
                      limit: int | None = None) -> str:
         """A short block of the strongest live memories for inclusion in a prompt."""
-        now = now or datetime.now(timezone.utc)
+        now = now or datetime.now(UTC)
         items = []
         for m in self.store.list_memories(scope=scope, include_aged=False):
             s = self._effective(m, now)

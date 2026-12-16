@@ -5,10 +5,7 @@ Marked `live`; skipped automatically when the endpoint is absent.
 
 from __future__ import annotations
 
-import asyncio
-import json
 import os
-import time
 
 import httpx
 import pytest
@@ -31,6 +28,7 @@ up = pytest.mark.skipif(not _endpoint_up(), reason="LiteLLM endpoint not reachab
 
 def _roost(workdir: str | None = None, sandbox: str = "none"):
     import tempfile
+
     from roost.config import ClassifierConfig, SandboxConfig, default_config
     from roost.core import Roost
     cfg = default_config()
@@ -55,9 +53,9 @@ def _roost(workdir: str | None = None, sandbox: str = "none"):
 @up
 @pytest.mark.asyncio
 async def test_live_provider_openai_shape():
+    from roost.config import ProviderConfig
     from roost.models import ChatMessage, ModelRequest, ToolSpec
     from roost.providers import OpenAIProvider
-    from roost.config import ProviderConfig
     p = OpenAIProvider(ProviderConfig(kind="openai", base_url=LITELLM, api_key="sk-local"))
     req = ModelRequest(model=MODEL, system="You are a terse assistant. Answer in one word.",
                        messages=[ChatMessage(role="user", content="Say 'ok'.")], max_tokens=200)

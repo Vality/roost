@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 import httpx
 
 from .config import ProviderConfig, RoostConfig
-from .models import ChatMessage, ContentBlock, ModelRequest, ModelTurn, ToolCall, ToolSpec, Usage
+from .models import ContentBlock, ModelRequest, ModelTurn, ToolCall, Usage
 
 log = logging.getLogger("roost.providers")
 

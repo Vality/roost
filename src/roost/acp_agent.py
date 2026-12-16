@@ -16,22 +16,30 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 from .core import Roost
-from .models import ContentBlock, Message, utcnow
+from .models import ContentBlock
 
 log = logging.getLogger("roost.acp")
 
 try:  # the SDK is a hard dependency, but keep imports resilient for docs/tests
     import acp
     from acp import AgentSideConnection
-    from acp.schema import (AgentCapabilities, AgentMessageChunk, AgentThoughtChunk,
-                            AvailableCommandsUpdate, AvailableCommand, InitializeResponse,
-                            NewSessionResponse, PromptCapabilities, PromptResponse,
-                            SessionNotification, ToolCallProgress, ToolCallStart,
-                            TextContentBlock, ImageContentBlock)
+    from acp.schema import (
+        AgentCapabilities,
+        AgentMessageChunk,
+        AgentThoughtChunk,
+        AvailableCommand,
+        AvailableCommandsUpdate,
+        InitializeResponse,
+        NewSessionResponse,
+        PromptCapabilities,
+        PromptResponse,
+        TextContentBlock,
+        ToolCallStart,
+    )
 except Exception:  # pragma: no cover
     acp = None  # type: ignore
 
@@ -263,7 +271,7 @@ class RoostAcpAgent:
             running = {b for b in alive if self.roost.runner.lock(b).locked()}
             try:
                 kind, payload = await asyncio.wait_for(q.get(), timeout=0.2)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 if not running and q.empty():
                     break
                 continue

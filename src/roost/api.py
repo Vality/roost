@@ -261,7 +261,7 @@ def create_app(roost: Roost) -> FastAPI:
         try:
             roost.set_mode(body.mode)
         except ValueError as exc:
-            raise HTTPException(400, str(exc))
+            raise HTTPException(400, str(exc)) from exc
         return {"ok": True, "mode": roost.mode}
 
     @app.get("/api/channels", dependencies=[Depends(check_token)])

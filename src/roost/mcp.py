@@ -168,7 +168,8 @@ class McpManager:
         return list(st.tools.values())
 
     async def describe_tool(self, name: str, tool: str) -> McpTool:
-        st = await self.ensure_connected(name)
+        await self.ensure_connected(name)
+        st = self.servers[name]
         if tool not in st.tools:
             await self._refresh_tools(name)
         if tool not in st.tools:
@@ -176,7 +177,7 @@ class McpManager:
         return st.tools[tool]
 
     async def call(self, name: str, tool: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
-        st = await self.ensure_connected(name)
+        await self.ensure_connected(name)
         conn = self._conn(name)
         result = await conn.session.call_tool(tool, arguments or {})
         return _render_call_result(result)

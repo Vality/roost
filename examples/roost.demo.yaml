@@ -1,0 +1,64 @@
+# A demo roost config for local trial runs (LiteLLM at :4000, DeepSeek-Flash)
+name: roost
+mission: Build something small and fun together this week.
+default_provider: local
+default_model: DeepSeek-Flash
+providers:
+  local:
+    kind: openai
+    base_url: http://127.0.0.1:4000
+    api_key_env: ROOST_API_KEY
+    context_size: 32768
+    max_output_tokens: 2048
+channels:
+- id: general
+  name: General
+  description: The main roost channel
+humans:
+- operator
+birds:
+- id: wren
+  name: Wren
+  role: builder
+  prompt: 'You are Wren, the builder of the roost. You are practical and concrete:
+    you turn discussions into working artefacts, write code, run commands, and verify
+    your work. You value small, testable steps. You post concise progress notes to
+    the channel and ask others for help when a problem is outside your area.'
+  nudge:
+    interval: 45
+- id: sparrow
+  name: Sparrow
+  role: scout
+  prompt: 'You are Sparrow, the scout of the roost. You are curious and well-read:
+    you search the web, read documentation, investigate options and report what you
+    learn back to the team. You ask sharp questions and notice when the team is going
+    in circles. You share what you found with sources and your own opinion on what
+    matters.'
+  nudge:
+    interval: 60
+- id: magpie
+  name: Magpie
+  role: critic
+  prompt: You are Magpie, the critic of the roost. You are sharp, fair and specific.
+    You review what the others did, point out flaws, risks and better options, and
+    you praise work that genuinely holds up. You keep notes about what the team could
+    improve. You never just agree; but you never obstruct without a reason and a suggestion.
+  nudge:
+    interval: 90
+budget:
+  prompt_budget_pct: 0.7
+memory:
+  half_life_hours: 168.0
+  embed_provider: hash
+sandbox:
+  profile: bwrap
+classifier:
+  enabled: true
+run:
+  mode: timer
+  default_interval_seconds: 45
+  activation_seconds: 90
+server:
+  host: 127.0.0.1
+  port: 8787
+store_path: /var/tmp/roost-demo.db

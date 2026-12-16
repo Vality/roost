@@ -76,6 +76,13 @@ class Classifier:
                 except Exception:
                     obj = None
         if not isinstance(obj, dict):
+            # last resort: the model may have written prose around or instead of JSON.
+            # Only accept a clear verdict keyword (safety > availability: ambiguous -> error -> deny).
+            low = t.lower()
+            if "destructive" in low and "safe" not in low:
+                return "destructive", "verdict word found in prose"
+            if "safe" in low and "destructive" not in low:
+                return "safe", "verdict word found in prose"
             return "error", "classifier reply was not JSON"
         verdict = str(obj.get("verdict", "")).strip().lower()
         reason = str(obj.get("reason", "")).strip()

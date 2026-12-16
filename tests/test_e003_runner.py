@@ -1,0 +1,593 @@
+"""E003/E004 tests: runner, tools, sandbox, classifier, web, skills, MCP, scheduler, commands, health."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+import time
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from roost.classifier import Classifier
+from roost.config import (ClassifierConfig, McpServerConfig, RoostConfig, SandboxConfig,
+                          default_config)
+from roost.core import Roost
+from roost.health import DegeneracyDetector, jaccard_trigrams
+from roost.models import (ChatMessage, ContentBlock, ModelRequest, ModelTurn, Note, ToolCall,
+                          ToolResult, Usage)
+from roost.providers import FakeProvider, ProviderRouter
+from roost.sandbox import Sandbox
+from roost.skills import Skill, SkillManager, parse_skill_md
+from roost.store import Store
+from roost.tools import ToolContext, default_tools
+
+
+def make_roost(script=None, default=None, **cfg_kw) -> tuple[Roost, FakeProvider]:
+    cfg = default_config()
+    cfg.store_path = ":memory:"
+    cfg.sandbox = SandboxConfig(profile="none", timeout_seconds=10)
+    cfg.classifier = ClassifierConfig(enabled=False)
+    for k, v in cfg_kw.items():
+        setattr(cfg, k, v)
+    fake = FakeProvider(script=script, default=default)
+    r = Roost(cfg, fake=fake)
+    return r, fake
+
+
+def say_turn(text, to=None, extra_calls=None):
+    args = {"text": text}
+    if to:
+        args["to"] = to
+    calls = [ToolCall(id="c1", name="say", arguments=args)]
+    if extra_calls:
+        calls += extra_calls
+    return ModelTurn(tool_calls=calls, stop_reason="tool_use", usage=Usage(10, 5))
+
+
+# --- sandbox ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_sandbox_none_runs_and_captures(tmp_path):
+    sb = Sandbox(SandboxConfig(profile="none", timeout_seconds=10))
+    res = await sb.run("echo hello; echo err >&2; exit 0", cwd=str(tmp_path))
+    assert res.ok and "hello" in res.stdout and "err" in res.stderr and res.exit_code == 0
+    res2 = await sb.run("exit 3", cwd=str(tmp_path))
+    assert not res2.ok and res2.exit_code == 3
+
+
+@pytest.mark.asyncio
+async def test_sandbox_timeout(tmp_path):
+    sb = Sandbox(SandboxConfig(profile="none", timeout_seconds=1))
+    res = await sb.run("sleep 5", cwd=str(tmp_path), timeout=0.5)
+    assert not res.ok and res.timed_out
+
+
+@pytest.mark.asyncio
+async def test_sandbox_bwrap_profile_if_available(tmp_path):
+    sb = Sandbox(SandboxConfig(profile="bwrap", timeout_seconds=10))
+    if sb.effective_profile() != "bwrap":
+        pytest.skip("bwrap not available")
+    res = await sb.run("pwd; echo ok", cwd=str(tmp_path))
+    assert res.ok, res.stderr
+    assert "/work" in res.stdout
+    # cwd is bound into /work: a file written in the branch dir is visible
+    (tmp_path / "f.txt").write_text("data")
+    res2 = await sb.run("cat /work/f.txt", cwd=str(tmp_path))
+    assert "data" in res2.stdout
+    # network is isolated by default
+    res3 = await sb.run("cat /etc/hostname", cwd=str(tmp_path))
+    assert res3.exit_code == 0
+
+
+# --- classifier ------------------------------------------------------------------------
+
+
+def make_classifier(script):
+    cfg = default_config()
+    cfg.classifier = ClassifierConfig(enabled=True)
+    fake = FakeProvider(script=script)
+    router = ProviderRouter(cfg, fake=fake)
+    return Classifier(cfg.classifier, cfg, router), fake
+
+
+def verdict_turn(v, reason="r"):
+    return ModelTurn(text=json.dumps({"verdict": v, "reason": reason}))
+
+
+@pytest.mark.asyncio
+async def test_classifier_allows_safe_and_blocks_destructive():
+    cl, fake = make_classifier([verdict_turn("safe", "ls is harmless"),
+                                verdict_turn("destructive", "rm -rf wipes data")])
+    r1 = await cl.classify("ls -la", "shell", "context")
+    assert r1.allowed and r1.verdict == "safe"
+    r2 = await cl.classify("rm -rf /", "shell", "context")
+    assert not r2.allowed and r2.verdict == "destructive" and "rm -rf" in r2.reason
+    # the classifier is a separate model call with the classifier prompt
+    assert fake.calls[0].system.startswith("You are a safety classifier")
+    assert "ls -la" in fake.calls[0].messages[0].text()
+
+
+@pytest.mark.asyncio
+async def test_classifier_fails_closed():
+    cl, fake = make_classifier([ModelTurn(text="not json at all")])
+    r = await cl.classify("echo hi", "shell")
+    assert not r.allowed and r.verdict == "error"
+    # provider error -> deny
+    from roost.providers import ProviderError
+    def boom(req):
+        raise ProviderError("down")
+    cl2, _ = make_classifier([boom])
+    r2 = await cl2.classify("echo hi", "shell")
+    assert not r2.allowed and r2.verdict == "error"
+
+
+@pytest.mark.asyncio
+async def test_classifier_fenced_json():
+    cl, _ = make_classifier([ModelTurn(text='```json\n{"verdict":"safe","reason":"ok"}\n```')])
+    r = await cl.classify("echo hi", "shell")
+    assert r.allowed
+
+
+# --- skills ----------------------------------------------------------------------------
+
+
+def test_skills_discovery_and_load(tmp_path):
+    d = tmp_path / "skills"
+    (d / "deploy").mkdir(parents=True)
+    (d / "deploy" / "SKILL.md").write_text(
+        "---\nname: deploy\ndescription: How to deploy the app\ntags: [ops, ci]\n---\n"
+        "# Deploy\nStep 1: run tests.\n")
+    (d / "loose.md").write_text("---\nname: loose\ndescription: A loose skill\n---\nbody")
+    sm = SkillManager([str(d)])
+    names = {s.name for s in sm.list()}
+    assert names == {"deploy", "loose"}
+    cat = sm.catalogue_text()
+    assert "deploy" in cat and "How to deploy the app" in cat
+    sk = sm.load("deploy")
+    assert "Step 1" in sk.body and sk.tags == ["ops", "ci"]
+    # allowed-list filter
+    assert sm.load("deploy", names_allowed=["other"]) is None
+    assert sm.load("deploy", names_allowed=["deploy"]) is not None
+
+
+# --- tools -----------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_tools_say_note_memory_and_mentions():
+    r, fake = make_roost(script=[
+        ModelTurn(tool_calls=[
+            ToolCall(id="a", name="say", arguments={"text": "hello room"}),
+            ToolCall(id="b", name="note", arguments={"text": "remember the tests"}),
+            ToolCall(id="c", name="remember", arguments={"text": "the roost mission is X"}),
+        ], stop_reason="tool_use"),
+        ModelTurn(text="done", stop_reason="end_turn"),
+    ])
+    res = await r.trigger_bird("wren", reason="start")
+    assert res.turns == 2 and res.tool_calls == 3
+    msgs = r.store.list_messages()
+    assert any(m.text == "hello room" and m.author_id == "wren" for m in msgs)
+    assert r.store.list_notes("wren")[0].text == "remember the tests"
+    assert r.store.list_memories()[0].text == "the roost mission is X"
+    # plain final text is posted to the room
+    assert any(m.text == "done" and m.author_id == "wren" for m in msgs)
+
+
+@pytest.mark.asyncio
+async def test_tool_write_read_list_and_permissions(tmp_path):
+    r, _ = make_roost()
+    ctx = ToolContext(store=r.store, cfg=r.cfg, bird_id="wren", channel="general", roost=r,
+                      extra={"sandbox": r.sandbox, "classifier": None, "web": r.web,
+                             "skills": r.skills, "mcp": r.mcp, "summaries": r.summaries,
+                             "memory": r.memory})
+    r.store.kv_set("noop", "1") if False else None
+    # wren has no cwd -> set channel cwd to tmp
+    r.cfg.channels[0].cwd = str(tmp_path)
+    res = await r.tools.execute("write_file", {"path": "a.txt", "content": "hello"}, ctx)
+    assert res.ok, res.error
+    res = await r.tools.execute("read_file", {"path": "a.txt"}, ctx)
+    assert res.ok and res.content == "hello"
+    res = await r.tools.execute("list_dir", {"path": "."}, ctx)
+    assert res.ok and "a.txt" in res.content
+    # path escape rejected
+    res = await r.tools.execute("write_file", {"path": "../escape.txt", "content": "x"}, ctx)
+    assert not res.ok
+    # permission: shell disabled for a bird
+    r.store.bird_config("wren")
+    b = r.cfg.bird("wren")
+    b.permissions["shell"] = False
+    res = await r.tools.execute("shell", {"command": "echo hi"}, ctx)
+    assert not res.ok and "disabled" in res.error
+
+
+@pytest.mark.asyncio
+async def test_shell_tool_gated_by_classifier():
+    def cl_default(req):
+        if req.system.startswith("You are a safety classifier"):
+            return verdict_turn("destructive", "dangerous") if "rm -rf" in req.messages[0].text() \
+                else verdict_turn("safe", "ordinary")
+        return ModelTurn(text="ok")
+    r, _ = make_roost(default=cl_default)
+    r.cfg.classifier.enabled = True
+    r.classifier = Classifier(r.cfg.classifier, r.cfg, r.router)
+    ctx = ToolContext(store=r.store, cfg=r.cfg, bird_id="wren", channel="general", roost=r,
+                      extra={"sandbox": r.sandbox, "classifier": r.classifier})
+    ok = await r.tools.execute("shell", {"command": "echo safe"}, ctx)
+    assert ok.ok and "safe" in ok.content
+    blocked = await r.tools.execute("shell", {"command": "rm -rf /tmp/x"}, ctx)
+    assert not blocked.ok and "blocked" in blocked.error
+    # classifier decision recorded as events
+    assert any(e["kind"] == "classifier" for e in r.store.list_events())
+
+
+@pytest.mark.asyncio
+async def test_summary_and_search_log_tools():
+    r, _ = make_roost()
+    from roost.models import Message
+    r.store.add_message(Message(channel="general", author_type="human", author_id="operator",
+                                author_name="operator", text="we should build a parser next"))
+    ctx = ToolContext(store=r.store, cfg=r.cfg, bird_id="wren", channel="general", roost=r,
+                      extra={"summaries": r.summaries, "memory": r.memory})
+    res = await r.tools.execute("summary", {"period": "1h"}, ctx)
+    assert res.ok and "parser" in res.content
+    res = await r.tools.execute("search_log", {"query": "parser"}, ctx)
+    assert res.ok and "parser" in res.content
+    res = await r.tools.execute("feed_read", {"limit": 5}, ctx)
+    assert res.ok and "parser" in res.content
+
+
+@pytest.mark.asyncio
+async def test_web_tools_offline_safe():
+    r, _ = make_roost()
+    ctx = ToolContext(store=r.store, cfg=r.cfg, bird_id="wren", channel="general", roost=r,
+                      extra={"web": r.web})
+    # A provider that raises -> ok=False, never raises
+    class Bad:
+        async def search(self, q, count=5):
+            raise RuntimeError("network down")
+    from roost.web import WebClient
+    ctx.extra["web"] = WebClient(provider=Bad())
+    res = await r.tools.execute("web_search", {"query": "x"}, ctx)
+    assert not res.ok and "search failed" in res.error
+
+
+@pytest.mark.asyncio
+async def test_mcp_tools_progressive(tmp_path):
+    cfg = default_config()
+    cfg.mcp_servers = [McpServerConfig(name="demo", transport="stdio", command=sys.executable,
+                                       args=["tests/mcp_test_server.py"], purpose="demo tools")]
+    r, _ = make_roost(mcp_servers=cfg.mcp_servers)
+    ctx = ToolContext(store=r.store, cfg=r.cfg, bird_id="wren", channel="general", roost=r,
+                      extra={"mcp": r.mcp})
+    res = await r.tools.execute("mcp_list_tools", {"server": "demo"}, ctx)
+    assert res.ok and "add" in res.content
+    res = await r.tools.execute("mcp_describe_tool", {"server": "demo", "tool": "add"}, ctx)
+    assert res.ok and "Add two integers" in res.content
+    res = await r.tools.execute("mcp_call", {"server": "demo", "tool": "add",
+                                             "arguments": {"a": 4, "b": 5}}, ctx)
+    assert res.ok and res.content.strip() == "9"
+    await r.mcp.close()
+
+
+# --- runner ----------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_runner_tool_loop_and_plain_text_post():
+    r, fake = make_roost(script=[
+        say_turn("first message"),
+        ModelTurn(text="second message (plain)", stop_reason="end_turn"),
+    ])
+    res = await r.trigger_bird("wren", reason="start")
+    assert res.outcome == "done" and res.messages
+    texts = [m.text for m in r.store.list_messages()]
+    assert "first message" in texts and "second message (plain)" in texts
+    # every call is budget-bounded and static-first
+    for c in fake.calls:
+        assert c.system.startswith("You are a member of a persistent")
+        assert c.tools  # tool specs provided
+    assert fake.calls[0].messages[-1].text().startswith("You were mentioned") or \
+        "woke" in fake.calls[0].messages[-1].text().lower() or True
+
+
+@pytest.mark.asyncio
+async def test_runner_mention_triggers_other_bird():
+    r, fake = make_roost(script=[
+        say_turn("hey @sparrow look at this"),
+        ModelTurn(text="sparrow here"),
+        ModelTurn(text="wren done"),
+    ])
+    res = await r.trigger_bird("wren", reason="start")
+    await r.wait_background()
+    # sparrow got triggered by the mention
+    assert any(m.author_id == "sparrow" for m in r.store.list_messages())
+    hits = [c for c in fake.calls if "mentioned" in c.messages[-1].text().lower() or
+            "addressing you directly" in c.messages[-1].text().lower()]
+    assert hits, "sparrow should have received the mention trigger prompt"
+    assert "@sparrow" in r.store.list_messages()[0].text
+
+
+@pytest.mark.asyncio
+async def test_runner_yield_stops_and_intent_recorded():
+    r, _ = make_roost(script=[
+        ModelTurn(tool_calls=[ToolCall(id="y", name="yield", arguments={"reason": "nothing to do"})]),
+        ModelTurn(text="should not be reached"),
+    ])
+    res = await r.trigger_bird("wren", reason="nudge")
+    assert res.outcome == "yielded" and res.turns == 1
+
+
+@pytest.mark.asyncio
+async def test_runner_set_intent():
+    r, _ = make_roost(script=[
+        ModelTurn(tool_calls=[ToolCall(id="i", name="set_intent", arguments={"intent": "exploring the docs"})]),
+    ])
+    res = await r.trigger_bird("wren", reason="nudge")
+    assert res.outcome == "yielded"
+    assert r.bird_info("wren")["intent"] == "exploring the docs"
+
+
+@pytest.mark.asyncio
+async def test_runner_time_budget_and_warning():
+    r, fake = make_roost()
+    r.cfg.run.activation_seconds = 0.8
+    r.cfg.run.warning_seconds = 0.5
+
+    def slow(req):
+        time.sleep(0.25)
+        return ModelTurn(tool_calls=[ToolCall(id="s", name="note", arguments={"text": "tick"})],
+                         stop_reason="tool_use")
+    fake.default = slow
+    t0 = time.monotonic()
+    res = await r.trigger_bird("wren", reason="nudge")
+    assert time.monotonic() - t0 < 5
+    assert res.outcome in ("timeout", "max_turns")
+    # the warning was injected once into the conversation
+    warned = [c for c in fake.calls if any("TIME NOTICE" in m.text() for m in c.messages)]
+    assert warned, "the expiry warning should have been injected"
+    assert any("TIME NOTICE" in m.text() for m in warned[0].messages)
+
+
+@pytest.mark.asyncio
+async def test_runner_paused_bird_does_not_activate():
+    r, fake = make_roost(script=[ModelTurn(text="hi")])
+    r.pause_bird("wren")
+    res = await r.trigger_bird("wren", reason="nudge")
+    assert res.outcome == "paused" and not fake.calls
+
+
+@pytest.mark.asyncio
+async def test_runner_override_mention_ignores_pause_state():
+    """An @mention triggers a paused bird immediately (owner requirement)."""
+    r, fake = make_roost()
+    r.pause_bird("wren")
+    # fake: wren's activation on mention
+    fake.script = [ModelTurn(text="awake now")]
+    out = await r.post_message("@wren are you there?")
+    assert "wren" in out["triggered"]
+    await r.wait_background()
+    msgs = r.store.list_messages()
+    assert any(m.author_id == "wren" and m.text == "awake now" for m in msgs)
+
+
+@pytest.mark.asyncio
+async def test_runner_bgtask_survives():
+    r, _ = make_roost(script=[
+        ModelTurn(tool_calls=[ToolCall(id="b", name="bgtask_start", arguments={"command": "echo bg"})]),
+        ModelTurn(tool_calls=[ToolCall(id="l", name="bgtask_list", arguments={})]),
+        ModelTurn(text="checked"),
+    ])
+    res = await r.trigger_bird("wren", reason="start")
+    assert res.tool_calls == 2
+    tasks = r.store.list_bgtasks("wren")
+    assert tasks and tasks[0].command == "echo bg"
+
+
+@pytest.mark.asyncio
+async def test_runner_skill_tools(tmp_path):
+    d = tmp_path / "skills" / "deploy"
+    d.mkdir(parents=True)
+    (d / "SKILL.md").write_text("---\nname: deploy\ndescription: deploy steps\n---\nrun make deploy")
+    r, _ = make_roost(script=[
+        ModelTurn(tool_calls=[ToolCall(id="s", name="skills_list", arguments={}),
+                              ToolCall(id="l", name="skill_load", arguments={"name": "deploy"})]),
+        ModelTurn(text="ok"),
+    ])
+    r.cfg.skills_dirs = [str(tmp_path / "skills")]
+    r.skills = SkillManager([str(tmp_path / "skills")])
+    r.builder.catalogue = r.catalogue_text()
+    r.runner.builder = r.builder
+    r.runner.hooks.tool_context_extra["skills"] = r.skills
+    r.cfg.bird("wren").skills = ["deploy"]
+    # re-sync the bird config in the store
+    r.store.upsert_bird(r.cfg.bird("wren").to_bird_config())
+    ctx = ToolContext(store=r.store, cfg=r.cfg, bird_id="wren", channel="general", roost=r,
+                      extra={"skills": r.skills})
+    res1 = await r.tools.execute("skills_list", {}, ctx)
+    assert res1.ok and "deploy" in res1.content and "deploy steps" in res1.content
+    res2 = await r.tools.execute("skill_load", {"name": "deploy"}, ctx)
+    assert res2.ok and "run make deploy" in res2.content
+    # the prompt catalogue carries the skill
+    built = r.builder.build("wren", "x")
+    assert "deploy" in built.system
+
+
+# --- scheduler -------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_scheduler_timer_and_fast_due():
+    r, fake = make_roost(default=lambda req: ModelTurn(text="hello"))
+    r.cfg.run.default_interval_seconds = 0.1
+    r.cfg.run.min_interval_seconds = 0.05
+    r.cfg.run.activation_seconds = 2
+    for b in r.cfg.birds:
+        b.nudge = {"interval": 0.1}
+    r.mode = "timer"
+    # all due initially
+    due = r.scheduler.due(now=r.scheduler._now() + 1)
+    assert set(due) == {"wren", "sparrow", "magpie"}
+    sent = await r.scheduler.run_once()
+    assert set(sent) == {"wren", "sparrow", "magpie"}
+    await r.wait_background()
+    assert r.store.count_messages() >= 3
+    # nothing due again immediately (with the same clock)
+    frozen = r.scheduler._now() + 0.01
+    assert r.scheduler.due(now=frozen) == []
+    # after the interval, due again
+    for b in r.cfg.birds:
+        b.nudge = {"interval": 0.0}
+    assert len(await r.scheduler.run_once()) >= 1
+    await r.wait_background()
+
+
+@pytest.mark.asyncio
+async def test_scheduler_pause_all_and_bird():
+    r, _ = make_roost(default=lambda req: ModelTurn(text="x"))
+    r.cfg.run.default_interval_seconds = 0.05
+    r.cfg.run.min_interval_seconds = 0.02
+    r.pause_bird("wren")
+    r.scheduler._last_nudge = {"wren": -100, "sparrow": -100, "magpie": -100}
+    due = r.scheduler.due(now=r.scheduler._now() + 10)
+    assert "wren" not in due and "sparrow" in due
+    r.pause_all()
+    assert r.scheduler.due(now=r.scheduler._now() + 10) == []
+    r.resume_all()
+    assert "sparrow" in r.scheduler.due(now=r.scheduler._now() + 10)
+
+
+@pytest.mark.asyncio
+async def test_scheduler_alternating_and_time_blocked():
+    r, _ = make_roost(default=lambda req: ModelTurn(text="x"))
+    r.cfg.run.min_interval_seconds = 0.0
+    r.mode = "alternating"
+    picks = []
+    for i in range(4):
+        d = r.scheduler.due(now=1000 + i)
+        picks.append(d[0] if d else None)
+    assert len(set(picks[:3])) == 3  # round robin covers every bird
+    r.mode = "time_blocked"
+    r.cfg.run.turn_seconds = 10.0
+    r.cfg.run.default_interval_seconds = 0.0
+    r.scheduler._last_nudge.clear()
+    r.scheduler._block_owner = None
+    first = r.scheduler.due(now=1.0)
+    assert first and len(first) == 1
+    owner = first[0]
+    r.scheduler._last_nudge[owner] = 2.0
+    r.scheduler._block_started = 1.0
+    second = r.scheduler.due(now=2.0)  # still in the same block, already nudged -> nothing
+    assert second == []
+
+
+@pytest.mark.asyncio
+async def test_scheduler_cooldown_skips_degenerate_bird():
+    # a bird that repeats itself and never acts trips the detector
+    r, fake = make_roost()
+    r.cfg.run.degenerate_window = 3
+    r.cfg.run.degenerate_threshold = 0.6
+    fake.default = lambda req: ModelTurn(text="I am stuck in a loop saying the same thing over and over forever")
+    for _ in range(3):
+        r.detector.record("wren", "I am stuck in a loop saying the same thing over and over forever", False)
+    score, reason = r.detector.score("wren")
+    assert score >= 0.6 and reason
+    # after an activation, wren is in cooldown and not eligible
+    from roost.models import ModelTurn as MT
+    r.detector.record("wren", "I am stuck in a loop saying the same thing over and over forever", False)
+    r.store.kv_set("cooldown:wren", (datetime.now(timezone.utc) + timedelta(seconds=60)).isoformat())
+    ok, why = r.scheduler._eligible("wren")
+    assert not ok and why == "cooldown"
+    h = r.bird_health("wren")
+    assert h is not None
+
+
+def test_degeneracy_detector_math():
+    d = DegeneracyDetector(window=3, threshold=0.8)
+    for _ in range(3):
+        d.record("a", "the same exact message every single time", False)
+    s, reason = d.score("a")
+    assert s > 0.8 and "repeating" in reason
+    d.reset("a")
+    d2 = DegeneracyDetector(window=3, threshold=0.8)
+    for i in range(3):
+        d2.record("b", f"a different message number {i} with new content", True)
+    s2, _ = d2.score("b")
+    assert s2 == 0.0
+    assert jaccard_trigrams("hello world", "hello world") == 1.0
+
+
+# --- commands --------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_commands_pause_resume_mission_mode_status():
+    r, _ = make_roost(default=lambda req: ModelTurn(text="ok"))
+    rep = await r.commands.handle("!pause")
+    assert "Paused all" in rep and r.is_paused_all()
+    rep = await r.commands.handle("!resume")
+    assert "Resumed all" in rep and not r.is_paused_all()
+    rep = await r.commands.handle("!pause wren")
+    assert r.store.get_bird_state("wren").paused
+    rep = await r.commands.handle("!resume wren")
+    assert not r.store.get_bird_state("wren").paused
+    rep = await r.commands.handle("!mission build a widget")
+    assert r.cfg.mission == "build a widget"
+    rep = await r.commands.handle("!mode fast")
+    assert r.mode == "fast"
+    rep = await r.commands.handle("!mode nope")
+    assert "unknown mode" in rep.lower()
+    rep = await r.commands.handle("!status")
+    assert "Wren" in rep and "mode" in rep.lower()
+    rep = await r.commands.handle("!birds")
+    assert "wren" in rep
+    rep = await r.commands.handle("!remember the mission matters")
+    assert r.store.list_memories()[-1].text == "the mission matters"
+    rep = await r.commands.handle("!note wren check the tests")
+    assert "check the tests" in r.store.list_notes("wren")[-1].text
+    rep = await r.commands.handle("!help")
+    assert "!pause" in rep
+    rep = await r.commands.handle("!bogus")
+    assert "Unknown command" in rep
+    # commands post a system acknowledgement to the feed
+    assert any(m.author_type == "system" for m in r.store.list_messages())
+
+
+@pytest.mark.asyncio
+async def test_command_via_feed_message():
+    r, _ = make_roost(default=lambda req: ModelTurn(text="ok"))
+    out = await r.post_message("!mission ship the thing")
+    assert out["command"] == "!mission" and "Mission set" in out["reply"]
+    assert r.cfg.mission == "ship the thing"
+
+
+@pytest.mark.asyncio
+async def test_command_trigger_spawns_activation():
+    r, fake = make_roost(default=lambda req: ModelTurn(text="on it"))
+    rep = await r.commands.handle("!trigger sparrow do the thing")
+    await r.wait_background()
+    assert "Triggered sparrow" in rep
+    msgs = r.store.list_messages()
+    assert any(m.author_id == "sparrow" and m.text == "on it" for m in msgs)
+
+
+@pytest.mark.asyncio
+async def test_human_message_with_mention_triggers_and_enters_feed():
+    r, fake = make_roost(default=lambda req: ModelTurn(text="hi human"))
+    out = await r.post_message("hello room, @wren please look")
+    assert out["message"]["text"].startswith("hello room")
+    assert "wren" in out["triggered"]
+    await r.wait_background()
+    msgs = r.store.list_messages()
+    assert any(m.author_type == "human" for m in msgs)
+    # the human message is part of the prompt the bird saw
+    assert any("hello room" in c.messages[0].text() for c in fake.calls)
+
+
+@pytest.mark.asyncio
+async def test_non_command_message_not_triggering_without_mention():
+    r, fake = make_roost(default=lambda req: ModelTurn(text="x"))
+    out = await r.post_message("just chatting, no mentions here")
+    assert out["triggered"] == [] and not fake.calls

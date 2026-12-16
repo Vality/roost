@@ -1,0 +1,141 @@
+"""Sandbox runner: execute a shell command in a configured isolation profile.
+
+Profiles:
+- `none`  — run with the current user, cwd = the branch dir (dev/testing)
+- `host`  — run via `sudo -u <host_user>` when a host user is configured, else same as none
+- `bwrap` — bubblewrap: unprivileged filesystem/pid/network isolation (default; present on this box)
+- `nspawn`— systemd-nspawn container (needs root); falls back to bwrap when unavailable
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import shlex
+import shutil
+import signal
+from dataclasses import dataclass
+from pathlib import Path
+
+from .config import SandboxConfig
+
+log = logging.getLogger("roost.sandbox")
+
+
+@dataclass
+class SandboxResult:
+    ok: bool
+    stdout: str = ""
+    stderr: str = ""
+    exit_code: int | None = None
+    error: str | None = None
+    timed_out: bool = False
+    profile: str = "none"
+
+
+class Sandbox:
+    """Runs commands according to the configured profile."""
+
+    def __init__(self, cfg: SandboxConfig):
+        self.cfg = cfg
+
+    def effective_profile(self) -> str:
+        """The profile actually usable on this machine (falls back when a tool is missing)."""
+        p = (self.cfg.profile or "none").lower()
+        if p == "bwrap" and not shutil.which("bwrap"):
+            return "none"
+        if p == "nspawn" and (not shutil.which("systemd-nspawn") or os.geteuid() != 0):
+            return "bwrap" if shutil.which("bwrap") else "none"
+        if p == "host":
+            if self.cfg.host_user and shutil.which("sudo"):
+                return "host"
+            return "none"
+        if p not in ("none", "bwrap", "nspawn", "host"):
+            return "none"
+        return p
+
+    def build_command(self, command: str, cwd: str | None) -> tuple[list[str], dict[str, str]]:
+        """Return (argv, env) for the profile."""
+        profile = self.effective_profile()
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": cwd or "/var/tmp",
+               "LANG": "C.UTF-8", "TERM": "dumb"}
+        if profile == "none":
+            return ["bash", "-lc", command], env
+        if profile == "host":
+            user = self.cfg.host_user or "nobody"
+            return ["sudo", "-n", "-u", user, "bash", "-lc", command], env
+        if profile == "bwrap":
+            wd = cwd or self.cfg.workdir_root
+            argv = ["bwrap", "--ro-bind", "/usr", "/usr", "--ro-bind", "/bin", "/bin",
+                    "--ro-bind", "/lib", "/lib", "--ro-bind", "/lib64", "/lib64",
+                    "--ro-bind", "/etc", "/etc", "--proc", "/proc", "--dev", "/dev",
+                    "--tmpfs", "/tmp", "--tmpfs", "/var/tmp", "--bind", wd, "/work",
+                    "--chdir", "/work", "--unshare-pid", "--die-with-parent"]
+            if not self.cfg.network:
+                argv.append("--unshare-net")
+            argv += ["bash", "-lc", command]
+            return argv, env
+        # nspawn
+        wd = cwd or self.cfg.workdir_root
+        image = self.cfg.nspawn_image or "/var/lib/machines/roost"
+        return ["systemd-nspawn", "-q", "--directory", image, "--bind", wd, "/work",
+                "--chdir", "/work", "/bin/bash", "-lc", command], env
+
+    async def run(self, command: str, cwd: str | None = None,
+                  timeout: float | None = None) -> SandboxResult:
+        profile = self.effective_profile()
+        timeout = timeout or self.cfg.timeout_seconds
+        workdir = cwd or self.cfg.workdir_root
+        try:
+            Path(workdir).mkdir(parents=True, exist_ok=True)
+        except OSError:
+            workdir = "/var/tmp"
+        argv, env = self.build_command(command, workdir)
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                cwd=workdir if profile in ("none", "host") else None, env={**os.environ, **env},
+                start_new_session=True)
+        except FileNotFoundError as exc:
+            return SandboxResult(ok=False, error=f"cannot start sandbox ({profile}): {exc}",
+                                 profile=profile)
+        try:
+            out_b, err_b = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+            timed_out = False
+        except asyncio.TimeoutError:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                proc.kill()
+            try:
+                out_b, err_b = await proc.communicate()
+            except Exception:
+                out_b, err_b = b"", b""
+            timed_out = True
+        cap = self.cfg.max_output_chars
+        stdout = (out_b or b"").decode("utf-8", "replace")
+        stderr = (err_b or b"").decode("utf-8", "replace")
+        if len(stdout) > cap:
+            stdout = stdout[: cap - 20] + f"\n...[truncated {len(stdout) - cap} chars]"
+        if len(stderr) > cap:
+            stderr = stderr[: cap - 20] + f"\n...[truncated {len(stderr) - cap} chars]"
+        return SandboxResult(ok=(not timed_out and proc.returncode == 0), stdout=stdout,
+                             stderr=stderr, exit_code=proc.returncode if not timed_out else None,
+                             error="timed out" if timed_out else None, timed_out=timed_out,
+                             profile=profile)
+
+    async def start_background(self, command: str, cwd: str | None = None) -> int | None:
+        """Start a command in the background (profile none/host), returning its pid."""
+        workdir = cwd or self.cfg.workdir_root
+        Path(workdir).mkdir(parents=True, exist_ok=True)
+        argv, env = self.build_command(command, workdir)
+        profile = self.effective_profile()
+        proc = await asyncio.create_subprocess_exec(
+            *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+            cwd=workdir if profile in ("none", "host") else None, env={**os.environ, **env},
+            start_new_session=True)
+        return proc.pid
+
+    def describe(self) -> str:
+        return f"profile={self.cfg.profile} (effective={self.effective_profile()}), timeout={self.cfg.timeout_seconds}s"

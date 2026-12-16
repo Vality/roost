@@ -1,0 +1,357 @@
+"""Activation runner: one bird's timed tool-call loop."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any
+
+from .config import RoostConfig, RunConfig
+from .context import BuiltContext, ContextBuilder
+from .health import DegeneracyDetector
+from .models import (ActivationResult, ChatMessage, ContentBlock, Message, ModelRequest,
+                     ModelTurn, ToolCall, ToolResult, Usage, utcnow)
+from .providers import ProviderError, ProviderRouter
+from .store import Store
+from .tools import ToolContext, ToolRegistry
+
+log = logging.getLogger("roost.runner")
+
+MUTATING_TOOLS = {"say", "write_file", "shell", "bgtask_start", "note", "remember"}
+
+
+@dataclass
+class ActivationHooks:
+    """Callbacks the runner uses to reach the rest of the roost (keeps the runner decoupled)."""
+
+    post_message: Any = None  # async (channel, author_type, author_id, author_name, text, ...) -> Message
+    emit_event: Any = None  # async (kind, bird_id, **data) -> None
+    update_state: Any = None  # async (bird_id, **fields) -> None
+    tool_context_extra: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class ActivationInput:
+    bird_id: str
+    trigger: str
+    reason: str = "nudge"
+    trigger_content: list[ContentBlock] | None = None
+    from_bird: str | None = None
+    force: bool = False  # explicit @mention / command ignores pause
+
+
+class AgentRunner:
+    """Drives one activation of a bird against the provider and tool registry."""
+
+    def __init__(self, store: Store, cfg: RoostConfig, router: ProviderRouter,
+                 tools: ToolRegistry, builder: ContextBuilder,
+                 detector: DegeneracyDetector | None = None,
+                 hooks: ActivationHooks | None = None):
+        self.store = store
+        self.cfg = cfg
+        self.router = router
+        self.tools = tools
+        self.builder = builder
+        self.detector = detector or DegeneracyDetector(
+            window=cfg.run.degenerate_window, threshold=cfg.run.degenerate_threshold)
+        self.hooks = hooks or ActivationHooks()
+        self._locks: dict[str, asyncio.Lock] = {}
+        self._cancels: dict[str, asyncio.Event] = {}
+
+    def lock(self, bird_id: str) -> asyncio.Lock:
+        if bird_id not in self._locks:
+            self._locks[bird_id] = asyncio.Lock()
+        return self._locks[bird_id]
+
+    def cancel_event(self, bird_id: str) -> asyncio.Event:
+        if bird_id not in self._cancels:
+            self._cancels[bird_id] = asyncio.Event()
+        return self._cancels[bird_id]
+
+    def request_cancel(self, bird_id: str) -> None:
+        self.cancel_event(bird_id).set()
+
+    # --- helpers ----------------------------------------------------------------------
+
+    def _tool_context(self, bird_id: str, channel: str) -> ToolContext:
+        return ToolContext(store=self.store, cfg=self.cfg, bird_id=bird_id, channel=channel,
+                           roost=self.hooks.tool_context_extra.get("roost"),
+                           extra=dict(self.hooks.tool_context_extra))
+
+    def _model_for(self, bird_id: str) -> tuple[str, int, float | None, str]:
+        """Return (model_ref, max_output_tokens, temperature, thinking) for a bird."""
+        b = self.cfg.bird(bird_id)
+        model = (b.model if b and b.model else None) or self.cfg.default_model
+        prov, _ = self.cfg.route(model)
+        mout = (b.max_output_tokens if b and b.max_output_tokens else None) or prov.max_output_tokens
+        temp = b.temperature if b else None
+        thinking = (b.thinking if b else "off") or "off"
+        return model, mout, temp, thinking
+
+    def _check_hooks(self):
+        return self.hooks
+
+    async def _set_state(self, bird_id: str, **fields: Any) -> None:
+        self.store.update_bird_state(bird_id, **fields)
+        if self.hooks.update_state:
+            try:
+                await self.hooks.update_state(bird_id, **fields)
+            except Exception:
+                log.exception("update_state hook failed")
+
+    async def _event(self, kind: str, bird_id: str, **data: Any) -> None:
+        self.store.add_event(kind, bird_id, **data)
+        if self.hooks.emit_event:
+            try:
+                await self.hooks.emit_event(kind, bird_id, **data)
+            except Exception:
+                log.exception("emit_event hook failed")
+
+    async def _emit_activity(self, kind: str, bird_id: str, **data: Any) -> None:
+        """Optional live-feed emission for in-progress activity (tool calls, reasoning)."""
+        if self.hooks.emit_event:
+            try:
+                await self.hooks.emit_event("activity", bird_id, activity=kind, **data)
+            except Exception:
+                pass
+
+    # --- the activation ---------------------------------------------------------------
+
+    async def activate(self, inp: ActivationInput) -> ActivationResult:
+        """Run one activation of `inp.bird_id`.
+
+        The loop continues while the model calls tools, until it yields, the
+        activation time budget runs out (with a warning injected ahead of time),
+        or the turn/call caps are reached.
+        """
+        bird_id = inp.bird_id
+        started = time.monotonic()
+        res = ActivationResult(bird_id=bird_id)
+        bcfg = self.cfg.bird(bird_id)
+        if bcfg is None:
+            res.activated = False
+            res.outcome = "error"
+            res.error = "unknown bird"
+            return res
+        st = self.store.get_bird_state(bird_id)
+        if st and st.paused and not inp.force:
+            res.activated = False
+            res.outcome = "paused"
+            return res
+
+        lock = self.lock(bird_id)
+        if lock.locked():
+            res.activated = False
+            res.outcome = "skipped"
+            res.error = "already running"
+            return res
+        async with lock:
+            cancel = self.cancel_event(bird_id)
+            cancel.clear()
+            try:
+                await self._run_loop(inp, res, started, cancel)
+            except asyncio.CancelledError:
+                res.outcome = "cancelled"
+                raise
+            except ProviderError as exc:
+                res.outcome = "error"
+                res.error = str(exc)
+                log.warning("activation of %s failed: %s", bird_id, exc)
+                await self._set_state(bird_id, state="idle", error_count=(st.error_count if st else 0) + 1)
+                await self._event("activation_error", bird_id, error=str(exc))
+            except Exception as exc:  # never let an activation crash the scheduler
+                log.exception("activation of %s crashed", bird_id)
+                res.outcome = "error"
+                res.error = f"{type(exc).__name__}: {exc}"
+                await self._set_state(bird_id, state="idle")
+                await self._event("activation_error", bird_id, error=res.error)
+            finally:
+                res.duration_ms = int((time.monotonic() - started) * 1000)
+                await self._emit_activity("activation_end", bird_id, outcome=res.outcome,
+                                          duration_ms=res.duration_ms)
+        return res
+
+    async def _run_loop(self, inp: ActivationInput, res: ActivationResult, started: float,
+                        cancel: asyncio.Event) -> None:
+        bird_id = inp.bird_id
+        bcfg = self.cfg.bird(bird_id)
+        channel = bcfg.channel if bcfg else "general"
+        run_cfg = self.cfg.run
+        model_ref, max_out, temp, thinking = self._model_for(bird_id)
+
+        now = datetime.now(timezone.utc)
+        built: BuiltContext = self.builder.build(
+            bird_id, inp.trigger, now=now, trigger_content=inp.trigger_content)
+        res.usage.prompt_tokens += built.tokens
+        await self._set_state(bird_id, state="thinking")
+
+        # the conversation for the model: a bundle user message + the trigger user message
+        messages: list[ChatMessage] = [
+            ChatMessage(role="user", content=built.messages[0].text()),
+            ChatMessage(role="user", content=built.messages[-1].content),
+        ]
+        tool_specs = self.tools.specs_for(bcfg.tools if bcfg else ["*"])
+        tool_ctx = self._tool_context(bird_id, channel)
+
+        budget_s = float(run_cfg.activation_seconds)
+        deadline = started + budget_s
+        warned = False
+        posts_this_activation: list[Message] = []
+        acted = False
+        text_acc: list[str] = []
+        max_turns = run_cfg.max_turns_per_activation
+        total_calls = 0
+        max_calls = run_cfg.max_tool_calls_per_activation
+
+        for turn_idx in range(max_turns):
+            elapsed = time.monotonic() - started
+            remaining = deadline - time.monotonic()
+            if cancel.is_set():
+                res.outcome = "cancelled"
+                break
+            if remaining <= 0:
+                res.outcome = "timeout"
+                break
+            # expiry warning, injected once, before the budget actually runs out
+            if not warned and remaining <= run_cfg.warning_seconds:
+                warned = True
+                warn = (f"[TIME NOTICE] Your activation budget is nearly used up (~{int(remaining)}s left). "
+                        "Wrap up: post anything important now (say) and stop calling tools, or start a "
+                        "background task if there is longer work to do.")
+                messages.append(ChatMessage(role="user", content=warn))
+
+            req = ModelRequest(
+                model=model_ref, system=built.system, messages=messages, tools=tool_specs,
+                max_tokens=max_out, temperature=temp, thinking=thinking)
+            turn_timeout = max(1.0, min(remaining, 180.0))
+            try:
+                turn: ModelTurn = await asyncio.wait_for(self.router.turn(req), timeout=turn_timeout)
+            except asyncio.TimeoutError:
+                res.outcome = "timeout"
+                await self._emit_activity("timeout", bird_id)
+                break
+            res.turns += 1
+            res.usage.completion_tokens += turn.usage.completion_tokens
+            res.usage.cached_tokens += turn.usage.cached_tokens
+            if turn.reasoning:
+                await self._emit_activity("thought", bird_id, text=turn.reasoning[:800])
+                messages.append(ChatMessage(role="assistant", content=("<reasoning>\n"
+                                                                       + turn.reasoning + "\n</reasoning>")))
+
+            # no tool calls: plain reply text is posted (if any), then the activation ends
+            if not turn.tool_calls:
+                txt = (turn.text or "").strip()
+                if txt:
+                    text_acc.append(txt)
+                    msg = await self._post(channel, bird_id, txt, mentions=[], trigger=inp.reason)
+                    if msg is not None:
+                        posts_this_activation.append(msg)
+                        res.messages.append(msg)
+                    acted = True
+                res.outcome = "done" if txt else res.outcome
+                if not txt:
+                    res.outcome = "yielded"
+                break
+
+            # record the assistant's tool-call message
+            messages.append(ChatMessage(role="assistant", content=turn.text or "",
+                                        tool_calls=turn.tool_calls))
+            if turn.text and turn.text.strip():
+                text_acc.append(turn.text.strip())
+            yielded = False
+            for tc in turn.tool_calls:
+                total_calls += 1
+                res.tool_calls += 1
+                if total_calls > max_calls:
+                    result = ToolResult(ok=False, error="tool-call cap reached for this activation")
+                else:
+                    await self._emit_activity("tool_call", bird_id, tool=tc.name, args=tc.arguments)
+                    result = await self.tools.execute(tc.name, tc.arguments, tool_ctx)
+                    if result.ok and tc.name in MUTATING_TOOLS:
+                        acted = True
+                    if tc.name == "say" and result.ok:
+                        mid = result.data.get("message_id")
+                        if mid:
+                            m = self.store.get_message(mid)
+                            if m:
+                                posts_this_activation.append(m)
+                                res.messages.append(m)
+                        acted = True
+                    if result.data.get("yield"):
+                        yielded = True
+                await self._emit_activity("tool_result", bird_id, tool=tc.name, ok=result.ok,
+                                          preview=(result.content or result.error or "")[:300])
+                payload = result.content if result.ok else f"ERROR: {result.error or 'failed'}"
+                if result.ok and result.data:
+                    extra = {k: v for k, v in result.data.items() if k not in ("blocks",)}
+                    payload += "\n" + json.dumps(extra, default=str)[:2000]
+                messages.append(ChatMessage(role="tool", content=payload, tool_call_id=tc.id,
+                                            name=tc.name))
+            if yielded:
+                res.outcome = "yielded"
+                break
+            if time.monotonic() >= deadline:
+                res.outcome = "timeout"
+                break
+            if res.turns >= max_turns:
+                res.outcome = "max_turns"
+        else:
+            res.outcome = res.outcome if res.outcome != "done" else "max_turns"
+
+        # if the loop ended without a final message and the bird only thought, keep its text as intent
+        res.text = "\n".join(text_acc).strip()
+        if res.outcome == "done" and not posts_this_activation and res.text:
+            # model stopped with text but our earlier branch already posted it; nothing extra
+            pass
+
+        # --- degeneration + health bookkeeping -------------------------------------
+        self.detector.record(bird_id, res.text, acted)
+        degenerate, reason = self.detector.score(bird_id)
+
+        st = self.store.get_bird_state(bird_id)
+        turns = (st.turn_count if st else 0) + 1
+        score, why = self.detector.score(bird_id)
+        updates: dict[str, Any] = {
+            "state": "idle", "turn_count": turns, "last_active_at": utcnow(),
+            "error_count": 0 if res.outcome != "error" else (st.error_count + 1 if st else 1),
+            "degeneracy_score": round(score, 3),
+        }
+        if res.text and len(res.text) < 300:
+            updates["intent"] = res.text.replace("\n", " ")[:300]
+        if score >= run_cfg.degenerate_threshold:
+            # cooldown: mark unhealthy; the scheduler skips until the cooldown passes
+            from datetime import timedelta
+            until = (datetime.now(timezone.utc) + timedelta(seconds=run_cfg.cooldown_seconds))
+            self.store.kv_set(f"cooldown:{bird_id}", until.isoformat())
+            updates["state"] = "cooldown"
+            await self._event("degeneration", bird_id, score=round(score, 3),
+                              reason=why or reason, cooldown_until=until.isoformat())
+        await self._set_state(bird_id, **updates)
+        await self._event("activation", bird_id, outcome=res.outcome, turns=res.turns,
+                          tool_calls=res.tool_calls, tokens=res.usage.total(),
+                          duration_ms=res.duration_ms, score=round(score, 3))
+        if self.hooks.post_message and res.messages:
+            pass
+
+    async def _post(self, channel: str, bird_id: str, text: str, mentions: list[str],
+                    trigger: str = "nudge", meta: dict[str, Any] | None = None) -> Message | None:
+        """Post a bird's message through the roost hook (or directly to the store)."""
+        if self.hooks.post_message is not None:
+            try:
+                return await self.hooks.post_message(channel=channel, author_type="bird",
+                                                     author_id=bird_id,
+                                                     author_name=(self.cfg.bird(bird_id).display_name()
+                                                                  if self.cfg.bird(bird_id) else bird_id),
+                                                     text=text, mentions=mentions, trigger=trigger,
+                                                     meta=meta or {})
+            except Exception:
+                log.exception("post_message hook failed")
+        return self.store.add_message(Message(channel=channel, author_type="bird", author_id=bird_id,
+                                              author_name=(self.cfg.bird(bird_id).display_name()
+                                                           if self.cfg.bird(bird_id) else bird_id),
+                                              text=text, mentions=mentions, trigger=trigger,
+                                              meta=meta or {}))

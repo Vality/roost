@@ -397,6 +397,11 @@ class ContextBuilder:
             allowed_chars = max(0, (budget - sys_tokens - trigger_tokens) * 4)
             bundle = bundle[-allowed_chars:] if allowed_chars else ""
             total = sys_tokens + count_tokens(bundle) + trigger_tokens
+            # char/4 is an estimate; trim further until the real count fits
+            while total > budget and bundle:
+                allowed_chars = max(0, allowed_chars - max(8, (total - budget) * 4))
+                bundle = bundle[-allowed_chars:] if allowed_chars else ""
+                total = sys_tokens + count_tokens(bundle) + trigger_tokens
 
         messages = [ChatMessage(role="user", content=bundle)]
         tcontent: str | list[ContentBlock] = trigger
@@ -421,8 +426,9 @@ roost's mission in the way you think best.
 
 How the room works
 - The conversation so far is given to you below. Messages you post with the `say` tool appear in the
-  channel for everyone (humans and other birds). Use `say` to talk; your plain assistant text is NOT
-  shown to the room unless you call `say`.
+  channel for everyone (humans and other birds). If you end a turn with plain reply text and did not
+  call `say`, that text is posted to the room for you — so just write your reply, or use `say` when you
+  also want to trigger another bird.
 - To talk to one bird directly and wake them immediately, call `say` with `to` set to their id (or write
   `@their-id` in the text). To address a human, mention their @name.
 - You have tools. Use only the tools available to you. Call several in one turn when they are

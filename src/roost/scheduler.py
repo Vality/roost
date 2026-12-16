@@ -1,0 +1,201 @@
+"""Scheduler: decides *which* bird to nudge *when*, under the configured run mode.
+
+Modes:
+- timer         each bird is nudged at its own interval (config `nudge.interval` or default)
+- fast          nudge as quickly as possible, respecting a floor (min_interval_seconds)
+- alternating   one bird at a time, round-robin, each gets a turn then the next
+- time_blocked  birds take turns in fixed time blocks (run.turn_seconds each)
+- concurrent    every due bird is activated concurrently (bounded by concurrent_max)
+
+Pause gates: `paused_all` or a bird's own `paused` flag. A bird in cooldown is skipped
+until its cooldown expires.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from datetime import datetime, timezone
+from typing import Any
+
+from .models import parse_ts, utcnow
+
+log = logging.getLogger("roost.scheduler")
+
+
+class Scheduler:
+    def __init__(self, roost: Any):
+        self.roost = roost
+        self.cfg = roost.cfg
+        self.running = False
+        self._task: asyncio.Task | None = None
+        self._last_nudge: dict[str, float] = {}
+        self._rr_index = 0
+        self._block_started = 0.0
+        self._block_owner: str | None = None
+        self._started_at = 0.0
+        self._in_flight: set[asyncio.Task] = set()
+        self._nudges = 0
+        self._stop_event: asyncio.Event | None = None
+
+    # --- timing helpers ---------------------------------------------------------------
+
+    def interval_for(self, bird_id: str) -> float:
+        b = self.cfg.bird(bird_id)
+        d = b.nudge if b else {}
+        if d.get("interval"):
+            try:
+                return max(self.cfg.run.min_interval_seconds, float(d["interval"]))
+            except (TypeError, ValueError):
+                pass
+        return float(self.cfg.run.default_interval_seconds)
+
+    def _now(self) -> float:
+        return time.monotonic()
+
+    def _eligible(self, bird_id: str) -> tuple[bool, str]:
+        row = self.roost.store.get_bird_row(bird_id)
+        if not row:
+            return False, "unknown"
+        if not row["enabled"]:
+            return False, "disabled"
+        if row["paused"]:
+            return False, "paused"
+        if self.roost.is_paused_all():
+            return False, "all paused"
+        # cooldown check
+        cd = self.roost.store.kv_get(f"cooldown:{bird_id}")
+        if cd:
+            try:
+                if parse_ts(cd) > datetime.now(timezone.utc):
+                    return False, "cooldown"
+            except Exception:
+                pass
+        return True, "ok"
+
+    def due(self, now: float | None = None) -> list[str]:
+        """Birds due for a nudge under the current mode (excluding ones already running)."""
+        now = now or self._now()
+        ids = [r["id"] for r in self.roost.store.list_bird_rows()]
+        eligible = [b for b in ids if self._eligible(b)[0]]
+        mode = self.roost.mode
+        if mode == "fast":
+            floor = float(self.cfg.run.min_interval_seconds)
+            return [b for b in eligible if now - self._last_nudge.get(b, 0) >= floor]
+        if mode == "timer":
+            return [b for b in eligible if now - self._last_nudge.get(b, 0) >= self.interval_for(b)]
+        if mode == "concurrent":
+            return [b for b in eligible if now - self._last_nudge.get(b, 0) >= self.interval_for(b)]
+        if mode == "alternating":
+            if not eligible:
+                return []
+            # one bird at a time, round-robin
+            for _ in range(len(eligible)):
+                pick = eligible[self._rr_index % len(eligible)]
+                self._rr_index += 1
+                if now - self._last_nudge.get(pick, 0) >= self.cfg.run.min_interval_seconds:
+                    return [pick]
+            return []
+        if mode == "time_blocked":
+            if not eligible:
+                return []
+            block = float(self.cfg.run.turn_seconds)
+            if self._block_owner is None or now - self._block_started >= block or \
+                    self._block_owner not in eligible:
+                # next bird's block
+                if self._block_owner in eligible:
+                    self._rr_index += 1
+                self._block_owner = eligible[self._rr_index % len(eligible)]
+                self._block_started = now
+            # nudged at the start of its block and then at most once per interval within it
+            owner = self._block_owner
+            last = self._last_nudge.get(owner, 0.0)
+            if last == 0.0 or now - last >= self.interval_for(owner):
+                return [owner]
+            return []
+        # unknown mode -> timer behaviour
+        return [b for b in eligible if now - self._last_nudge.get(b, 0) >= self.interval_for(b)]
+
+    # --- nudging ----------------------------------------------------------------------
+
+    def nudge(self, bird_id: str, reason: str = "nudge") -> None:
+        """Fire an activation for a bird concurrently (non-blocking)."""
+        self._last_nudge[bird_id] = self._now()
+        self._nudges += 1
+        task = asyncio.create_task(self.roost.trigger_bird(bird_id, reason=reason))
+        self._in_flight.add(task)
+        task.add_done_callback(self._in_flight.discard)
+
+    async def tick(self) -> list[str]:
+        """One scheduler step: nudge every bird that is due. Returns the nudged ids."""
+        if not self.running and self._task is None and not getattr(self, "_manual", False):
+            return []
+        now = self._now()
+        ids = self.due(now)
+        # bound concurrency
+        active = len(self._in_flight)
+        cap = int(self.cfg.run.concurrent_max) if self.roost.mode in ("concurrent", "fast", "timer") else 1
+        sent: list[str] = []
+        for bid in ids:
+            if active >= cap:
+                break
+            self.nudge(bid, "nudge")
+            sent.append(bid)
+            active += 1
+        if sent and self.roost.mode in ("timer", "concurrent", "fast"):
+            await self.roost.emit("nudged", birds=sent, mode=self.roost.mode)
+        return sent
+
+    # --- lifecycle --------------------------------------------------------------------
+
+    def status(self) -> dict[str, Any]:
+        return {"running": self.running, "mode": self.roost.mode, "nudges": self._nudges,
+                "in_flight": len(self._in_flight),
+                "last_nudge": {k: round(v, 1) for k, v in self._last_nudge.items()},
+                "block_owner": self._block_owner}
+
+    async def start(self) -> None:
+        if self.running:
+            return
+        self.running = True
+        self._started_at = self._now()
+        self._stop_event = asyncio.Event()
+        self._task = asyncio.create_task(self._loop())
+
+    async def stop(self) -> None:
+        self.running = False
+        if self._stop_event:
+            self._stop_event.set()
+        if self._task:
+            try:
+                await asyncio.wait_for(self._task, timeout=5.0)
+            except (asyncio.TimeoutError, asyncio.CancelledError):
+                self._task.cancel()
+            self._task = None
+        for t in list(self._in_flight):
+            t.cancel()
+        self._in_flight.clear()
+
+    async def _loop(self) -> None:
+        """The scheduler's own tick loop."""
+        tick_s = max(0.05, float(self.cfg.run.min_interval_seconds))
+        # tick a little faster than the floor so `fast` mode is responsive
+        sleep_s = min(0.5, tick_s)
+        while self.running:
+            try:
+                await self.tick()
+            except Exception:
+                log.exception("scheduler tick failed")
+            try:
+                await asyncio.sleep(sleep_s)
+            except asyncio.CancelledError:
+                break
+
+    async def run_once(self) -> list[str]:
+        """Manually run one tick (tests / CLI)."""
+        self._manual = True
+        try:
+            return await self.tick()
+        finally:
+            self._manual = False

@@ -1,0 +1,491 @@
+"""The Roost facade: owns the room state and wires store, provider, runner, tools, scheduler.
+
+Transports (HTTP, ACP, CLI) call methods on this class only.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+from datetime import datetime, timedelta, timezone
+from typing import Any, Awaitable, Callable
+
+from .classifier import Classification, Classifier
+from .config import (BirdConfigModel, ChannelConfigModel, ClassifierConfig, RoostConfig,
+                     SandboxConfig, SummaryConfig, default_config, load_config)
+from .context import ContextBuilder, count_tokens
+from .health import DegeneracyDetector, HealthReport
+from .mcp import McpManager
+from .memory import MemoryManager, make_embedder
+from .models import (ActivationResult, BackgroundTask, BirdConfig, ChatMessage, ContentBlock,
+                     Memory, Message, ModelTurn, Note, Summary, ToolResult, parse_ts, utcnow)
+from .providers import ProviderRouter
+from .runner import ActivationHooks, ActivationInput, AgentRunner
+from .sandbox import Sandbox
+from .skills import SkillManager
+from .store import Store
+from .summaries import SummaryManager
+from .tools import ToolContext, ToolRegistry, default_tools
+from .web import WebClient
+
+log = logging.getLogger("roost.core")
+
+EventCallback = Callable[[dict[str, Any]], Awaitable[None] | None]
+
+
+class Roost:
+    """A running room. Construct with a config (or path); call `start()` to run the scheduler."""
+
+    def __init__(self, cfg: RoostConfig | None = None, *, store: Store | None = None,
+                 router: ProviderRouter | None = None, fake=None):
+        self.cfg = cfg or default_config()
+        self.store = store or Store(self.cfg.store_path)
+        if router is not None:
+            self.router = router
+        else:
+            self.router = ProviderRouter(self.cfg, fake=fake)
+        self.summaries = SummaryManager(self.store, self.cfg.summaries)
+        self.memory = MemoryManager(self.store, self.cfg.memory,
+                                    make_embedder(self.cfg.memory, self.cfg))
+        self.skills = SkillManager(self.cfg.skills_dirs)
+        self.mcp = McpManager(self.cfg.mcp_servers)
+        self.sandbox = Sandbox(self.cfg.sandbox)
+        self.classifier = Classifier(self.cfg.classifier, self.cfg, self.router)
+        self.web = WebClient()
+        self.tools: ToolRegistry = default_tools()
+        self.detector = DegeneracyDetector(window=self.cfg.run.degenerate_window,
+                                           threshold=self.cfg.run.degenerate_threshold)
+        self.events: list[EventCallback] = []
+        self.mode = self.cfg.run.mode
+        self._state_lock = asyncio.Lock()
+        self._bg_tasks: set[asyncio.Task] = set()
+        self._sync_birds()
+        self._catalogue_cache: str | None = None
+        self.builder = self._make_builder()
+        self.runner = self._make_runner()
+        from .scheduler import Scheduler
+        self.scheduler = Scheduler(self)
+        from .commands import CommandHandler
+        self.commands = CommandHandler(self)
+
+    # --- construction helpers ---------------------------------------------------------
+
+    def _sync_birds(self) -> None:
+        for b in self.cfg.birds:
+            self.store.upsert_bird(b.to_bird_config())
+
+    def _make_builder(self) -> ContextBuilder:
+        return ContextBuilder(self.store, self.cfg, summaries=self.summaries, memory=self.memory,
+                              catalogue=self.catalogue_text())
+
+    def _make_runner(self) -> AgentRunner:
+        hooks = ActivationHooks(post_message=self._post_from_hook,
+                                emit_event=self._emit_event,
+                                update_state=self._update_state_hook,
+                                tool_context_extra={"roost": self, "sandbox": self.sandbox,
+                                                    "classifier": self.classifier, "web": self.web,
+                                                    "skills": self.skills, "mcp": self.mcp,
+                                                    "summaries": self.summaries,
+                                                    "memory": self.memory})
+        return AgentRunner(self.store, self.cfg, self.router, self.tools, self.builder,
+                           self.detector, hooks)
+
+    def catalogue_text(self) -> str:
+        """The static skills + MCP catalogue placed in the prompt's cacheable prefix."""
+        parts = []
+        if self.cfg.birds:
+            # union of skills across birds — the per-bird filtering happens in tools;
+            # the catalogue lists every known skill (cheap) so it stays static.
+            sk = self.skills.catalogue_text(["*"])
+            if sk:
+                parts.append(sk)
+        mc = self.mcp.catalogue_text()
+        if mc:
+            parts.append(mc)
+        if self.tools.names():
+            parts.append("Your built-in tools are listed in the tool definitions for this call. "
+                         "Core ones: say (post to the room), note, remember, recall, summary, "
+                         "search_log, feed_read, web_search, web_fetch, shell, read_file, "
+                         "write_file, list_dir, skills_list, skill_load, mcp_list_tools, "
+                         "mcp_describe_tool, mcp_call, bgtask_start, bgtask_list, yield, set_intent.")
+        return "\n\n".join(parts)
+
+    # --- events -----------------------------------------------------------------------
+
+    def subscribe(self, cb: EventCallback) -> None:
+        self.events.append(cb)
+
+    def unsubscribe(self, cb: EventCallback) -> None:
+        try:
+            self.events.remove(cb)
+        except ValueError:
+            pass
+
+    async def _emit_event(self, kind: str, bird_id: str | None = None, **data: Any) -> None:
+        ev = {"kind": kind, "bird_id": bird_id, "ts": utcnow(), **data}
+        for cb in list(self.events):
+            try:
+                r = cb(ev)
+                if asyncio.iscoroutine(r):
+                    await r
+            except Exception:
+                log.debug("event callback failed", exc_info=True)
+
+    async def _update_state_hook(self, bird_id: str, **fields: Any) -> None:
+        await self._emit_event("bird_state", bird_id, state=self.store.get_bird_state(bird_id).to_dict()
+                               if hasattr(self.store.get_bird_state(bird_id), "to_dict")
+                               else _state_dict(self.store.get_bird_state(bird_id)))
+
+    async def emit(self, kind: str, **data: Any) -> None:
+        """Public event emission (used by transports and commands)."""
+        await self._emit_event(kind, data.pop("bird_id", None), **data)
+
+    # --- feed ---------------------------------------------------------------------------
+
+    async def post_message(self, text: str, author: str | None = None, channel: str = "general",
+                           content: list[ContentBlock] | None = None,
+                           author_type: str = "human") -> dict[str, Any]:
+        """Post a human message (or a direct feed message). Detects `!commands` and @mentions.
+
+        Returns {message, command, triggered:[bird ids], reply: command ack text}.
+        """
+        text = (text or "").strip()
+        if not text and not content:
+            return {"message": None, "command": None, "triggered": [], "reply": None}
+        author = author or self.cfg.human_name or "operator"
+        channel = channel or "general"
+        # chat command?
+        if text.startswith("!"):
+            reply = await self.commands.handle(text, author=author, channel=channel)
+            return {"message": None, "command": text.split()[0], "triggered": [],
+                    "reply": reply}
+        mentions = self._resolve_mentions(text)
+        msg = self.store.add_message(Message(channel=channel, author_type=author_type,
+                                             author_id=author, author_name=author, text=text,
+                                             content=content, mentions=mentions, trigger="human"))
+        await self._emit_event("message", None, message=_msg_dict(msg))
+        triggered: list[str] = []
+        for bid in mentions:
+            if self.store.get_bird_row(bid):
+                await self.trigger_bird(bid, reason="mentioned", trigger_text=text,
+                                        trigger_content=content, source_name=author)
+                triggered.append(bid)
+        # command-like natural language fallback is intentionally not parsed: commands use `!`.
+        return {"message": _msg_dict(msg), "command": None, "triggered": triggered, "reply": None}
+
+    def _resolve_mentions(self, text: str) -> list[str]:
+        out: list[str] = []
+        rows = self.store.list_bird_rows()
+        for m in re.findall(r"@([A-Za-z0-9_\-]+)", text):
+            ml = m.lower()
+            for r in rows:
+                if ml in (r["id"].lower(), r["name"].lower()) and r["id"] not in out:
+                    out.append(r["id"])
+        return out
+
+    async def _post_from_hook(self, channel: str, author_type: str, author_id: str,
+                              author_name: str, text: str, mentions: list[str] | None = None,
+                              trigger: str | None = None, meta: dict[str, Any] | None = None) -> Message:
+        return await self.post_bird_message(author_id, channel, text, mentions=mentions or [],
+                                            trigger=trigger, author_name=author_name, meta=meta)
+
+    async def post_bird_message(self, bird_id: str, channel: str, text: str,
+                                mentions: list[str] | None = None, trigger: str | None = None,
+                                author_name: str | None = None,
+                                meta: dict[str, Any] | None = None) -> Message:
+        name = author_name or (self.cfg.bird(bird_id).display_name() if self.cfg.bird(bird_id) else bird_id)
+        # resolve @mentions written in the text
+        found = self._resolve_mentions(text)
+        all_mentions = list(dict.fromkeys((mentions or []) + found))
+        msg = self.store.add_message(Message(channel=channel, author_type="bird", author_id=bird_id,
+                                             author_name=name, text=text, mentions=all_mentions,
+                                             trigger=trigger, meta=meta or {}))
+        await self._emit_event("message", bird_id, message=_msg_dict(msg))
+        return msg
+
+    async def post_system_message(self, text: str, channel: str = "general",
+                                  bird_id: str | None = None) -> Message:
+        msg = self.store.add_message(Message(channel=channel, author_type="system",
+                                             author_id="system", author_name="roost", text=text))
+        await self._emit_event("message", bird_id, message=_msg_dict(msg))
+        return msg
+
+    def history(self, channel: str | None = None, since: str | None = None, limit: int = 100,
+                since_id: int | None = None) -> list[Message]:
+        return self.store.list_messages(channel=channel, since_ts=since, limit=limit,
+                                        since_id=since_id)
+
+    # --- activation -------------------------------------------------------------------
+
+    def trigger_prompt(self, bird_id: str, reason: str, trigger_text: str | None = None,
+                       source_bird: str | None = None, source_name: str | None = None) -> str:
+        """The special prompt presented to a bird for this activation (zone 4)."""
+        bcfg = self.cfg.bird(bird_id)
+        ch = bcfg.channel if bcfg else "general"
+        recent = self.store.list_messages(channel=ch, limit=12)
+        last_activity = self.store.get_bird_state(bird_id).last_active_at if self.store.get_bird_state(bird_id) else None
+        when = ""
+        if last_activity:
+            try:
+                dt = parse_ts(last_activity)
+                secs = int((datetime.now(timezone.utc) - dt).total_seconds())
+                when = f" It has been {_human_age(secs)} since your last activation."
+            except Exception:
+                pass
+        if reason == "mentioned":
+            who = source_name or source_bird or "someone"
+            return (f"You were mentioned by {who} in the channel:\n\"{trigger_text or ''}\"\n"
+                    f"They are addressing you directly. Respond to them — answer, act, or push back. "
+                    f"Use the `say` tool to reply to the room (and `to` to trigger someone in turn).")
+        if reason == "human":
+            return (f"A human ({source_name or 'operator'}) addressed you directly:\n"
+                    f"\"{trigger_text or ''}\"\nRespond to them.")
+        if reason == "command":
+            return (f"The operator asked for you specifically:\n\"{trigger_text or ''}\"\n"
+                    "Act on it. Use your tools and reply in the room.")
+        if reason == "start":
+            return ("The roost has just started and you are waking up for the first time. Look around the "
+                    "room (the feed above), check the mission and the roster, and then decide what you "
+                    "want to do first. Introduce yourself to the room briefly (one line), and take a "
+                    "first concrete step — or if there is nothing yet, raise a question or set a first "
+                    "objective of your own.")
+        # nudge
+        return (f"You are being nudged by the roost's scheduler to act on your own initiative.{when} "
+                "Read the room above and decide whether there is something useful to do, something to "
+                "say to the other birds, something to note, or a question to ask. You are not obliged "
+                "to chase the mission directly, and you may pursue your own objectives within the "
+                "project. If there is genuinely nothing worth doing, call `yield` with a one-line "
+                "reason rather than repeating yourself.")
+
+    async def trigger_bird(self, bird_id: str, reason: str = "nudge",
+                           trigger_text: str | None = None,
+                           trigger_content: list[ContentBlock] | None = None,
+                           source_bird: str | None = None, source_name: str | None = None,
+                           run_in_background: bool = False, force: bool | None = None) -> ActivationResult | asyncio.Task:
+        """Trigger one bird now. Returns the ActivationResult (or a Task if backgrounded)."""
+        if not self.store.get_bird_row(bird_id):
+            return ActivationResult(bird_id=bird_id, activated=False, outcome="error",
+                                    error=f"unknown bird {bird_id!r}")
+        prompt = self.trigger_prompt(bird_id, reason, trigger_text, source_bird, source_name)
+        if force is None:
+            force = reason in ("mentioned", "command", "human")
+        inp = ActivationInput(bird_id=bird_id, trigger=prompt, reason=reason,
+                              trigger_content=trigger_content, from_bird=source_bird, force=force)
+        await self._emit_event("trigger", bird_id, reason=reason,
+                               text=(trigger_text or "")[:300])
+        if run_in_background:
+            task = asyncio.create_task(self.runner.activate(inp))
+            self._bg_tasks.add(task)
+            task.add_done_callback(self._bg_tasks.discard)
+            return task
+        return await self.runner.activate(inp)
+
+    def spawn_trigger(self, bird_id: str, reason: str = "nudge", trigger_text: str | None = None,
+                      source_bird: str | None = None, source_name: str | None = None) -> asyncio.Task:
+        """Fire-and-forget trigger, tracked so the event loop keeps it alive."""
+        task = asyncio.create_task(self.trigger_bird(bird_id, reason, trigger_text, None,
+                                                      source_bird, source_name))
+        self._bg_tasks.add(task)
+        task.add_done_callback(self._bg_tasks.discard)
+        return task
+
+    async def wait_background(self) -> None:
+        """Await any in-flight background activations (used by tests and one-shot CLI)."""
+        while self._bg_tasks or self.scheduler._in_flight:
+            tasks = list(self._bg_tasks) + list(self.scheduler._in_flight)
+            if not tasks:
+                break
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    # --- pause/resume/mode/mission -----------------------------------------------------
+
+    def pause_all(self) -> None:
+        self.store.kv_set("paused_all", "1")
+
+    def resume_all(self) -> None:
+        self.store.kv_set("paused_all", "0")
+
+    def is_paused_all(self) -> bool:
+        return self.store.kv_get("paused_all", "0") == "1"
+
+    def pause_bird(self, bird_id: str) -> bool:
+        if not self.store.get_bird_row(bird_id):
+            return False
+        self.runner.request_cancel(bird_id)
+        self.store.update_bird_state(bird_id, paused=True, state="paused")
+        return True
+
+    def resume_bird(self, bird_id: str) -> bool:
+        if not self.store.get_bird_row(bird_id):
+            return False
+        self.store.update_bird_state(bird_id, paused=False, state="idle", degeneracy_score=0.0,
+                                     error_count=0)
+        self.store.kv_set(f"cooldown:{bird_id}", "")
+        self.detector.reset(bird_id)
+        return True
+
+    def set_mission(self, text: str) -> None:
+        self.cfg.mission = text.strip()
+        self.store.kv_set("mission", self.cfg.mission)
+        self._refresh_builder()
+
+    def set_mode(self, mode: str) -> str:
+        valid = {"timer", "fast", "alternating", "time_blocked", "concurrent"}
+        if mode not in valid:
+            raise ValueError(f"unknown mode {mode!r}; valid: {', '.join(sorted(valid))}")
+        self.mode = mode
+        self.cfg.run.mode = mode
+        return mode
+
+    def _refresh_builder(self) -> None:
+        # rebuild the builder so a changed mission/catalogue is reflected (keeps prefix fresh)
+        self.builder.catalogue = self.catalogue_text()
+        self.builder.cfg = self.cfg
+
+    # --- classifier bookkeeping ---------------------------------------------------------
+
+    def record_classifier(self, bird_id: str, kind: str, action: str, verdict: Classification) -> None:
+        self.store.add_event("classifier", bird_id, **{"action_kind": kind, "action": action[:500],
+                                                      "verdict": verdict.verdict, "reason": verdict.reason,
+                                                      "allowed": verdict.allowed,
+                                                      "model": verdict.model})
+
+    # --- health / status ----------------------------------------------------------------
+
+    def bird_health(self, bird_id: str) -> HealthReport | None:
+        st = self.store.get_bird_state(bird_id)
+        row = self.store.get_bird_row(bird_id)
+        if not st or not row:
+            return None
+        cooldown = self.store.kv_get(f"cooldown:{bird_id}") or None
+        if cooldown == "":
+            cooldown = None
+        cd_active = False
+        if cooldown:
+            try:
+                cd_active = parse_ts(cooldown) > datetime.now(timezone.utc)
+            except Exception:
+                cd_active = False
+        healthy = True
+        reason = ""
+        if cd_active:
+            healthy = False
+            reason = "in cooldown after degenerate output"
+        elif st.error_count >= 3:
+            healthy = False
+            reason = "consecutive errors"
+        elif st.paused:
+            healthy = True  # paused by choice is not unhealthy
+            reason = "paused"
+        return HealthReport(bird_id=bird_id, state=st.state, healthy=healthy,
+                            score=st.degeneracy_score, reason=reason,
+                            last_active_at=st.last_active_at, intent=st.intent,
+                            turn_count=st.turn_count, error_count=st.error_count,
+                            cooldown_until=cooldown if cd_active else None)
+
+    def bird_info(self, bird_id: str) -> dict[str, Any]:
+        row = self.store.get_bird_row(bird_id)
+        if not row:
+            return {}
+        h = self.bird_health(bird_id)
+        bcfg = self.cfg.bird(bird_id)
+        model_ref, _, _, thinking = self.runner._model_for(bird_id)
+        return {"id": row["id"], "name": row["name"], "role": row["role"], "channel": row["channel"],
+                "model": model_ref, "thinking": thinking,
+                "enabled": bool(row["enabled"]), "paused": bool(row["paused"]),
+                "state": row["state"], "intent": row["intent"],
+                "last_active_at": row["last_active_at"], "turn_count": row["turn_count"],
+                "error_count": row["error_count"],
+                "degeneracy_score": round(row["degeneracy_score"], 3),
+                "health": h.to_dict() if h else None,
+                "skills": bcfg.skills if bcfg else [], "mcp": bcfg.mcp if bcfg else [],
+                "tools": bcfg.tools if bcfg else ["*"]}
+
+    def list_birds(self) -> list[dict[str, Any]]:
+        return [self.bird_info(r["id"]) for r in self.store.list_bird_rows()]
+
+    def room_info(self) -> dict[str, Any]:
+        return {
+            "name": self.cfg.name,
+            "mission": self.cfg.mission,
+            "mode": self.mode,
+            "running": self.scheduler.running,
+            "paused_all": self.is_paused_all(),
+            "scheduler": self.scheduler.status(),
+            "default_model": self.cfg.default_model,
+            "humans": self.cfg.humans,
+            "channels": [{"id": c.id, "name": c.display_name(), "cwd": c.cwd,
+                          "description": c.description} for c in self.cfg.channels],
+            "birds": self.list_birds(),
+            "counts": {"messages": self.store.count_messages(),
+                       "memories": len(self.store.list_memories()),
+                       "events": len(self.store.list_events(limit=1))},
+            "message_count": self.store.count_messages(),
+        }
+
+    def health(self) -> dict[str, Any]:
+        birds = [h.to_dict() for h in (self.bird_health(r["id"]) for r in self.store.list_bird_rows())
+                 if h]
+        return {"ok": all(b["healthy"] for b in birds) if birds else True,
+                "running": self.scheduler.running, "mode": self.mode,
+                "paused_all": self.is_paused_all(), "birds": birds}
+
+    # --- scheduler lifecycle ------------------------------------------------------------
+
+    async def start(self) -> None:
+        await self.scheduler.start()
+
+    async def stop(self) -> None:
+        await self.scheduler.stop()
+        for t in list(self._bg_tasks):
+            t.cancel()
+        await self.mcp.close()
+        await self.web.aclose()
+        await self.router.aclose()
+
+    async def close(self) -> None:
+        await self.stop()
+        self.store.close()
+
+    # --- summaries / memory convenience -------------------------------------------------
+
+    async def rebuild_summaries(self) -> list[Summary]:
+        return await self.summaries.incremental()
+
+    def add_memory(self, text: str, scope: str = "group", author_id: str = "operator",
+                   importance: float | None = None) -> Memory:
+        return self.memory.add(text, scope=scope, author_id=author_id, importance=importance)
+
+    def recall(self, query: str, scope: str | None = None, limit: int | None = None):
+        return self.memory.recall(query, scope=scope, limit=limit)
+
+
+def _msg_dict(m: Message | None) -> dict[str, Any] | None:
+    if m is None:
+        return None
+    d = {"id": m.id, "ts": m.ts, "channel": m.channel, "author_type": m.author_type,
+         "author_id": m.author_id, "author_name": m.author_name, "text": m.text,
+         "mentions": m.mentions, "trigger": m.trigger, "meta": m.meta}
+    if m.content:
+        d["content"] = [b.to_dict() for b in m.content]
+    return d
+
+
+def _state_dict(st) -> dict[str, Any]:
+    if st is None:
+        return {}
+    return {"id": st.id, "state": st.state, "intent": st.intent, "last_active_at": st.last_active_at,
+            "turn_count": st.turn_count, "error_count": st.error_count,
+            "degeneracy_score": st.degeneracy_score, "paused": st.paused, "enabled": st.enabled}
+
+
+def _human_age(seconds: int) -> str:
+    if seconds < 60:
+        return f"{seconds}s"
+    if seconds < 3600:
+        return f"{seconds // 60}m"
+    if seconds < 86400:
+        return f"{seconds // 3600}h"
+    return f"{seconds // 86400}d"

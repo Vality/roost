@@ -9,7 +9,13 @@ from typing import Any, Literal
 
 def utcnow() -> str:
     """ISO-8601 UTC timestamp (seconds precision)."""
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    return iso(datetime.now(timezone.utc))
+
+
+def iso(dt: datetime) -> str:
+    """Format a datetime as a uniform ISO-8601 UTC timestamp (seconds precision, Z)."""
+    dt = dt.astimezone(timezone.utc).replace(microsecond=0)
+    return dt.isoformat().replace("+00:00", "Z")
 
 
 def parse_ts(ts: str) -> datetime:

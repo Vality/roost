@@ -105,14 +105,6 @@ def cmd_serve(args: argparse.Namespace) -> int:
     host = args.host or roost.cfg.server.host
     port = args.port or roost.cfg.server.port
 
-    @app.on_event("startup")
-    async def _startup():
-        await roost.start()
-
-    @app.on_event("shutdown")
-    async def _shutdown():
-        await roost.stop()
-
     print(f"Roost serving on http://{host}:{port}  (birds: {', '.join(b.id for b in roost.cfg.birds)})",
           file=sys.stderr)
     uvicorn.run(app, host=host, port=port, log_level=args.log_level.lower())

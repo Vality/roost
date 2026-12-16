@@ -509,14 +509,32 @@ async def _tool_skill_load(ctx: ToolContext, args: dict[str, Any]) -> ToolResult
     return ToolResult(ok=True, content=sk.body, data={"name": sk.name})
 
 
+def _mcp_allowed(ctx: ToolContext, server: str) -> bool:
+    """Enforce a bird's `mcp` allowlist (None/empty or '*' means all configured servers)."""
+    b = ctx.bird
+    allow = getattr(b, "mcp", None) if b is not None else None
+    if not allow or "*" in allow:
+        return True
+    return server in allow
+
+
+def _mcp_names(ctx: ToolContext) -> list[str]:
+    mm = ctx.mcp()
+    if mm is None:
+        return []
+    return [n for n, st in mm.servers.items() if st.cfg.enabled and _mcp_allowed(ctx, n)]
+
+
 async def _tool_mcp_list_tools(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     mm = ctx.mcp()
     if mm is None:
         return ToolResult(ok=False, error="no MCP manager")
     server = str(args.get("server", "")).strip()
     if not server:
-        names = [n for n, st in mm.servers.items() if st.cfg.enabled]
+        names = _mcp_names(ctx)
         return ToolResult(ok=True, content="MCP servers: " + ", ".join(names), data={"servers": names})
+    if not _mcp_allowed(ctx, server):
+        return ToolResult(ok=False, error=f"MCP server {server!r} is not enabled for {ctx.bird_id}")
     try:
         tools = await mm.list_tools(server)
     except Exception as exc:
@@ -532,6 +550,8 @@ async def _tool_mcp_describe(ctx: ToolContext, args: dict[str, Any]) -> ToolResu
         return ToolResult(ok=False, error="no MCP manager")
     server = str(args.get("server", "")).strip()
     tool = str(args.get("tool", "")).strip()
+    if not _mcp_allowed(ctx, server):
+        return ToolResult(ok=False, error=f"MCP server {server!r} is not enabled for {ctx.bird_id}")
     try:
         t = await mm.describe_tool(server, tool)
     except Exception as exc:
@@ -546,6 +566,8 @@ async def _tool_mcp_call(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         return ToolResult(ok=False, error="no MCP manager")
     server = str(args.get("server", "")).strip()
     tool = str(args.get("tool", "")).strip()
+    if not _mcp_allowed(ctx, server):
+        return ToolResult(ok=False, error=f"MCP server {server!r} is not enabled for {ctx.bird_id}")
     arguments = args.get("arguments") or {}
     if isinstance(arguments, str):
         try:

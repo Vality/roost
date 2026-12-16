@@ -9,7 +9,7 @@ import asyncio
 import logging
 import re
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from .classifier import Classification, Classifier
@@ -526,6 +526,64 @@ class Roost:
 
     async def rebuild_summaries(self) -> list[Summary]:
         return await self.summaries.incremental()
+
+    async def maintenance(self, now: datetime | None = None, force_summaries: bool = False,
+                          force_prune: bool = False) -> dict[str, Any]:
+        """Periodic upkeep: rebuild summaries, age memories, apply retention limits.
+
+        Called from the scheduler's loop (throttled by `summaries.interval_seconds`).
+        Safe to call directly (tests, CLI).
+        """
+        now = (now or datetime.now(UTC)).astimezone(UTC)
+        out: dict[str, Any] = {"summaries": 0, "aged_memories": 0, "pruned_messages": 0}
+        if self.cfg.summaries.enabled:
+            last = self.store.kv_get("maintenance:last_summary")
+            due = force_summaries or last is None
+            if last is not None and not due:
+                try:
+                    due = (now - parse_ts(last)).total_seconds() >= self.cfg.summaries.interval_seconds
+                except Exception:
+                    due = True
+            if due:
+                try:
+                    built = await self.summaries.incremental(now=now)
+                    out["summaries"] = len(built)
+                    self.store.kv_set("maintenance:last_summary", utcnow())
+                except Exception:
+                    log.exception("summary rebuild failed")
+        try:
+            out["aged_memories"] = self.memory.sweep(now=now)
+        except Exception:
+            log.exception("memory sweep failed")
+        # retention: age out by days, then by size cap
+        ret = self.cfg.retention
+        last_prune = self.store.kv_get("maintenance:last_prune")
+        prune_due = force_prune or last_prune is None
+        if last_prune is not None and not prune_due:
+            try:
+                prune_due = (now - parse_ts(last_prune)).total_seconds() >= 60
+            except Exception:
+                prune_due = True
+        if prune_due:
+            pruned = 0
+            if ret.retention_days:
+                cutoff = (now - timedelta(days=ret.retention_days)).isoformat().replace("+00:00", "Z")
+                pruned += self.store.prune_messages_before(cutoff)
+            if ret.max_log_bytes and self.store.size_bytes() > ret.max_log_bytes:
+                # drop oldest messages in batches until under the cap (or only 50 left)
+                for _ in range(200):
+                    if self.store.size_bytes() <= ret.max_log_bytes:
+                        break
+                    removed = self.store.prune_oldest(ret.prune_batch, keep_newest=50)
+                    pruned += removed
+                    if removed == 0:
+                        break
+            out["pruned_messages"] = pruned
+            self.store.kv_set("maintenance:last_prune", utcnow())
+            if pruned:
+                self.store.add_event("prune", None, count=pruned)
+        out["store_bytes"] = self.store.size_bytes()
+        return out
 
     def add_memory(self, text: str, scope: str = "group", author_id: str = "operator",
                    importance: float | None = None) -> Memory:

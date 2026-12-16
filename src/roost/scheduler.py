@@ -178,15 +178,23 @@ class Scheduler:
         self._in_flight.clear()
 
     async def _loop(self) -> None:
-        """The scheduler's own tick loop."""
+        """The scheduler's own tick loop (plus periodic maintenance)."""
         tick_s = max(0.05, float(self.cfg.run.min_interval_seconds))
         # tick a little faster than the floor so `fast` mode is responsive
         sleep_s = min(0.5, tick_s)
+        last_maintenance = 0.0
         while self.running:
             try:
                 await self.tick()
             except Exception:
                 log.exception("scheduler tick failed")
+            # maintenance at most every 30 s (summaries/pruning have their own throttles)
+            if self._now() - last_maintenance >= 30.0:
+                last_maintenance = self._now()
+                try:
+                    await self.roost.maintenance()
+                except Exception:
+                    log.exception("maintenance failed")
             try:
                 await asyncio.sleep(sleep_s)
             except asyncio.CancelledError:

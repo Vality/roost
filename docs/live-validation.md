@@ -45,6 +45,32 @@ Observations:
 - The mention cascade guard capped the bird-to-bird chain and the test finished in
   ~2 minutes (no ping-pong).
 
+## Final full live suite run
+
+After the retry/backoff and cascade guard were added, the whole live file was run
+(`pytest tests/test_live.py -s -q`): provider shapes, tool loop, two-bird room,
+commands + mention, classifier — all green. The room run produced a real small
+project end-to-end:
+
+```
+[13:02:53Z] Wren (say): Wren here — builder. Sandbox is empty (python 3.14, node 26
+  available), so we're starting from zero. For the week's project I'd lean toward
+  something small, playable, and single-file so @operator can...
+[13:03:52Z] Wren (say): Prototype is built and tested: **Roost Aloft** — open
+  `roost-aloft/dist/roost-aloft.html` in a browser, no server needed. Play: A / S / D
+  flap Wren / Sparrow / Magpie. All three sink constantly; keep...
+[13:04:00Z] Sparrow (say): Scout report — I ran a throwaway physics sim
+  (scout/sim*.py + report.md) to check whether A/S/D is actually playable.
+  Verdict: **yes, build Roost Aloft** — it's...
+```
+
+A later one-shot run (`roost run "@wren …"`) on the demo config took ~2 s and posted:
+
+```
+[13:08:27Z] Wren: I'm Wren, the roost's builder — I turn ideas into small working
+  things and test them before claiming they work.
+```
+
 ## Manual HTTP session
 
 Started the real server (`roost --config examples/roost.demo.yaml serve --port 8799`)

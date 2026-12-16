@@ -322,6 +322,17 @@ class AgentRunner:
 
         # if the loop ended without a final message and the bird only thought, keep its text as intent
         res.text = "\n".join(text_acc).strip()
+        # a bird that ran out of budget without ever posting leaves the room blind: post a short
+        # system notice so the humans/other birds know it was busy and what its intent was
+        posted_any = any(m.author_type == "bird" and m.author_id == bird_id
+                         for m in posts_this_activation)
+        if not posted_any and res.outcome in ("timeout", "max_turns", "max_turns_exhausted"):
+            budget_note = (f"[{bcfg.display_name() if bcfg else bird_id} ran out of its activation budget "
+                           f"without posting. Last intent: {(res.text or '(none)')[:200]}]")
+            sys_msg = await self._post_system(channel, budget_note)
+            if sys_msg is not None:
+                res.messages.append(sys_msg)
+            await self._event("budget_exhausted", bird_id, outcome=res.outcome)
         if res.outcome == "done" and not posts_this_activation and res.text:
             # model stopped with text but our earlier branch already posted it; nothing extra
             pass
@@ -354,6 +365,17 @@ class AgentRunner:
                           duration_ms=res.duration_ms, score=round(score, 3))
         if self.hooks.post_message and res.messages:
             pass
+
+    async def _post_system(self, channel: str, text: str) -> Message | None:
+        if self.hooks.post_message is None:
+            return None
+        try:
+            return await self.hooks.post_message(channel=channel, author_type="system",
+                                                 author_id="system", author_name="roost",
+                                                 text=text, mentions=[], trigger="budget", meta={})
+        except Exception:
+            log.exception("post system hook failed")
+            return None
 
     async def _post(self, channel: str, bird_id: str, text: str, mentions: list[str],
                     trigger: str = "nudge", meta: dict[str, Any] | None = None) -> Message | None:

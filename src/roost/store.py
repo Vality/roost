@@ -183,7 +183,13 @@ class Store:
 
     def upsert_bird(self, cfg: Any) -> None:
         """Persist a BirdConfig (or dict-like) into the birds table, preserving runtime state."""
-        d = cfg.model_dump() if hasattr(cfg, "model_dump") else dict(cfg)
+        import dataclasses
+        if hasattr(cfg, "model_dump"):
+            d = cfg.model_dump()
+        elif dataclasses.is_dataclass(cfg):
+            d = dataclasses.asdict(cfg)
+        else:
+            d = dict(cfg)
         existing = self._query("SELECT * FROM birds WHERE id=?", (d["id"],))
         config_json = json.dumps(d, default=str)
         if existing:
@@ -388,7 +394,7 @@ class Store:
         if channel:
             sql += " AND channel=?"
             params.append(channel)
-        sql += " ORDER BY period_start DESC LIMIT 1"
+        sql += " AND TRIM(text) != '' ORDER BY period_start DESC LIMIT 1"
         rows = self._query(sql, params)
         return self._row_to_summary(rows[0]) if rows else None
 

@@ -171,6 +171,13 @@ Type these in the feed (they start with `!`) or POST them to `/api/command`.
 | `!mission <text>` / `!mission` | set / show the mission |
 | `!mode <mode>` | switch run mode (see below) |
 | `!summary <period>` | summarise the room for `1h`, `1d`, `1w`, `1mo`, `1y` |
+| `!task add <title> [| description] [@bird] [p1\|p2\|p3]` | add a task to the shared board |
+| `!task list` / `!task` | list the board (open work first) |
+| `!task show <id>` | show one task with its description and notes |
+| `!task <id> <status> [\| note]` | set status (`todo`, `in_progress`, `blocked`, `done`, `cancelled`) and optionally add a note |
+| `!task note <id> <text>` | leave a note on a task |
+| `!task assign <id> <bird\|none>` | assign / unassign a task |
+| `!task rm <id>` | remove a task from the board |
 | `!remember <text>` | add a shared long-term memory |
 | `!note <bird> <text>` | add a note to a bird's notebook |
 | `!clear <bird>` | reset a bird's degeneration score and cooldown |
@@ -182,6 +189,29 @@ Type these in the feed (they start with `!`) or POST them to `/api/command`.
 and **triggers Wren immediately**, even if she is paused. Birds can do the same in
 their `say` tool (`to: "sparrow"` or `@sparrow` in the text): the mentioned bird
 is triggered at once with a special "you were mentioned" prompt.
+
+## Task board
+
+The roost has a shared **task board** — a living list of tasks that the
+operator and every bird can see and edit. It is separate from the mission: the
+mission is the standing direction, the board is the concrete work.
+
+- **Anyone can add** a task (`!task add …` or `POST /api/tasks`, or a bird's
+  `task_add` tool). A task has a title, an optional description, a status
+  (`todo`, `in_progress`, `blocked`, `done`, `cancelled`), a priority
+  (`1` high … `3` low), an optional assignee (a bird id) and a channel.
+- **Anyone can change or finish it**: set the status (marking `done` records
+  `done_at`), reassign it, change its priority or text, or remove it.
+- **Anyone can leave notes** on an item (`!task note <id> <text>`, a bird's
+  `task_note` tool, `POST /api/tasks/{id}/notes`). Notes are timestamped and
+  attributed and show in `!task show` / `task_show`.
+- The board is placed in the prompt of **every** activation (under "The roost's
+  shared task board"), ordered open-work-first, so birds see it whether or not
+  they look for it. `task_list` / `task_show` give the full view.
+- The operator can work the board from chat (`!task …`), the HTTP API
+  (`/api/tasks`), or the status page (the Task board panel). The status page
+  and the WebSocket/SSE stream also emit `task` events (`added`, `updated`,
+  `note`, `deleted`).
 
 ## Run modes
 
@@ -217,6 +247,9 @@ The built-in tools a bird sees depend on its `tools:` allowlist.
 | `say` | post to the channel; `to` wakes another bird; `@name` mentions |
 | `note` / `notes_list` | your personal notebook |
 | `remember` / `recall` | shared long-term memory (or `bird:<id>` personal), with decay |
+| `task_list` / `task_show` | the shared task board / one task with its notes |
+| `task_add` / `task_update` / `task_delete` | add a task, change its status/assignee/priority/title, remove it |
+| `task_note` | leave a note on a task (findings, blockers, questions) |
 | `summary` | summary of `1h`, `1d`, `1w`, `1mo`, `1y` (or `hour`…`year`) |
 | `search_log` | full-text search over the feed (FTS5), optional `period`/`before`/`after` |
 | `feed_read` | the most recent messages |

@@ -22,11 +22,13 @@ from .health import DegeneracyDetector, HealthReport
 from .mcp import McpManager
 from .memory import MemoryManager, make_embedder
 from .models import (
+    TASK_STATUSES,
     ActivationResult,
     ContentBlock,
     Memory,
     Message,
     Summary,
+    Task,
     parse_ts,
     utcnow,
 )
@@ -491,6 +493,9 @@ class Roost:
             "birds": self.list_birds(),
             "counts": {"messages": self.store.count_messages(),
                        "memories": len(self.store.list_memories()),
+                       "tasks": len(self.store.list_tasks()),
+                       "open_tasks": sum(1 for x in self.store.list_tasks()
+                                         if x.status not in ("done", "cancelled")),
                        "events": len(self.store.list_events(limit=1))},
             "message_count": self.store.count_messages(),
         }
@@ -581,6 +586,150 @@ class Roost:
                 self.store.add_event("prune", None, count=pruned)
         out["store_bytes"] = self.store.size_bytes()
         return out
+
+    # --- task board -----------------------------------------------------------------------
+
+    @staticmethod
+    def _task_dict(task: Task) -> dict[str, Any]:
+        return {"id": task.id, "title": task.title, "description": task.description,
+                "status": task.status, "priority": task.priority, "channel": task.channel,
+                "assignee": task.assignee, "created_by": task.created_by,
+                "created_at": task.created_at, "updated_at": task.updated_at,
+                "done_at": task.done_at,
+                "notes": [{"id": n["id"], "ts": n["ts"], "author_id": n["author_id"],
+                           "author_name": n["author_name"], "text": n["text"]} for n in task.notes]}
+
+    def list_tasks(self, status: str | None = None, channel: str | None = None,
+                   assignee: str | None = None) -> list[Task]:
+        return self.store.list_tasks(status=status, channel=channel, assignee=assignee)
+
+    def get_task(self, task_id: int) -> Task | None:
+        return self.store.get_task(task_id)
+
+    async def add_task(self, title: str, description: str = "", channel: str = "general",
+                       priority: int = 2, assignee: str | None = None,
+                       author_id: str = "operator", author_name: str | None = None,
+                       status: str = "todo") -> Task:
+        title = (title or "").strip()
+        if not title:
+            raise ValueError("task title is required")
+        if status not in TASK_STATUSES:
+            status = "todo"
+        channels = {c.id for c in self.cfg.channels}
+        if channel not in channels:
+            channel = "general"
+        try:
+            priority = int(priority)
+        except (TypeError, ValueError):
+            priority = 2
+        priority = min(3, max(1, priority))
+        if assignee:
+            row = self.store.get_bird_row(assignee)
+            if row is None:
+                assignee = None  # ignore an unknown assignee rather than fail
+        task = self.store.add_task(Task(title=title[:200], description=description or "", channel=channel,
+                                        priority=priority, assignee=assignee,
+                                        created_by=author_id, status=status,
+                                        done_at=utcnow() if status == "done" else None))
+        self.store.add_event("task_added", None, task_id=task.id, title=task.title,
+                             by=author_id, channel=channel)
+        await self._emit_event("task", None, action="added", task=self._task_dict(task))
+        return task
+
+    async def update_task(self, task_id: int, author_id: str = "operator", **fields: Any) -> Task | None:
+        """Update a task's fields; validates status and assigns `done_at` on completion."""
+        task = self.store.get_task(task_id)
+        if task is None:
+            return None
+        changes: dict[str, Any] = {}
+        if "title" in fields and fields["title"] is not None:
+            changes["title"] = str(fields["title"]).strip()[:200] or task.title
+        if "description" in fields and fields["description"] is not None:
+            changes["description"] = str(fields["description"])
+        if "status" in fields and fields["status"] is not None:
+            st = str(fields["status"]).strip().lower()
+            if st not in TASK_STATUSES:
+                raise ValueError(f"unknown task status {st!r}; valid: {', '.join(TASK_STATUSES)}")
+            changes["status"] = st
+            changes["done_at"] = utcnow() if st == "done" else None
+        if "priority" in fields and fields["priority"] is not None:
+            try:
+                changes["priority"] = min(3, max(1, int(fields["priority"])))
+            except (TypeError, ValueError):
+                pass
+        if "assignee" in fields:
+            a = fields["assignee"]
+            if a in (None, "", "none", "unassigned"):
+                changes["assignee"] = None
+            elif self.store.get_bird_row(str(a)) is not None:
+                changes["assignee"] = str(a)
+            else:
+                raise ValueError(f"no bird called {a!r}")
+        if "channel" in fields and fields["channel"]:
+            if fields["channel"] in {c.id for c in self.cfg.channels}:
+                changes["channel"] = fields["channel"]
+        if not changes:
+            return task
+        updated = self.store.update_task(task_id, **changes)
+        self.store.add_event("task_updated", None, task_id=task_id, changes=changes, by=author_id)
+        await self._emit_event("task", None, action="updated", task=self._task_dict(updated))
+        return updated
+
+    async def delete_task(self, task_id: int, author_id: str = "operator") -> bool:
+        task = self.store.get_task(task_id)
+        if task is None:
+            return False
+        ok = self.store.delete_task(task_id)
+        if ok:
+            self.store.add_event("task_deleted", None, task_id=task_id, title=task.title, by=author_id)
+            await self._emit_event("task", None, action="deleted", task_id=task_id, title=task.title)
+        return ok
+
+    async def add_task_note(self, task_id: int, text: str, author_id: str = "operator",
+                            author_name: str | None = None) -> dict[str, Any] | None:
+        task = self.store.get_task(task_id)
+        if task is None:
+            return None
+        text = (text or "").strip()
+        if not text:
+            return None
+        name = author_name
+        if not name:
+            row = self.store.get_bird_row(author_id)
+            name = row["name"] if row else author_id
+        nid = self.store.add_task_note(task_id, author_id, name, text[:2000])
+        self.store.add_event("task_note", None, task_id=task_id, by=author_id)
+        await self._emit_event("task", None, action="note", task_id=task_id,
+                               note={"id": nid, "text": text[:2000], "author_id": author_id,
+                                     "author_name": name})
+        return {"id": nid, "text": text[:2000], "author_id": author_id, "author_name": name}
+
+    def tasks_text(self, channel: str | None = None, max_tasks: int = 40, max_chars: int = 3000) -> str:
+        """A compact rendering of the task board for the prompt."""
+        tasks = self.store.list_tasks(channel=channel)
+        if not tasks:
+            return ""
+        # open work first (list_tasks already orders by status/priority), trim to max_tasks
+        # preferring open tasks when there are too many
+        if len(tasks) > max_tasks:
+            open_t = [x for x in tasks if x.status not in ("done", "cancelled")]
+            closed = [x for x in tasks if x.status in ("done", "cancelled")]
+            tasks = (open_t + closed)[:max_tasks]
+        lines = ["The roost's shared task board (use task_list / task_add / task_update / "
+                 "task_note to work with it):"]
+        for x in tasks:
+            who = f" @{x.assignee}" if x.assignee else ""
+            desc = f" — {x.description}" if x.description else ""
+            note_n = f" ({len(x.notes)} notes)" if x.notes else ""
+            lines.append(f"- #{x.id} [{x.status}|p{x.priority}] {x.title}{who}{desc}{note_n}")
+        text = "\n".join(lines)
+        if len(text) > max_chars:
+            text = text[: max_chars - 1].rstrip() + "…"
+        return text
+
+    def task(self, task_id: int) -> dict[str, Any] | None:
+        t = self.store.get_task(task_id)
+        return self._task_dict(t) if t else None
 
     def add_memory(self, text: str, scope: str = "group", author_id: str = "operator",
                    importance: float | None = None) -> Memory:

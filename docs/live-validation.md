@@ -71,6 +71,24 @@ A later one-shot run (`roost run "@wren …"`) on the demo config took ~2 s and 
   things and test them before claiming they work.
 ```
 
+## Task board live check
+
+Operator adds a task with an assignee, `@wren` is triggered, and the bird works
+the board through the real tools/endpoint:
+
+```
+operator added task: 1  Write a haiku about roosting birds  (description: three lines, 5-7-5, @wren)
+triggered: ['wren']
+task status after: done   done_at: 2026-12-16T13:13:14Z
+  note by Wren: Haiku — Roosting Birds (5-7-5) / Feathers fold to rest / claws grip the cold
+    wooden beam / dawn will find them warm / Syllable check: ...
+  bird msg: Task #1 done — haiku is on the board as a note on #1 ...
+```
+
+A second live run (`test_live_task_board_workflow`) had Wren pick up the task,
+mark it `done` and leave a note: "Today I picked up task #1, verified its scope
+on the board, and delivered the requested one-line note."
+
 ## Manual HTTP session
 
 Started the real server (`roost --config examples/roost.demo.yaml serve --port 8799`)

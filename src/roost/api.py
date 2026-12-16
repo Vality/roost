@@ -51,6 +51,29 @@ class MemoryIn(BaseModel):
     importance: float | None = None
 
 
+class TaskIn(BaseModel):
+    title: str
+    description: str = ""
+    channel: str = "general"
+    priority: int = 2
+    assignee: str | None = None
+    author: str | None = None
+
+
+class TaskUpdateIn(BaseModel):
+    title: str | None = None
+    description: str | None = None
+    status: str | None = None
+    priority: int | None = None
+    assignee: str | None = None
+    author: str | None = None
+
+
+class TaskNoteIn(BaseModel):
+    text: str
+    author: str | None = None
+
+
 class ClassifyIn(BaseModel):
     action: str
     action_kind: str = "shell"
@@ -74,7 +97,12 @@ body{margin:0;font:14px/1.5 system-ui,sans-serif;background:#101418;color:#d8e0e
 header{padding:12px 18px;border-bottom:1px solid #243040;display:flex;gap:14px;align-items:baseline;flex-wrap:wrap}
 h1{margin:0;font-size:18px;letter-spacing:.4px}
 .muted{color:#7e8b99;font-size:12px}
-main{display:grid;grid-template-columns:280px 1fr;gap:0;height:calc(100vh - 52px)}
+main{display:grid;grid-template-columns:280px 1fr 320px;gap:0;height:calc(100vh - 52px)}
+#tasks{border-left:1px solid #243040;overflow:auto;padding:10px}
+#tasks h2{font-size:13px;margin:0 0 8px;color:#9fc4ef;font-weight:600}
+.task{padding:6px 8px;border:1px solid #243040;border-radius:6px;margin-bottom:6px;background:#141a21}
+.task .st{font-size:11px;padding:1px 6px;border-radius:999px;margin-left:6px;background:#22303f}
+.st-done{color:#59c98a}.st-in_progress{color:#d7a94a}.st-blocked{color:#ef6a6a}.st-todo{color:#8fa3b8}
 #birds{border-right:1px solid #243040;overflow:auto;padding:10px}
 #feed{overflow:auto;padding:14px 18px}
 .bird{padding:8px 10px;border:1px solid #243040;border-radius:8px;margin-bottom:8px;background:#141a21}
@@ -93,6 +121,7 @@ button{background:#22303f;color:#d8e0e8;border:1px solid #2c3e52;border-radius:6
 </style></head><body>
 <header><h1>Roost</h1><span id="mission" class="muted"></span><span id="mode" class="muted"></span></header>
 <main><section id="birds"></section><section id="feed"></section></main>
+<aside id="tasks"><h2>Task board</h2><div id="tasklist"></div></aside>
 <form id="form"><input id="text" autocomplete="off" placeholder="Message the room, @mention a bird, or type !help"><button>Send</button></form>
 <script>
 const TOKEN = new URLSearchParams(location.search).get("token") || "";
@@ -132,7 +161,20 @@ document.getElementById("form").addEventListener("submit", async (ev)=>{
   await fetch("/api/messages",{method:"POST",headers:{...H,"Content-Type":"application/json"},body:JSON.stringify({text})});
   setTimeout(()=>{feed();refresh();},200);
 });
-refresh(); feed(); setInterval(refresh,2000); setInterval(feed,800);
+async function tasks(){
+  try{
+    const data=await jget("/api/tasks");
+    const el=document.getElementById("tasklist");
+    if(!data.tasks.length){el.innerHTML='<span class="muted">(no tasks)</span>';return;}
+    el.innerHTML=data.tasks.map(t=>`<div class="task"><b>#${t.id}</b> ${esc(t.title)}`+
+      `<span class="st st-${esc(t.status)}">${esc(t.status)}</span>`+
+      `\n<div class="muted">${t.assignee?"@"+esc(t.assignee)+" · ":""}p${t.priority}`+
+      `${t.notes.length?" · "+t.notes.length+" notes":""}</div>`+
+      (t.description?`<div class="muted">${esc(t.description.slice(0,120))}</div>`:"")+
+      `</div>`).join("");
+  }catch(e){}
+}
+refresh(); feed(); tasks(); setInterval(refresh,2000); setInterval(feed,800); setInterval(tasks,2500);
 </script></body></html>"""
 
 
@@ -316,6 +358,57 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
     async def bird_notes(bird_id: str) -> dict[str, Any]:
         notes = roost.store.list_notes(bird_id)
         return {"notes": [{"id": n.id, "ts": n.ts, "text": n.text, "tags": n.tags} for n in notes]}
+
+    # --- task board ---------------------------------------------------------------------
+
+    @app.get("/api/tasks", dependencies=[Depends(check_token)])
+    async def list_tasks(status: str | None = None, channel: str | None = None,
+                         assignee: str | None = None) -> dict[str, Any]:
+        tasks = roost.list_tasks(status=status, channel=channel, assignee=assignee)
+        return {"tasks": [roost._task_dict(x) for x in tasks]}
+
+    @app.post("/api/tasks", dependencies=[Depends(check_token)])
+    async def add_task(body: TaskIn) -> dict[str, Any]:
+        if not body.title.strip():
+            raise HTTPException(400, "task title is required")
+        task = await roost.add_task(body.title, description=body.description, channel=body.channel,
+                                    priority=body.priority, assignee=body.assignee,
+                                    author_id=body.author or "operator")
+        return {"ok": True, "task": roost._task_dict(task)}
+
+    @app.get("/api/tasks/{task_id}", dependencies=[Depends(check_token)])
+    async def get_task(task_id: int) -> dict[str, Any]:
+        t = roost.task(task_id)
+        if t is None:
+            raise HTTPException(404, "no such task")
+        return {"task": t}
+
+    @app.post("/api/tasks/{task_id}", dependencies=[Depends(check_token)])
+    @app.patch("/api/tasks/{task_id}", dependencies=[Depends(check_token)])
+    async def update_task(task_id: int, body: TaskUpdateIn) -> dict[str, Any]:
+        fields = {k: v for k, v in body.model_dump().items()
+                  if k != "author" and v is not None}
+        try:
+            t = await roost.update_task(task_id, author_id=body.author or "operator", **fields)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if t is None:
+            raise HTTPException(404, "no such task")
+        return {"ok": True, "task": roost._task_dict(t)}
+
+    @app.delete("/api/tasks/{task_id}", dependencies=[Depends(check_token)])
+    async def delete_task(task_id: int, author: str | None = None) -> dict[str, Any]:
+        ok = await roost.delete_task(task_id, author_id=author or "operator")
+        if not ok:
+            raise HTTPException(404, "no such task")
+        return {"ok": True}
+
+    @app.post("/api/tasks/{task_id}/notes", dependencies=[Depends(check_token)])
+    async def add_task_note(task_id: int, body: TaskNoteIn) -> dict[str, Any]:
+        note = await roost.add_task_note(task_id, body.text, author_id=body.author or "operator")
+        if note is None:
+            raise HTTPException(404, "no such task (or empty note)")
+        return {"ok": True, "note": note}
 
     # --- classifier debug -----------------------------------------------------------------
 

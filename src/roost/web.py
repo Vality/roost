@@ -115,6 +115,97 @@ class DuckDuckGoProvider(WebSearchProvider):
         return []
 
 
+class BingProvider(WebSearchProvider):
+    """Scrape Bing's HTML results (no API key). Wrapped links are decoded from the u= param."""
+
+    name = "bing"
+
+    def __init__(self, client: httpx.AsyncClient | None = None):
+        self._client = client
+        self._own = client is None
+
+    def _http(self) -> httpx.AsyncClient:
+        if self._client is None:
+            self._client = httpx.AsyncClient(timeout=20.0, follow_redirects=True,
+                                              headers={"User-Agent": UA,
+                                                       "Accept-Language": "en-US,en;q=0.9"})
+        return self._client
+
+    async def aclose(self) -> None:
+        if self._client is not None and self._own:
+            await self._client.aclose()
+            self._client = None
+
+    async def search(self, query: str, count: int = 5) -> list[SearchResult]:
+        url = f"https://www.bing.com/search?q={_q(query)}&setlang=en&count={max(count, 10)}"
+        try:
+            resp = await self._http().get(url)
+            if resp.status_code >= 400:
+                return []
+            return parse_bing(resp.text)[:count]
+        except Exception as exc:
+            log.warning("bing search failed: %s", exc)
+            return []
+
+
+def _decode_bing_url(href: str) -> str:
+    """Bing wraps result links in /ck/a?...&u=a1<base64url>. Decode it."""
+    href = html.unescape(href)
+    if "bing.com/ck/a" not in href:
+        return href
+    qs = parse_qs(urlparse(href).query)
+    u = (qs.get("u") or [""])[0]
+    if u.startswith("a1"):
+        b64 = u[2:]
+        b64 += "=" * (-len(b64) % 4)
+        import base64
+        try:
+            return base64.urlsafe_b64decode(b64).decode("utf-8", "replace")
+        except Exception:
+            return href
+    return href
+
+
+def parse_bing(content: str) -> list[SearchResult]:
+    out: list[SearchResult] = []
+    for m in re.finditer(r'<li class="b_algo".*?</li>', content, re.S):
+        block = m.group(0)
+        am = re.search(r'<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', block, re.S)
+        if not am:
+            continue
+        url = _decode_bing_url(am.group(1))
+        title = html.unescape(re.sub(r"<[^>]+>", "", am.group(2))).strip()
+        sm = re.search(r'<p[^>]*>(.*?)</p>', block, re.S)
+        snippet = html.unescape(re.sub(r"<[^>]+>", "", sm.group(1))).strip() if sm else ""
+        if title and url.startswith("http"):
+            out.append(SearchResult(title=title, url=url, snippet=snippet))
+    return out
+
+
+class ChainProvider(WebSearchProvider):
+    """Try several providers in order, returning the first non-empty result list."""
+
+    name = "chain"
+
+    def __init__(self, providers: list[WebSearchProvider]):
+        self.providers = providers
+
+    async def search(self, query: str, count: int = 5) -> list[SearchResult]:
+        for p in self.providers:
+            try:
+                res = await p.search(query, count)
+            except Exception:
+                res = []
+            if res:
+                return res
+        return []
+
+    async def aclose(self) -> None:
+        for p in self.providers:
+            if hasattr(p, "aclose"):
+                await p.aclose()
+
+
 def _q(s: str) -> str:
     from urllib.parse import quote_plus
     return quote_plus(s)
@@ -176,7 +267,7 @@ class WebClient:
 
     def __init__(self, provider: WebSearchProvider | None = None,
                  client: httpx.AsyncClient | None = None):
-        self.provider = provider or DuckDuckGoProvider(client)
+        self.provider = provider or ChainProvider([BingProvider(client), DuckDuckGoProvider(client)])
         self._client = client
         self._own = client is None
 

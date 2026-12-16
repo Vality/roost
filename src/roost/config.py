@@ -192,7 +192,7 @@ class RunConfig(BaseModel):
     turn_seconds: int = 60  # time block per bird in time_blocked / alternating
     activation_seconds: int = 90  # per-activation time budget
     warning_seconds: float = 15.0  # inject expiry warning at this remaining time
-    max_turns_per_activation: int = 12
+    max_turns_per_activation: int = 16
     max_tool_calls_per_activation: int = 24
     concurrent_max: int = 3
     cooldown_seconds: int = 300

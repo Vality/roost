@@ -170,13 +170,15 @@ async def test_tools_say_note_memory_and_mentions():
         ModelTurn(text="done", stop_reason="end_turn"),
     ])
     res = await r.trigger_bird("wren", reason="start")
+    await r.wait_background()
     assert res.turns == 2 and res.tool_calls == 3
     msgs = r.store.list_messages()
     assert any(m.text == "hello room" and m.author_id == "wren" for m in msgs)
     assert r.store.list_notes("wren")[0].text == "remember the tests"
     assert r.store.list_memories()[0].text == "the roost mission is X"
-    # plain final text is posted to the room
-    assert any(m.text == "done" and m.author_id == "wren" for m in msgs)
+    # the bird already spoke via `say`, so the closing text is kept as intent, not double-posted
+    assert not any(m.text == "done" and m.author_id == "wren" for m in msgs)
+    assert r.store.get_bird_state("wren").intent == "done"
 
 
 @pytest.mark.asyncio
@@ -287,7 +289,9 @@ async def test_runner_tool_loop_and_plain_text_post():
     res = await r.trigger_bird("wren", reason="start")
     assert res.outcome == "done" and res.messages
     texts = [m.text for m in r.store.list_messages()]
-    assert "first message" in texts and "second message (plain)" in texts
+    assert "first message" in texts
+    # it spoke via `say`; the closing plain text became intent rather than a second post
+    assert r.store.get_bird_state("wren").intent == "second message (plain)"
     # every call is budget-bounded and static-first
     for c in fake.calls:
         assert c.system.startswith("You are a member of a persistent")

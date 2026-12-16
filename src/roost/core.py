@@ -52,6 +52,11 @@ class Roost:
         self.skills = SkillManager(self.cfg.skills_dirs)
         self.mcp = McpManager(self.cfg.mcp_servers)
         self.sandbox = Sandbox(self.cfg.sandbox)
+        try:
+            import pathlib as _pl
+            _pl.Path(self.cfg.sandbox.workdir_root).mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
         self.classifier = Classifier(self.cfg.classifier, self.cfg, self.router)
         self.web = WebClient()
         self.tools: ToolRegistry = default_tools()
@@ -63,6 +68,9 @@ class Roost:
         self._bg_tasks: set[asyncio.Task] = set()
         self._sync_birds()
         self._catalogue_cache: str | None = None
+        # anti-ping-pong guard for bird-to-bird mention cascades
+        self._mention_chain: dict[str, int] = {}     # bird -> current chain depth
+        self._mention_last: dict[str, float] = {}    # bird -> monotonic time of last mention trigger
         self.builder = self._make_builder()
         self.runner = self._make_runner()
         from .scheduler import Scheduler
@@ -169,8 +177,15 @@ class Roost:
         triggered: list[str] = []
         for bid in mentions:
             if self.store.get_bird_row(bid):
-                await self.trigger_bird(bid, reason="mentioned", trigger_text=text,
-                                        trigger_content=content, source_name=author)
+                await self._emit_event("trigger", bid, reason="mentioned", text=text[:300])
+                self._mention_chain[bid] = 0
+                self._mention_last[bid] = __import__("time").monotonic()
+                task = asyncio.create_task(self.trigger_bird(bid, reason="mentioned",
+                                                             trigger_text=text,
+                                                             trigger_content=content,
+                                                             source_name=author, _guarded=True))
+                self._bg_tasks.add(task)
+                task.add_done_callback(self._bg_tasks.discard)
                 triggered.append(bid)
         # command-like natural language fallback is intentionally not parsed: commands use `!`.
         return {"message": _msg_dict(msg), "command": None, "triggered": triggered, "reply": None}
@@ -259,15 +274,53 @@ class Roost:
                 "project. If there is genuinely nothing worth doing, call `yield` with a one-line "
                 "reason rather than repeating yourself.")
 
+    def _mention_guard(self, bird_id: str, source_bird: str | None) -> tuple[bool, str]:
+        """Decide whether a bird-to-bird mention should trigger the target immediately.
+
+        Guards against mention ping-pong: a cascade is capped at `max_mention_hops`
+        hops, and the same bird is not mention-triggered more than once per
+        `mention_debounce_seconds`. A skipped trigger is not lost — the message stays
+        in the feed and the bird sees it on its next nudge.
+        """
+        import time as _time
+        max_hops = 4
+        debounce = 8.0
+        now = _time.monotonic()
+        if source_bird is None:
+            # human-initiated mentions always trigger
+            self._mention_chain[bird_id] = 0
+            self._mention_last[bird_id] = now
+            return True, "human"
+        depth = self._mention_chain.get(source_bird, 0) + 1
+        if depth > max_hops:
+            return False, f"mention cascade depth {depth} > {max_hops}"
+        last = self._mention_last.get(bird_id, 0.0)
+        if now - last < debounce:
+            return False, "mention debounce"
+        self._mention_chain[bird_id] = depth
+        self._mention_last[bird_id] = now
+        return True, f"hop {depth}"
+
     async def trigger_bird(self, bird_id: str, reason: str = "nudge",
                            trigger_text: str | None = None,
                            trigger_content: list[ContentBlock] | None = None,
                            source_bird: str | None = None, source_name: str | None = None,
-                           run_in_background: bool = False, force: bool | None = None) -> ActivationResult | asyncio.Task:
+                           run_in_background: bool = False, force: bool | None = None,
+                           _guarded: bool = False) -> ActivationResult | asyncio.Task:
         """Trigger one bird now. Returns the ActivationResult (or a Task if backgrounded)."""
         if not self.store.get_bird_row(bird_id):
             return ActivationResult(bird_id=bird_id, activated=False, outcome="error",
                                     error=f"unknown bird {bird_id!r}")
+        if reason == "mentioned" and not _guarded:
+            ok, why = self._mention_guard(bird_id, source_bird)
+            if not ok:
+                self.store.add_event("mention_skipped", bird_id, reason=why, source=source_bird)
+                return ActivationResult(bird_id=bird_id, activated=False, outcome="skipped",
+                                        error=why)
+            # carry the chain depth into the spawned activation
+        if reason == "nudge":
+            # a scheduler nudge starts a fresh chain from this bird
+            self._mention_chain[bird_id] = 0
         prompt = self.trigger_prompt(bird_id, reason, trigger_text, source_bird, source_name)
         if force is None:
             force = reason in ("mentioned", "command", "human")
@@ -283,10 +336,21 @@ class Roost:
         return await self.runner.activate(inp)
 
     def spawn_trigger(self, bird_id: str, reason: str = "nudge", trigger_text: str | None = None,
-                      source_bird: str | None = None, source_name: str | None = None) -> asyncio.Task:
-        """Fire-and-forget trigger, tracked so the event loop keeps it alive."""
+                      source_bird: str | None = None, source_name: str | None = None,
+                      guarded: bool = True) -> asyncio.Task | None:
+        """Fire-and-forget trigger, tracked so the event loop keeps it alive.
+
+        Bird-to-bird mentions go through the anti-ping-pong guard (`guarded=True`);
+        explicit transports pass `guarded=False` (the guard only applies to
+        `reason == "mentioned"` anyway).
+        """
+        if reason == "mentioned" and guarded:
+            ok, why = self._mention_guard(bird_id, source_bird)
+            if not ok:
+                self.store.add_event("mention_skipped", bird_id, reason=why, source=source_bird)
+                return None
         task = asyncio.create_task(self.trigger_bird(bird_id, reason, trigger_text, None,
-                                                      source_bird, source_name))
+                                                      source_bird, source_name, _guarded=True))
         self._bg_tasks.add(task)
         task.add_done_callback(self._bg_tasks.discard)
         return task

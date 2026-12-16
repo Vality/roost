@@ -73,3 +73,63 @@ Format: `- [<iso8601>] <decision> — <rationale> (reversible: yes/no)`
   embeddings config ready.
 - Q3. Preferred Paseo surface: a plugin that lists the roost and its birds, sends
   messages, and runs commands. Default: that.
+
+## 2026-12-16 — round 2 (v0.2) requirement intake (AFK)
+
+Source: `.claude/jam/REQUIREMENTS-v2-VERBATIM.md`.
+
+- [2026-12-16T13:30:00Z] **Identity & permissions.** Multi-user identity with a
+  role ladder: `viewer` (read-only, the default when no credential is presented),
+  `member` (can post messages, mention birds, run non-destructive commands),
+  `operator` (full control: pause/resume, mission, mode, config, approvals),
+  `admin` (operator + user management + config edits). Credentials: a shared
+  operator *key* presented by a client (`--key`/`--user`, `Authorization:
+  Bearer`, ACP `initialize`'s `_meta`), OR a per-user *password* enrolled with
+  the `!login` command in a chat/ACP session; the password is verified then
+  forgotten (never stored). On ACP over stdio the identity is ALSO taken from
+  the connecting Linux/Unix user (`SO_PEERCRED` for unix sockets; for stdio the
+  process's `getuid()` — the server runs as the agents' account, so OS
+  security applies). — reversible: yes
+- [2026-12-16T13:30:00Z] **Key handling.** Operator key is read from
+  `server.token`/`ROOST_TOKEN` (existing) and/or `server.operator_key_env`.
+  Passwords are stored ONLY as salted scrypt hashes (`users.password_hash`),
+  never plaintext; `!login <password>` wipes it from the session immediately.
+  — reversible: yes
+- [2026-12-16T13:30:00Z] **Shifts.** Bird sets ("shifts") with a policy:
+  `rotate` (fixed length), `vote` (active shift votes at the end of its block
+  or when a critical mass of members calls the `shift_vote` tool), `election`
+  (every bird votes on its own model, without communication, over a long span,
+  sequential model loading), `scheduled` (clock-time schedules). One active
+  shift at a time by default; non-active birds' nudges and inputs are queued
+  and delivered when their shift starts. Agent prompts state the time until the
+  next shift when shifts are enabled. For `election`, the model-loading profile
+  is sequential (one model at a time). — reversible: yes
+- [2026-12-16T13:34:00Z] **Team builder.** A dedicated interactive "steward" agent
+  (`roost setup` / `!setup` / `team_builder` tool) interviews the user, drafts a
+  `roost.yaml`, validates it with a config validator, and writes it (with a
+  backup). Users can still hand-edit the file. — reversible: yes
+- [2026-12-16T13:34:00Z] **Classifier adds discovery hints.** The classifier
+  returns, besides `verdict`/`reason`, an optional `hint` (e.g. "tool X exists
+  and does Y"). Allowed verdicts with a hint get a short "Discovery hint" notice
+  appended to the agent's *next* activation (not the current one), at most one
+  hint per activation. — reversible: yes
+- [2026-12-16T13:36:00Z] **SSH borrow.** Tool `ssh_run`: a bird asks to run
+  commands on a remote host; the request needs user approval (one-off or for a
+  time window). Keys are "borrowed" from a configured key path (which the bird
+  account cannot read) only inside the tool, never exposed. Commands run with a
+  timeout and are delivered asynchronously (background task pattern). The
+  approver must be `operator`/`admin`. Decisions are recorded and shown on the
+  status page. — reversible: yes
+- [2026-12-16T13:36:00Z] **Blog.** Optional periodic blog posts (every
+  `blog.interval` e.g. weekly): a bird is prompted after the interval if none
+  has been posted; it can draft an entry (`blog_draft` tool). Drafts are
+  *pending* and only published after an operator `!blog approve [id] [note]`
+  (or API). Publishing exports to a configurable static-site generator command
+  (front-matter markdown written to a directory, then the command runs).
+  — reversible: yes
+- [2026-12-16T13:36:00Z] **Shift tool + vote.** `shift_vote` tool lets a bird
+  start/participate in a vote; `shift_status` returns the current shift and
+  time until next shift. Votes are also recognised from messages
+  ("vote for sparrow" in chat during a vote). — reversible: yes
+- [2026-12-16T13:36:00Z] Concurrency: work alone in waves; if needing a
+  specialist at most 2 at once; not expected to need any.

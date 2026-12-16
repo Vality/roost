@@ -1,0 +1,10 @@
+.claude/jam/worktrees/
+.claude/jam/baselines/
+__pycache__/
+*.pyc
+.venv/
+.venv*
+*.egg-info/
+.env
+*.db
+*.db-*

@@ -13,14 +13,13 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
-from typing import Any
+from datetime import UTC, datetime, timedelta
 
 from .config import RoostConfig
 from .memory import MemoryManager
 from .models import ChatMessage, ContentBlock, Message, parse_ts
 from .store import Store
-from .summaries import SummaryManager, extractive_summary
+from .summaries import SummaryManager
 
 log = logging.getLogger("roost.context")
 
@@ -214,7 +213,7 @@ class ContextBuilder:
         """
         rows = self.store.list_messages(channel=channel)
         # exclude the current trigger message (it is presented in zone 4)
-        now_aware = now.astimezone(timezone.utc)
+        now_aware = now.astimezone(UTC)
         rows = [m for m in rows if parse_ts(m.ts) <= now_aware]
         if not rows:
             return "", {}
@@ -343,7 +342,7 @@ class ContextBuilder:
               trigger_content: list[ContentBlock] | None = None,
               exclude_trigger_msg_id: int | None = None) -> BuiltContext:
         """Assemble the prompt for one activation of `bird_id`."""
-        now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        now = (now or datetime.now(UTC)).astimezone(UTC)
         cfg_bird = self.cfg.bird(bird_id)
         channel = cfg_bird.channel if cfg_bird else "general"
         model_ref = cfg_bird.model if cfg_bird else None

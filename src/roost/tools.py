@@ -7,17 +7,16 @@ the roost facade callbacks) so tools stay testable in isolation.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
-import os
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Awaitable, Callable
+from typing import Any
 
 from .config import RoostConfig
-from .models import (BackgroundTask, Message, Note, ToolResult, ToolSpec, iso, parse_ts, utcnow)
+from .models import BackgroundTask, Message, Note, ToolResult, ToolSpec, parse_ts
 from .store import Store
 
 log = logging.getLogger("roost.tools")
@@ -269,7 +268,7 @@ async def _tool_summary(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     """Ask for a summary of a period (1h, 1d, 7d, 1w, 1mo, 1y) or a bucket name."""
     period = str(args.get("period", "1h")).strip().lower()
     from .summaries import parse_period
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     sm = ctx.summaries()
     # direct bucket name
     bucket_alias = {"hour": "hour", "1h": "hour", "day": "day", "1d": "day", "week": "week",

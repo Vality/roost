@@ -7,8 +7,9 @@ cheap; a summariser callable can be plugged in to improve quality.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
-from typing import Any, Awaitable, Callable
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from .config import SummaryConfig
 from .models import Message, Summary, iso, parse_ts, utcnow
@@ -21,7 +22,7 @@ Summariser = Callable[[str, list[Message]], Awaitable[str]]
 
 def bucket_start(ts: datetime, bucket: str) -> datetime:
     """Floor a timestamp to the start of its bucket period (UTC)."""
-    ts = ts.astimezone(timezone.utc)
+    ts = ts.astimezone(UTC)
     if bucket == "hour":
         return ts.replace(minute=0, second=0, microsecond=0)
     if bucket == "day":
@@ -125,7 +126,7 @@ class SummaryManager:
     async def rebuild(self, channel: str = "*", now: datetime | None = None,
                       buckets: list[str] | None = None) -> list[Summary]:
         """Build the current-period summary plus the recent completed periods for each bucket."""
-        now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        now = (now or datetime.now(UTC)).astimezone(UTC)
         all_msgs = self.store.list_messages(channel=None if channel == "*" else channel)
         if not all_msgs:
             return []
@@ -148,7 +149,7 @@ class SummaryManager:
 
     async def incremental(self, now: datetime | None = None) -> list[Summary]:
         """Produce summaries for the current buckets of every channel from recent messages."""
-        now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        now = (now or datetime.now(UTC)).astimezone(UTC)
         channels = {m.channel for m in self.store.list_messages()}
         out: list[Summary] = []
         for ch in channels:
@@ -187,7 +188,7 @@ class SummaryManager:
 def parse_period(period: str, now: datetime | None = None) -> tuple[str, str]:
     """Turn a period name (`1h`, `1d`, `7d`, `1w`, `1mo`, `1y`, or `hour`/`day`/...) into
     (start_iso, end_iso)."""
-    now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    now = (now or datetime.now(UTC)).astimezone(UTC)
     aliases = {
         "hour": timedelta(hours=1), "1h": timedelta(hours=1), "h": timedelta(hours=1),
         "day": timedelta(days=1), "1d": timedelta(days=1), "24h": timedelta(days=1),

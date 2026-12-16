@@ -130,7 +130,6 @@ class CommandHandler:
     async def cmd_summary(self, rest: str, **kw) -> str:
         period = rest.strip() or "hour"
         from .summaries import parse_period
-        from .models import utcnow
         # build the bucket summary for the period
         now = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
         alias = {"1h": "hour", "1d": "day", "1w": "week", "7d": "week", "1mo": "month", "1y": "year",

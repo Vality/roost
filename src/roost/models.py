@@ -3,18 +3,18 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 
 def utcnow() -> str:
     """ISO-8601 UTC timestamp (seconds precision)."""
-    return iso(datetime.now(timezone.utc))
+    return iso(datetime.now(UTC))
 
 
 def iso(dt: datetime) -> str:
     """Format a datetime as a uniform ISO-8601 UTC timestamp (seconds precision, Z)."""
-    dt = dt.astimezone(timezone.utc).replace(microsecond=0)
+    dt = dt.astimezone(UTC).replace(microsecond=0)
     return dt.isoformat().replace("+00:00", "Z")
 
 
@@ -24,8 +24,8 @@ def parse_ts(ts: str) -> datetime:
         ts = ts[:-1] + "+00:00"
     dt = datetime.fromisoformat(ts)
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
 
 
 # --- provider-level -----------------------------------------------------------------
@@ -54,7 +54,7 @@ class ContentBlock:
         return d
 
     @classmethod
-    def from_dict(cls, d: dict[str, Any]) -> "ContentBlock":
+    def from_dict(cls, d: dict[str, Any]) -> ContentBlock:
         return cls(type=d.get("type", "text"), text=d.get("text"), data=d.get("data"),
                    mime_type=d.get("mime_type"), url=d.get("url"))
 

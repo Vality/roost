@@ -12,7 +12,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import shlex
 import shutil
 import signal
 from dataclasses import dataclass
@@ -103,7 +102,7 @@ class Sandbox:
         try:
             out_b, err_b = await asyncio.wait_for(proc.communicate(), timeout=timeout)
             timed_out = False
-        except asyncio.TimeoutError:
+        except TimeoutError:
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
             except (ProcessLookupError, PermissionError):

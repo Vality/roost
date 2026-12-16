@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from roost.config import (BudgetConfig, MemoryConfig, RoostConfig, SummaryConfig,
-                          default_config)
-from roost.context import (ContextBuilder, bucket_of, compress_messages, count_tokens)
-from roost.memory import HashEmbedder, MemoryManager, cosine, _pack, _unpack
-from roost.models import Memory, Message, parse_ts, utcnow
+from roost.config import BudgetConfig, MemoryConfig, RoostConfig, SummaryConfig, default_config
+from roost.context import ContextBuilder, bucket_of, compress_messages, count_tokens
+from roost.memory import HashEmbedder, MemoryManager, _pack, _unpack, cosine
+from roost.models import Message, parse_ts
 from roost.store import Store
-from roost.summaries import (SummaryManager, bucket_start, extractive_summary, parse_period)
+from roost.summaries import SummaryManager, bucket_start, extractive_summary, parse_period
 
 
 def _msg(s, channel="general", author="wren", atype="bird", text="hello", at="2026-12-16T12:00:00Z"):
@@ -24,7 +23,7 @@ def _msg(s, channel="general", author="wren", atype="bird", text="hello", at="20
 
 
 def test_bucket_start_flooring():
-    dt = datetime(2026, 12, 16, 14, 37, 12, tzinfo=timezone.utc)
+    dt = datetime(2026, 12, 16, 14, 37, 12, tzinfo=UTC)
     assert bucket_start(dt, "hour") == dt.replace(minute=0, second=0, microsecond=0)
     assert bucket_start(dt, "day") == dt.replace(hour=0, minute=0, second=0, microsecond=0)
     assert bucket_start(dt, "week").weekday() == 0
@@ -34,7 +33,7 @@ def test_bucket_start_flooring():
 
 def test_extractive_summary_and_periods():
     s = Store()
-    base = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+    base = datetime(2026, 12, 16, 12, 0, tzinfo=UTC)
     _msg(s, text="First message. Second sentence is dropped.", at="2026-12-16T12:01:00Z")
     _msg(s, author="sparrow", text="Second message here", at="2026-12-16T12:05:00Z")
     text = extractive_summary(s.list_messages())
@@ -49,7 +48,7 @@ def test_extractive_summary_and_periods():
 @pytest.mark.asyncio
 async def test_summary_manager_rebuild_and_query():
     s = Store()
-    now = datetime(2026, 12, 16, 12, 30, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 16, 12, 30, tzinfo=UTC)
     _msg(s, text="we discussed the plan", at="2026-12-16T12:10:00Z")
     _msg(s, author="sparrow", text="I found a useful page", at="2026-12-16T12:20:00Z")
     _msg(s, text="earlier message", at="2026-12-15T09:00:00Z")
@@ -96,7 +95,7 @@ def test_memory_add_recall_and_decay():
     hits = mm.recall("what is the mission about agents?")
     assert hits and hits[0][0].id == m1.id
     # decay: half life 24h -> after 24h strength halves
-    t0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    t0 = datetime(2026, 1, 1, tzinfo=UTC)
     m1.ts = t0.isoformat().replace("+00:00", "Z")
     assert mm.decayed_strength(m1, t0 + timedelta(hours=24)) == pytest.approx(0.3, abs=1e-6)
     # touch boosts strength after decay
@@ -136,7 +135,7 @@ def _make_room(n_messages: int = 60, cfg: RoostConfig | None = None):
     cfg = cfg or default_config()
     for b in cfg.birds:
         s.upsert_bird(b.to_bird_config())
-    base = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+    base = datetime(2026, 12, 16, 12, 0, tzinfo=UTC)
     for i in range(n_messages):
         ts = base - timedelta(minutes=n_messages - i)
         s.add_message(Message(ts=ts.isoformat().replace("+00:00", "Z"), channel="general",
@@ -204,9 +203,9 @@ def test_context_builder_demotes_old_messages_when_tight():
 def test_context_includes_summaries_notes_and_memory():
     cfg = default_config()
     s, cfg, base = _make_room(5, cfg)
-    from roost.summaries import SummaryManager
-    from roost.memory import MemoryManager, HashEmbedder
+    from roost.memory import HashEmbedder, MemoryManager
     from roost.models import Note
+    from roost.summaries import SummaryManager
     sm = SummaryManager(s, SummaryConfig())
     import asyncio
     asyncio.run(sm.build_bucket("hour", parse_ts(s.list_messages()[0].ts), "general"))

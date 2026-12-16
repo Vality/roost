@@ -7,10 +7,9 @@ import json
 import logging
 from typing import Any
 
-from fastapi import (Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket,
-                     WebSocketDisconnect)
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel
 
 from .core import Roost, _msg_dict
@@ -331,7 +330,7 @@ def create_app(roost: Roost) -> FastAPI:
                     try:
                         ev = await asyncio.wait_for(queue.get(), timeout=15.0)
                         yield f"event: {ev.get('kind', 'event')}\ndata: {json.dumps(ev, default=str)}\n\n"
-                    except asyncio.TimeoutError:
+                    except TimeoutError:
                         yield ": keepalive\n\n"
             finally:
                 roost.unsubscribe(cb)

@@ -10,10 +10,9 @@ from __future__ import annotations
 import re
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from .models import parse_ts, utcnow
+from .models import utcnow
 
 
 def _norm(text: str) -> list[str]:

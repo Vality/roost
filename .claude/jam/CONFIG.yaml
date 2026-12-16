@@ -1,0 +1,57 @@
+project:
+  name: roost
+  one_liner: "A persistent, self-directed team of LLM agents in a shared chat room — served over HTTP/ACP, with per-agent roles, models, memory, tools and sandboxes."
+
+repository:
+  mode: greenfield
+  parent_dir: "~/code"
+  remote_url: "https://github.com/Vality/roost"
+  default_branch: main
+
+execution:
+  branch_strategy: epic
+  tag_scheme: semver
+  parallelism: 2
+  failure_handling: best-effort
+  afk_mode: true
+  auto_continue_epics: auto_continue
+  provider_window:
+    kind: token-plan
+    minutes: 300
+    resets_at: null
+
+stack:
+  languages: [py, ts]
+  frontend: none
+  backend: fastapi
+  databases: [sqlite]
+  build: uv
+  platforms: [linux-server]
+  has_ui: true
+  ui_driver: none
+  test_framework: pytest
+  coverage_floor: 70
+  visual_regression: false
+  a11y_floor: none
+
+process:
+  ci: github-actions
+  license: MIT
+  pre_release_gate: tests+lint+security
+  afk_notify: on-blocker-only
+  resume_handoff: state-file
+  gh_release: true
+
+interview:
+  version: 1
+  wave1_answered_at: 2026-12-16T11:55:00Z
+  wave2_answered_at: 2026-12-16T11:55:00Z
+  wave3_answered_at: 2026-12-16T11:55:00Z
+  mode: afk-defaults
+  note: >-
+    The owner answered the three clarifying questions (name, stack, M4 budget) and
+    then went AFK ("you are in charge"). All remaining interview answers are the
+    starred defaults, recorded here per the AFK-mode rule. See
+    .claude/questions_for_user.md for the decision log.
+
+detected_at: 2026-12-16T11:55:00Z

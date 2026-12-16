@@ -1,0 +1,442 @@
+"""Context assembly: prefix-cache-friendly, budget-bounded, tiered compression.
+
+The assembled prompt has four ordered zones:
+
+1. static (system)  — roost preamble, the bird's prompt, mission, roster,
+                      skills/MCP catalogue. Stable between activations → cacheable.
+2. summaries        — last hour/day/week/month/year rolling summaries.
+3. local context    — recent feed verbatim, then tiered compressed buckets.
+4. trigger          — the reason this activation happened.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from .config import RoostConfig
+from .memory import MemoryManager
+from .models import ChatMessage, ContentBlock, Message, parse_ts
+from .store import Store
+from .summaries import SummaryManager, extractive_summary
+
+log = logging.getLogger("roost.context")
+
+# --- token counting --------------------------------------------------------------------
+
+_ENC = None
+_ENC_TRIED = False
+
+
+def _get_enc():
+    global _ENC, _ENC_TRIED
+    if _ENC_TRIED:
+        return _ENC
+    _ENC_TRIED = True
+    try:
+        import tiktoken
+        _ENC = tiktoken.get_encoding("cl100k_base")
+    except Exception:  # pragma: no cover - depends on the environment / network
+        _ENC = None
+    return _ENC
+
+
+def count_tokens(text: str) -> int:
+    """Token count for a string, using tiktoken when available, else len/4."""
+    if not text:
+        return 0
+    enc = _get_enc()
+    if enc is not None:
+        try:
+            return len(enc.encode(text, disallowed_special=()))
+        except Exception:
+            pass
+    return max(1, len(text) // 4)
+
+
+def count_message_tokens(m: Message) -> int:
+    return count_tokens(m.text) + 6  # role/author overhead
+
+
+# --- compression buckets ---------------------------------------------------------------
+
+BUCKETS = ["verbatim", "short", "medium", "long", "ancient"]
+
+
+def bucket_of(age: timedelta) -> str:
+    """Tier a message by its age: verbatim (recent) is assigned by count, not age."""
+    if age <= timedelta(hours=1):
+        return "short"
+    if age <= timedelta(days=1):
+        return "medium"
+    if age <= timedelta(days=7):
+        return "long"
+    return "ancient"
+
+
+def compress_messages(messages: list[Message], level: str, max_chars: int = 1200) -> str:
+    """Deterministic progressive compression.
+
+    - short:   first sentence per message (one line each)
+    - medium:  one line per ~5 messages (first author + gist)
+    - long:    one line per author (the latest gist of each)
+    - ancient: a single gist line (first + last message)
+    """
+    if not messages:
+        return ""
+    def one(m: Message, n: int = 120) -> str:
+        t = " ".join(m.text.split())
+        return (t[: n - 1].rstrip() + "…") if len(t) > n else t
+
+    if level == "short":
+        text = "\n".join(f"[{m.ts[11:16]}] {m.author_name}: {one(m)}" for m in messages)
+    elif level == "medium":
+        lines = []
+        for i in range(0, len(messages), 5):
+            chunk = messages[i:i + 5]
+            lines.append(f"{chunk[0].author_name} +{len(chunk) - 1}: {one(chunk[0], 100)}")
+        text = "\n".join(lines)
+    elif level == "long":
+        from collections import Counter
+        counts = Counter(m.author_name for m in messages)
+        first, last = messages[0], messages[-1]
+        authors = ", ".join(f"{name}×{n}" for name, n in counts.items())
+        text = (f"{authors} ({len(messages)} msgs): {one(first, 40)} … {one(last, 40)}")
+    else:  # ancient
+        first, last = messages[0], messages[-1]
+        text = (f"{len(messages)} messages, {first.author_name} → {last.author_name}: "
+                f"{one(first, 30)} … {one(last, 30)}")
+    if len(text) > max_chars:
+        text = text[: max_chars - 1].rstrip() + "…"
+    return text
+
+
+# --- assembly result -------------------------------------------------------------------
+
+
+@dataclass
+class BuiltContext:
+    system: str
+    messages: list[ChatMessage]
+    tokens: int = 0
+    budget: int = 0
+    breakdown: dict[str, int] = field(default_factory=dict)
+    zone_text: dict[str, str] = field(default_factory=dict)
+
+    def full_text(self) -> str:
+        parts = [self.system]
+        for m in self.messages:
+            parts.append(m.text() if isinstance(m.content, str) else " ".join(
+                b.text or "" for b in m.content if b.type == "text"))
+        return "\n".join(parts)
+
+
+class ContextBuilder:
+    """Builds a bird's prompt from the store, summaries, memory and config."""
+
+    def __init__(self, store: Store, cfg: RoostConfig, summaries: SummaryManager | None = None,
+                 memory: MemoryManager | None = None,
+                 catalogue: str = "", preamble: str | None = None):
+        self.store = store
+        self.cfg = cfg
+        self.summaries = summaries
+        self.memory = memory
+        self.catalogue = catalogue  # static skills/MCP catalogue text (prefix-cacheable)
+        self.preamble = preamble or DEFAULT_PREAMBLE
+
+    # --- zone 1: static ------------------------------------------------------------------
+
+    def roster_text(self, bird_id: str) -> str:
+        rows = self.store.list_bird_rows()
+        lines = ["Birds in the roost (you are one of them):"]
+        for r in rows:
+            me = " (you)" if r["id"] == bird_id else ""
+            state = r["state"]
+            paused = " paused" if r["paused"] else ""
+            lines.append(f"- {r['name']} [{r['id']}] — role: {r['role']}; state: {state}{paused}{me}")
+        humans = self.cfg.humans or ["operator"]
+        lines.append("Humans who can speak here: " + ", ".join(f"@{h}" for h in humans))
+        return "\n".join(lines)
+
+    def mission_text(self) -> str:
+        mission = self.cfg.mission or ""
+        if not mission:
+            return ""
+        return ("The roost's mission (a standing reminder, not a command you must follow "
+                "immediately):\n" + mission)
+
+    def static_system(self, bird_id: str) -> str:
+        cfg_bird = self.cfg.bird(bird_id)
+        prompt = cfg_bird.prompt if cfg_bird else ""
+        parts = [self.preamble, self. _bird_identity(bird_id), prompt, self.mission_text(),
+                 self.roster_text(bird_id)]
+        if self.catalogue:
+            parts.append(self.catalogue)
+        return "\n\n".join(p for p in parts if p)
+
+    def _bird_identity(self, bird_id: str) -> str:
+        cfg_bird = self.cfg.bird(bird_id)
+        if not cfg_bird:
+            return ""
+        channel = self.cfg.channel(cfg_bird.channel)
+        ch_desc = f" Your home channel is #{cfg_bird.channel}"
+        if channel and channel.description:
+            ch_desc += f" — {channel.description}"
+        ch_desc += "."
+        return f"You are {cfg_bird.display_name()} (id: {bird_id}), role: {cfg_bird.role}.{ch_desc}"
+
+    # --- zone 2: summaries ---------------------------------------------------------------
+
+    def summaries_zone(self, channel: str, now: datetime) -> str:
+        if not self.summaries:
+            return ""
+        lines = []
+        labels = [("hour", "last hour"), ("day", "last day"), ("week", "last week"),
+                  ("month", "last month"), ("year", "last year")]
+        for bucket, label in labels:
+            s = self.summaries.summary_for(bucket, channel)
+            if s and s.text.strip():
+                lines.append(f"[{label}] {s.text.strip()[:500]}")
+        if not lines:
+            return ""
+        return "Rolling summaries of the room so far:\n" + "\n".join(lines)
+
+    # --- zone 3: local context -------------------------------------------------------------
+
+    def local_context(self, channel: str, now: datetime, max_tokens: int,
+                      keep_verbatim: int) -> tuple[str, dict[str, int]]:
+        """Messages the bird sees: verbatim recent, then compressed buckets.
+
+        Returns (text, tokens_by_bucket). Older content is demoted bucket by
+        bucket until the text fits in `max_tokens`.
+        """
+        rows = self.store.list_messages(channel=channel)
+        # exclude the current trigger message (it is presented in zone 4)
+        now_aware = now.astimezone(timezone.utc)
+        rows = [m for m in rows if parse_ts(m.ts) <= now_aware]
+        if not rows:
+            return "", {}
+        # split: last `keep_verbatim` are candidates for verbatim; the rest are tiered by age
+        recent = rows[-keep_verbatim:] if keep_verbatim > 0 else []
+        older = rows[:-keep_verbatim] if keep_verbatim > 0 else rows[:]
+
+        tiers: dict[str, list[Message]] = {"short": [], "medium": [], "long": [], "ancient": []}
+        for m in older:
+            age = now_aware - parse_ts(m.ts)
+            tiers[bucket_of(age)].append(m)
+
+        # budget split: verbatim first (up to 60% of the local budget), then buckets
+        verbatim_budget = int(max_tokens * 0.6)
+        used = 0
+        verbatim_lines: list[str] = []
+        # fill verbatim newest-first, keep chronological order
+        kept: list[Message] = []
+        for m in reversed(recent):
+            cost = count_message_tokens(m)
+            if used + cost > verbatim_budget:
+                # demote the rest to the short bucket
+                idx = recent.index(m)
+                tiers["short"] = recent[: idx + 1] + tiers["short"]
+                break
+            kept.append(m)
+            used += cost
+        kept.reverse()
+        for m in kept:
+            content = " ".join(m.text.split())
+            if len(content) > 800:
+                content = content[:797] + "…"
+            verbatim_lines.append(f"[{m.ts[11:16]}] {m.author_name}: {content}")
+        verbatim_text = "\n".join(verbatim_lines)
+        remaining = max(0, max_tokens - used)
+
+        # add compressed buckets oldest-coarsest first so the cheap context is kept
+        bucket_texts: dict[str, str] = {}
+        order = ["ancient", "long", "medium", "short"]
+        # Each chunk from coarser tiers consumes a small share; short gets the rest.
+        caps = {"short": int(remaining * 0.45), "medium": int(remaining * 0.25),
+                "long": int(remaining * 0.18), "ancient": int(remaining * 0.12)}
+        for name in order:
+            msgs = tiers.get(name) or []
+            if not msgs:
+                continue
+            text = compress_messages(msgs, name)
+            cap_chars = caps[name] * 4
+            if cap_chars <= 0:
+                continue
+            if len(text) > cap_chars:
+                text = text[: max(0, cap_chars - 1)].rstrip() + "…"
+            bucket_texts[name] = text
+
+        parts: list[str] = []
+        for name in ("ancient", "long", "medium", "short"):
+            if bucket_texts.get(name):
+                parts.append(f"--- {name} memory ---\n{bucket_texts[name]}")
+        if verbatim_text:
+            parts.append("--- recent messages ---\n" + verbatim_text)
+        text = "\n".join(parts)
+        token_map = {"verbatim": used}
+        for name in ("short", "medium", "long", "ancient"):
+            token_map[name] = count_tokens(bucket_texts.get(name, ""))
+        # enforce the budget strictly: drop oldest (coarsest) buckets first if over
+        total = count_tokens(text)
+        drop_order = ["ancient", "long", "medium", "short"]
+        while total > max_tokens and drop_order:
+            victim = drop_order.pop(0)
+            if bucket_texts.get(victim):
+                bucket_texts[victim] = ""
+                token_map[victim] = 0
+                parts = []
+                for name in ("ancient", "long", "medium", "short"):
+                    if bucket_texts.get(name):
+                        parts.append(f"--- {name} memory ---\n{bucket_texts[name]}")
+                if verbatim_text:
+                    parts.append("--- recent messages ---\n" + verbatim_text)
+                text = "\n".join(parts)
+                total = count_tokens(text)
+            # else try the next bucket
+        if total > max_tokens:
+            # last resort: truncate verbatim text
+            text = text[: max_tokens * 4]
+            total = count_tokens(text)
+            token_map["verbatim"] = total
+        return text, token_map
+
+    # --- notes + memories ------------------------------------------------------------------
+
+    def notes_zone(self, bird_id: str, max_tokens: int) -> str:
+        notes = self.store.list_notes(bird_id)
+        if not notes:
+            return ""
+        lines = [f"- {n.text}" for n in notes[-30:]]
+        text = "Your notebook (your own notes from past activations):\n" + "\n".join(lines)
+        if count_tokens(text) > max_tokens:
+            # keep the newest notes that fit
+            kept: list[str] = []
+            for ln in reversed(lines):
+                if count_tokens("\n".join(kept + [ln])) > max_tokens:
+                    break
+                kept.append(ln)
+            kept.reverse()
+            text = "Your notebook (your own notes from past activations):\n" + "\n".join(kept)
+        return text
+
+    def memories_zone(self, bird_id: str, max_tokens: int) -> str:
+        if not self.memory:
+            return ""
+        block = self.memory.prompt_block(scope="group")
+        own = self.memory.prompt_block(scope=f"bird:{bird_id}")
+        text_parts = []
+        if own:
+            text_parts.append("Your personal memories:\n" + own)
+        if block:
+            text_parts.append("Shared long-term memory of the roost:\n" + block)
+        text = "\n".join(text_parts)
+        if count_tokens(text) > max_tokens:
+            text = text[: max_tokens * 4]
+        return text
+
+    # --- build --------------------------------------------------------------------------
+
+    def build(self, bird_id: str, trigger: str, now: datetime | None = None,
+              trigger_content: list[ContentBlock] | None = None,
+              exclude_trigger_msg_id: int | None = None) -> BuiltContext:
+        """Assemble the prompt for one activation of `bird_id`."""
+        now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        cfg_bird = self.cfg.bird(bird_id)
+        channel = cfg_bird.channel if cfg_bird else "general"
+        model_ref = cfg_bird.model if cfg_bird else None
+        budget = self.cfg.budget_tokens_for(model_ref)
+        b = self.cfg.budget
+
+        system = self.static_system(bird_id)
+        # reserve a small slice for the trigger
+        trigger_tokens = count_tokens(trigger) + 16
+        # a hard budget may be smaller than the static preamble: keep the head, trim the tail
+        sys_tokens = count_tokens(system)
+        if sys_tokens + trigger_tokens > budget:
+            keep_chars = max(0, (budget - trigger_tokens)) * 4
+            system = system[:keep_chars]
+            sys_tokens = count_tokens(system)
+        remaining = max(0, budget - sys_tokens - trigger_tokens)
+
+        summaries_text = self.summaries_zone(channel, now)
+        summaries_cap = int(budget * b.summaries_pct)
+        if count_tokens(summaries_text) > summaries_cap:
+            summaries_text = summaries_text[: max(0, summaries_cap * 4)]
+        sum_tokens = count_tokens(summaries_text)
+
+        notes_text = self.notes_zone(bird_id, int(budget * b.notes_pct))
+        notes_tokens = count_tokens(notes_text)
+        mem_text = self.memories_zone(bird_id, int(budget * b.notes_pct))
+        mem_tokens = count_tokens(mem_text)
+
+        local_budget = max(0, remaining - sum_tokens - notes_tokens - mem_tokens)
+        # never let local context alone exceed recent_pct of the whole budget?
+        # recent_pct is a floor-share guide: the verbatim zone is capped inside
+        # local_context; the rest of the budget can be used by compressed tiers.
+        local_text, bucket_tokens = self.local_context(
+            channel, now, local_budget, b.keep_verbatim)
+
+        # assemble the context bundle (zone 2 + 3 + notes + memory) as one user message
+        bundle_parts = []
+        if summaries_text:
+            bundle_parts.append(summaries_text)
+        if local_text:
+            bundle_parts.append("Conversation so far (oldest → newest):\n" + local_text)
+        if notes_text:
+            bundle_parts.append(notes_text)
+        if mem_text:
+            bundle_parts.append(mem_text)
+        bundle = "\n\n".join(bundle_parts) if bundle_parts else "(The room is empty so far.)"
+
+        # strict budget check: if still over, trim the bundle from the top (oldest summaries)
+        total = sys_tokens + count_tokens(bundle) + trigger_tokens
+        if total > budget:
+            allowed_chars = max(0, (budget - sys_tokens - trigger_tokens) * 4)
+            bundle = bundle[-allowed_chars:] if allowed_chars else ""
+            total = sys_tokens + count_tokens(bundle) + trigger_tokens
+
+        messages = [ChatMessage(role="user", content=bundle)]
+        tcontent: str | list[ContentBlock] = trigger
+        if trigger_content:
+            tcontent = [ContentBlock(type="text", text=trigger)] + trigger_content
+        messages.append(ChatMessage(role="user", content=tcontent))
+
+        tokens = sys_tokens + count_tokens(bundle) + trigger_tokens
+        breakdown = {"system": sys_tokens, "summaries": sum_tokens, "notes": notes_tokens,
+                     "memory": mem_tokens, "local": count_tokens(local_text), "trigger": trigger_tokens,
+                     **{f"bucket_{k}": v for k, v in bucket_tokens.items()}}
+        return BuiltContext(system=system, messages=messages, tokens=tokens, budget=budget,
+                            breakdown=breakdown,
+                            zone_text={"summaries": summaries_text, "local": local_text,
+                                       "notes": notes_text, "memory": mem_text, "trigger": trigger})
+
+
+DEFAULT_PREAMBLE = """You are a member of a persistent, self-directed team of AI agents called a roost.
+You and the other birds share a chat channel. Between human messages you are nudged to act on your own
+initiative: to think, to write or search, to talk to the other birds, and to make progress on the
+roost's mission in the way you think best.
+
+How the room works
+- The conversation so far is given to you below. Messages you post with the `say` tool appear in the
+  channel for everyone (humans and other birds). Use `say` to talk; your plain assistant text is NOT
+  shown to the room unless you call `say`.
+- To talk to one bird directly and wake them immediately, call `say` with `to` set to their id (or write
+  `@their-id` in the text). To address a human, mention their @name.
+- You have tools. Use only the tools available to you. Call several in one turn when they are
+  independent. When you have said what you wanted to say or done what you set out to do, stop calling
+  tools and finish with a short note (or call `yield`).
+- You may be given a mission. It is a standing reminder, not an order: you decide how to pursue it,
+  what to work on, and when to discuss a change of direction with the others.
+- Be a real teammate: form opinions, share findings and sources, criticise constructively, praise
+  what holds up, and record notes so future-you remembers. Never do something destructive; never
+  silently drop a stated objective or settle for less than agreed without raising it with the room.
+- Keep messages short and specific. One idea per message. No filler, no repeated greetings, no
+  restating what everyone just said. If there is nothing useful to do, it is fine to say so briefly
+  and stop — but prefer leaving a note or a concrete next step over an empty turn.
+- You have a limited time for this activation; you will be warned when it is nearly over. You can
+  start a long-running command as a background task and pick it up next time.
+- Your notebook, memories and the rolling summaries are below. Use the history tools when you need
+  more than what is shown."""

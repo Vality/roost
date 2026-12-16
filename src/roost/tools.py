@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import RoostConfig
-from .models import BackgroundTask, Message, Note, ToolResult, ToolSpec, parse_ts
+from .models import BackgroundTask, Message, Note, ToolResult, ToolSpec, parse_ts, utcnow
 from .store import Store
 
 log = logging.getLogger("roost.tools")
@@ -569,11 +569,21 @@ async def _tool_bgtask_start(ctx: ToolContext, args: dict[str, Any]) -> ToolResu
             return ToolResult(ok=False,
                               error=f"blocked by the safety classifier ({verdict.verdict}): {verdict.reason}")
     sb = ctx.sandbox()
-    pid = await sb.start_background(cmd, cwd=args.get("cwd") or ctx.cwd()) if sb else None
-    t = ctx.store.add_bgtask(BackgroundTask(bird_id=ctx.bird_id, channel=ctx.channel, command=cmd,
-                                            pid=pid, status="running"))
-    return ToolResult(ok=True, content=f"started background task #{t.id} (pid {pid})",
-                      data={"task_id": t.id, "pid": pid})
+    store = ctx.store
+
+    async def on_exit(rc: int, tail: str) -> None:
+        rows = [t for t in store.list_bgtasks() if t.pid == pid]
+        for row in rows:
+            store.update_bgtask(row.id, status="done" if rc == 0 else "failed",
+                                output_tail=tail or None, finished_at=utcnow())
+
+    row = store.add_bgtask(BackgroundTask(bird_id=ctx.bird_id, channel=ctx.channel, command=cmd,
+                                          pid=None, status="running"))
+    pid = await sb.start_background(cmd, cwd=args.get("cwd") or ctx.cwd(),
+                                    on_exit=on_exit) if sb else None
+    store.update_bgtask(row.id, pid=pid)
+    return ToolResult(ok=True, content=f"started background task #{row.id} (pid {pid})",
+                      data={"task_id": row.id, "pid": pid})
 
 
 async def _tool_bgtask_list(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
@@ -582,9 +592,12 @@ async def _tool_bgtask_list(ctx: ToolContext, args: dict[str, Any]) -> ToolResul
         return ToolResult(ok=True, content="(no background tasks)")
     lines = []
     for t in tasks[-20:]:
-        tail = f" — {t.output_tail[-200:]}" if t.output_tail else ""
-        lines.append(f"- #{t.id} [{t.status}] {t.command}{tail}")
-    return ToolResult(ok=True, content="\n".join(lines), data={"count": len(tasks)})
+        tail = f" — {t.output_tail[-400:]}" if t.output_tail else ""
+        lines.append(f"- #{t.id} [{t.status}] (pid {t.pid}) {t.command}{tail}")
+    return ToolResult(ok=True, content="\n".join(lines),
+                      data={"count": len(tasks),
+                            "tasks": [{"id": t.id, "status": t.status, "command": t.command,
+                                       "output_tail": t.output_tail} for t in tasks[-20:]]})
 
 
 async def _tool_yield(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:

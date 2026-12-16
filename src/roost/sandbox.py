@@ -14,8 +14,10 @@ import logging
 import os
 import shutil
 import signal
+import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from .config import SandboxConfig
 
@@ -124,17 +126,65 @@ class Sandbox:
                              error="timed out" if timed_out else None, timed_out=timed_out,
                              profile=profile)
 
-    async def start_background(self, command: str, cwd: str | None = None) -> int | None:
-        """Start a command in the background (profile none/host), returning its pid."""
+    async def start_background(self, command: str, cwd: str | None = None,
+                               on_exit: Any = None) -> int | None:
+        """Start a command in the background and return its pid.
+
+        The process is detached from the activation (new session) so it keeps running
+        while the bird sleeps. An asyncio watcher waits for it to finish and calls
+        `on_exit(returncode, output_tail)` when the roost provides one (used to update
+        the background_tasks row with status + output). The output is captured into a
+        bounded tail rather than a pipe nobody reads (which would block a chatty
+        command once the pipe buffer fills).
+        """
         workdir = cwd or self.cfg.workdir_root
         Path(workdir).mkdir(parents=True, exist_ok=True)
         argv, env = self.build_command(command, workdir)
         profile = self.effective_profile()
+        # capture output into a temp file next to the workdir so the process never blocks
+        out_path = Path(workdir) / f".roost-bg-{os.getpid()}-{int(time.time() * 1000)}.log"
+        try:
+            out_f = open(out_path, "wb")
+        except OSError:
+            out_f = None
         proc = await asyncio.create_subprocess_exec(
-            *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+            *argv, stdout=out_f if out_f is not None else asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.STDOUT if out_f is not None else asyncio.subprocess.DEVNULL,
+            stdin=asyncio.subprocess.DEVNULL,
             cwd=workdir if profile in ("none", "host") else None, env={**os.environ, **env},
             start_new_session=True)
-        return proc.pid
+        if out_f is not None:
+            out_f.close()
+        pid = proc.pid
+        if on_exit is not None:
+            async def _watch():
+                try:
+                    rc = await proc.wait()
+                    tail = ""
+                    try:
+                        data = out_path.read_bytes()
+                        tail = data[-4000:].decode("utf-8", "replace")
+                    except OSError:
+                        pass
+                    try:
+                        out_path.unlink()
+                    except OSError:
+                        pass
+                    await on_exit(rc, tail)
+                except Exception:
+                    log.debug("bg watcher failed", exc_info=True)
+            asyncio.create_task(_watch())
+        else:
+            # reap the child so it does not become a zombie
+            asyncio.create_task(_reaper(proc))
+        return pid
 
     def describe(self) -> str:
         return f"profile={self.cfg.profile} (effective={self.effective_profile()}), timeout={self.cfg.timeout_seconds}s"
+
+
+async def _reaper(proc: asyncio.subprocess.Process) -> None:
+    try:
+        await proc.wait()
+    except Exception:
+        pass

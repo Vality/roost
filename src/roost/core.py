@@ -246,7 +246,6 @@ class Roost:
     def trigger_prompt(self, bird_id: str, reason: str, trigger_text: str | None = None,
                        source_bird: str | None = None, source_name: str | None = None) -> str:
         """The special prompt presented to a bird for this activation (zone 4)."""
-        bcfg = self.cfg.bird(bird_id)
         last_activity = self.store.get_bird_state(bird_id).last_active_at if self.store.get_bird_state(bird_id) else None
         when = ""
         if last_activity:

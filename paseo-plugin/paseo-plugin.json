@@ -1,0 +1,8 @@
+{
+  "id": "roost",
+  "name": "Roost",
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.13.0"
+  }
+}

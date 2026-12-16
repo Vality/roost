@@ -606,3 +606,23 @@ async def test_say_can_post_to_another_branch():
     assert res.ok and any(m.channel == "work" for m in r.store.list_messages())
     bad = await r.tools.execute("say", {"text": "x", "channel": "nope"}, ctx)
     assert not bad.ok and "unknown channel" in bad.error
+
+
+@pytest.mark.asyncio
+async def test_mcp_allowlist_per_bird():
+    from roost.config import McpServerConfig
+    cfg = default_config()
+    cfg.mcp_servers = [McpServerConfig(name="demo", transport="stdio", command=sys.executable,
+                                       args=["tests/mcp_test_server.py"], purpose="demo")]
+    cfg.classifier = ClassifierConfig(enabled=False)
+    r, _ = make_roost(mcp_servers=cfg.mcp_servers)
+    r.cfg.bird("wren").mcp = ["something-else"]
+    r.store.upsert_bird(r.cfg.bird("wren").to_bird_config())
+    ctx = ToolContext(store=r.store, cfg=r.cfg, bird_id="wren", channel="general", roost=r,
+                      extra={"mcp": r.mcp})
+    res = await r.tools.execute("mcp_list_tools", {"server": "demo"}, ctx)
+    assert not res.ok and "not enabled" in res.error
+    res = await r.tools.execute("mcp_call", {"server": "demo", "tool": "echo", "arguments": {"text": "x"}}, ctx)
+    assert not res.ok
+    # catalogue shows no servers for this bird's allowlist
+    assert r.mcp.catalogue_text(["something-else"]) == ""

@@ -324,3 +324,12 @@ def make_cls():
     cfg = default_config()
     router = ProviderRouter(cfg, fake=FakeProvider())
     return Classifier(cfg.classifier, cfg, router), router
+
+
+def test_openai_thinking_maps_to_reasoning_effort():
+    prov = OpenAIProvider(ProviderConfig(kind="openai", base_url="http://x", api_key="k"))
+    req = ModelRequest(model="m", system="", messages=[ChatMessage(role="user", content="hi")],
+                       thinking="medium")
+    assert prov.build_payload(req)["reasoning_effort"] == "medium"
+    req2 = ModelRequest(model="m", system="", messages=[ChatMessage(role="user", content="hi")], thinking="off")
+    assert "reasoning_effort" not in prov.build_payload(req2)

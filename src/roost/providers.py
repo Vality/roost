@@ -201,6 +201,9 @@ class OpenAIProvider(BaseProvider):
             ]
         if req.temperature is not None:
             payload["temperature"] = req.temperature
+        # per-bird thinking level: OpenAI-compatible reasoning_effort (when supported; ignored otherwise)
+        if req.thinking and req.thinking not in ("off", ""):
+            payload["reasoning_effort"] = req.thinking if req.thinking in ("low", "medium", "high") else "high"
         return payload
 
     def parse_response(self, data: dict[str, Any]) -> ModelTurn:

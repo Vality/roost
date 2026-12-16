@@ -140,7 +140,7 @@ async def test_http_sse_stream_pushes_message(app_client):
 
     r.subscribe(cb)
     async with httpx.AsyncClient(transport=transport, base_url="http://roost") as c:
-        out = (await c.post("/api/messages", json={"text": "stream me"})).json()
+        await c.post("/api/messages", json={"text": "stream me"})
         # wait for the api's own event dispatch (synchronous through subscribers)
         await asyncio.sleep(0.05)
     assert any(e.get("kind") == "message" for e in got)

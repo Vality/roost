@@ -140,6 +140,20 @@ sends `tool_use`/`tool_result` blocks, merges same-role messages, and maps
 parts on both shapes. `ProviderRouter` resolves a model ref (`provider/model`, a
 route name, or a bare id) to a provider and a concrete model id.
 
+## Maintenance
+
+`Roost.maintenance()` runs from the scheduler's loop (at most every 30 s) and is
+directly callable for tests/CLI:
+
+- **Summaries** — `summaries.incremental()` rebuilds the current and previous
+  period for every bucket (hour/day/week/month/year), per channel and for `*`,
+  when `summaries.interval_seconds` has elapsed since the last run.
+- **Memory aging** — `memory.sweep()` marks memories whose decayed strength is
+  below `evict_threshold` as aged out.
+- **Retention** — `retention_days` prunes messages older than the cutoff;
+  `max_log_bytes` then drops the oldest messages in `prune_batch` chunks until the
+  store is under the cap, never touching the newest 50.
+
 ## Safety
 
 Classification is a separate model call (`Classifier.classify`) with its own

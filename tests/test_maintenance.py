@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from roost.config import ClassifierConfig, RetentionConfig, default_config
 from roost.core import Roost
-from roost.models import Memory, Message, ModelTurn, utcnow
+from roost.models import Message, ModelTurn, utcnow
 from roost.providers import FakeProvider
 
 
@@ -30,7 +30,7 @@ async def test_maintenance_rebuilds_summaries_and_ages_memories(tmp_path):
     cfg = r.cfg
     cfg.memory.half_life_hours = 1.0
     r.memory.cfg.half_life_hours = 1.0
-    now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 16, 12, 0, tzinfo=UTC)
     for i in range(4):
         ts = (now - timedelta(minutes=10 - i)).isoformat().replace("+00:00", "Z")
         r.store.add_message(Message(ts=ts, channel="general", author_type="human",
@@ -54,7 +54,7 @@ async def test_maintenance_rebuilds_summaries_and_ages_memories(tmp_path):
 @pytest.mark.asyncio
 async def test_retention_by_days_and_by_size(tmp_path):
     r = make_roost(tmp_path)
-    now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 16, 12, 0, tzinfo=UTC)
     old = (now - timedelta(days=30)).isoformat().replace("+00:00", "Z")
     r.store.add_message(Message(ts=old, channel="general", text="old message"))
     for i in range(5):

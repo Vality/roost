@@ -216,7 +216,6 @@ class AgentRunner:
         max_calls = run_cfg.max_tool_calls_per_activation
 
         for turn_idx in range(max_turns):
-            elapsed = time.monotonic() - started
             remaining = deadline - time.monotonic()
             if cancel.is_set():
                 res.outcome = "cancelled"

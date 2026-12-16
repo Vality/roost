@@ -303,7 +303,7 @@ async def test_runner_mention_triggers_other_bird():
         ModelTurn(text="sparrow here"),
         ModelTurn(text="wren done"),
     ])
-    res = await r.trigger_bird("wren", reason="start")
+    await r.trigger_bird("wren", reason="start")
     await r.wait_background()
     # sparrow got triggered by the mention
     assert any(m.author_id == "sparrow" for m in r.store.list_messages())

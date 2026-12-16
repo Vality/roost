@@ -247,8 +247,6 @@ class Roost:
                        source_bird: str | None = None, source_name: str | None = None) -> str:
         """The special prompt presented to a bird for this activation (zone 4)."""
         bcfg = self.cfg.bird(bird_id)
-        ch = bcfg.channel if bcfg else "general"
-        recent = self.store.list_messages(channel=ch, limit=12)
         last_activity = self.store.get_bird_state(bird_id).last_active_at if self.store.get_bird_state(bird_id) else None
         when = ""
         if last_activity:

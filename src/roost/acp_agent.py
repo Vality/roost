@@ -194,14 +194,13 @@ class RoostAcpAgent:
                     return
                 self._last_emitted_msg_id = mid
                 # put on every session queue; prompt loops filter by channel
-                for sid, q in self._events.items():
+                for _sid, q in self._events.items():
                     try:
                         q.put_nowait(("message", m))
                     except asyncio.QueueFull:
                         pass
             elif ev.get("kind") == "activity":
-                bid = ev.get("bird_id")
-                for sid, q in self._events.items():
+                for _sid, q in self._events.items():
                     try:
                         q.put_nowait(("activity", ev))
                     except asyncio.QueueFull:

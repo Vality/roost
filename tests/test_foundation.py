@@ -152,7 +152,8 @@ def test_init_yaml_roundtrips(tmp_path):
 
 
 def test_bird_validation_and_allows():
-    with pytest.raises(Exception):
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError):
         BirdConfigModel(id="bad id!", name="x")
     b = BirdConfigModel(id="wren", tools=["shell", "say"])
     assert b.allows("shell") and not b.allows("write_file")
@@ -253,3 +254,73 @@ def test_provider_http_error_is_wrapped():
         asyncio.run(prov.turn(ModelRequest(model="m", system="", messages=[ChatMessage(role="user", content="hi")])))
     assert ei.value.status == 500
     asyncio.run(client.aclose())
+
+
+def test_provider_retries_on_429_then_succeeds():
+    """A 429 is retried (with backoff) and the next good response is parsed."""
+    import httpx
+
+    calls = {"n": 0}
+
+    def handler(request):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return httpx.Response(429, text="slow down", headers={"retry-after": "0"})
+        return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": "ok"}}],
+                                         "usage": {"prompt_tokens": 3, "completion_tokens": 1}})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    prov = OpenAIProvider(ProviderConfig(kind="openai", base_url="http://x", api_key="k"), client)
+    req = ModelRequest(model="m", system="", messages=[ChatMessage(role="user", content="hi")], max_tokens=8)
+    # patch the retry base delay so the test is fast
+    import roost.providers as P
+    orig = P._post_with_retry
+    async def fast_retry(client_, url, headers, payload, attempts=4, base_delay=2.0):
+        return await orig(client_, url, headers, payload, attempts=attempts, base_delay=0.0)
+    P._post_with_retry = fast_retry
+    try:
+        turn = asyncio.run(prov.turn(req))
+    finally:
+        P._post_with_retry = orig
+    assert turn.text == "ok" and calls["n"] == 2
+    asyncio.run(client.aclose())
+
+
+def test_provider_gives_up_after_retries():
+    import httpx
+    calls = {"n": 0}
+
+    def handler(request):
+        calls["n"] += 1
+        return httpx.Response(429, text="always slow")
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    prov = OpenAIProvider(ProviderConfig(kind="openai", base_url="http://x", api_key="k"), client)
+    req = ModelRequest(model="m", system="", messages=[ChatMessage(role="user", content="hi")], max_tokens=8)
+    import roost.providers as P
+    orig = P._post_with_retry
+    async def fast_retry(client_, url, headers, payload, attempts=4, base_delay=2.0):
+        return await orig(client_, url, headers, payload, attempts=attempts, base_delay=0.0)
+    P._post_with_retry = fast_retry
+    try:
+        with pytest.raises(ProviderError) as ei:
+            asyncio.run(prov.turn(req))
+    finally:
+        P._post_with_retry = orig
+    assert ei.value.status == 429 and calls["n"] == 4
+    asyncio.run(client.aclose())
+
+
+def test_classifier_prose_fallback_and_ambiguity():
+    cl, _ = make_cls()
+    assert cl._parse("This command is destructive because it deletes files.")[0] == "destructive"
+    assert cl._parse("Looks safe to me.")[0] == "safe"
+    assert cl._parse("safe? destructive? hard to say")[0] == "error"
+    assert cl._parse("lorem ipsum")[0] == "error"
+
+
+def make_cls():
+    from roost.classifier import Classifier
+    cfg = default_config()
+    router = ProviderRouter(cfg, fake=FakeProvider())
+    return Classifier(cfg.classifier, cfg, router), router

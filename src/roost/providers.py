@@ -20,6 +20,9 @@ from .models import ContentBlock, ModelRequest, ModelTurn, ToolCall, Usage
 log = logging.getLogger("roost.providers")
 
 
+RETRYABLE_STATUS = {429, 500, 502, 503, 504}
+
+
 class ProviderError(RuntimeError):
     """Raised when a provider call fails (network, HTTP error, malformed response)."""
 
@@ -124,6 +127,41 @@ class BaseProvider:
         return h
 
 
+async def _post_with_retry(client: httpx.AsyncClient, url: str, headers: dict[str, str],
+                           payload: dict[str, Any], *, attempts: int = 4,
+                           base_delay: float = 2.0) -> httpx.Response:
+    """POST with retry + exponential backoff on rate limits and transient 5xx errors."""
+    import asyncio as _asyncio
+    last_exc: Exception | None = None
+    for i in range(attempts):
+        try:
+            resp = await client.post(url, headers=headers, json=payload)
+        except httpx.HTTPError as exc:
+            last_exc = exc
+            resp = None
+        if resp is not None and resp.status_code not in RETRYABLE_STATUS:
+            return resp
+        if i == attempts - 1:
+            if resp is not None:
+                return resp
+            raise ProviderError(f"provider request failed: {last_exc}") from last_exc
+        # respect Retry-After when the server sends it, else exponential backoff
+        delay = base_delay * (2 ** i)
+        if resp is not None:
+            ra = resp.headers.get("retry-after")
+            if ra:
+                try:
+                    delay = min(30.0, float(ra))
+                except ValueError:
+                    pass
+            log.warning("provider %s (attempt %d/%d); retrying in %.1fs", resp.status_code, i + 1,
+                        attempts, delay)
+        else:
+            log.warning("provider transport error (%s); retrying in %.1fs", last_exc, delay)
+        await _asyncio.sleep(delay)
+    raise ProviderError("provider retries exhausted")
+
+
 # --- OpenAI-compatible -----------------------------------------------------------------
 
 
@@ -192,10 +230,7 @@ class OpenAIProvider(BaseProvider):
         headers = self._headers()
         headers.setdefault("Authorization", f"Bearer {self.cfg.resolved_key()}")
         payload = self.build_payload(req)
-        try:
-            resp = await self._http().post(url, headers=headers, json=payload)
-        except httpx.HTTPError as exc:
-            raise ProviderError(f"provider request failed: {exc}") from exc
+        resp = await _post_with_retry(self._http(), url, headers, payload)
         if resp.status_code >= 400:
             raise ProviderError(f"provider HTTP {resp.status_code}: {resp.text[:300]}",
                                 status=resp.status_code, body=resp.text[:1000])
@@ -302,10 +337,7 @@ class AnthropicProvider(BaseProvider):
         headers.setdefault("x-api-key", self.cfg.resolved_key())
         headers.setdefault("anthropic-version", "2023-06-01")
         payload = self.build_payload(req)
-        try:
-            resp = await self._http().post(url, headers=headers, json=payload)
-        except httpx.HTTPError as exc:
-            raise ProviderError(f"provider request failed: {exc}") from exc
+        resp = await _post_with_retry(self._http(), url, headers, payload)
         if resp.status_code >= 400:
             raise ProviderError(f"provider HTTP {resp.status_code}: {resp.text[:300]}",
                                 status=resp.status_code, body=resp.text[:1000])

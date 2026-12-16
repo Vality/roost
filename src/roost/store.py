@@ -379,9 +379,9 @@ class Store:
         if since:
             sql += " AND period_end>=?"
             params.append(since)
-        sql += " ORDER BY period_start ASC"
+        sql += " ORDER BY period_start DESC" if limit else " ORDER BY period_start ASC"
         if limit:
-            sql += " DESC LIMIT ?"
+            sql += " LIMIT ?"
             params.append(limit)
         rows = self._query(sql, params)
         if limit:

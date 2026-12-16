@@ -1,0 +1,301 @@
+"""Roost CLI: serve, acp, status, send, run, repl, init."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import logging
+import sys
+from pathlib import Path
+from typing import Any
+
+from .config import RoostConfig, init_config_yaml, load_config
+from .core import Roost
+
+log = logging.getLogger("roost.cli")
+
+
+def _setup_logging(level: str) -> None:
+    logging.basicConfig(level=getattr(logging, level.upper(), logging.INFO),
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+                        stream=sys.stderr)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="roost", description="Roost — a persistent team of LLM agents in a chat room")
+    p.add_argument("--config", "-c", default="roost.yaml", help="path to roost.yaml (default: ./roost.yaml)")
+    p.add_argument("--log-level", default="INFO")
+    sub = p.add_subparsers(dest="command")
+
+    sp = sub.add_parser("init", help="write a starter roost.yaml")
+    sp.add_argument("path", nargs="?", default="roost.yaml")
+
+    sp = sub.add_parser("serve", help="run the HTTP API server (REST + SSE + WebSocket)")
+    sp.add_argument("--host", default=None)
+    sp.add_argument("--port", type=int, default=None)
+
+    sub.add_parser("acp", help="run the ACP stdio endpoint")
+
+    sp = sub.add_parser("status", help="print the room and bird status")
+    sp.add_argument("--json", action="store_true")
+
+    sp = sub.add_parser("send", help="post a message to a running server")
+    sp.add_argument("text", nargs="+")
+    sp.add_argument("--url", default=None)
+    sp.add_argument("--token", default=None)
+    sp.add_argument("--channel", default="general")
+
+    sp = sub.add_parser("run", help="one-shot: start an in-process room, trigger a bird, print the feed")
+    sp.add_argument("text", nargs="?")
+    sp.add_argument("--bird", "-b", default=None)
+    sp.add_argument("--seconds", type=float, default=None)
+
+    sp = sub.add_parser("repl", help="interactive feed in the terminal (talks to a running server or in-process)")
+    sp.add_argument("--url", default=None)
+    sp.add_argument("--token", default=None)
+    sp.add_argument("--channel", default="general")
+    sp.add_argument("--local", action="store_true", help="run in-process instead of talking to a server")
+
+    sp = sub.add_parser("doctor", help="print the effective configuration and environment checks")
+    sp.add_argument("--json", action="store_true")
+
+    return p
+
+
+# --- helpers ---------------------------------------------------------------------------
+
+
+def make_roost(config_path: str | None) -> Roost:
+    cfg = load_config(config_path)
+    r = Roost(cfg)
+    # persisted mission overrides the config file's mission
+    saved = r.store.kv_get("mission")
+    if saved is not None:
+        r.cfg.mission = saved
+    r._refresh_builder()
+    return r
+
+
+def _base_url(cfg: RoostConfig) -> str:
+    host = cfg.server.host if cfg.server.host not in ("0.0.0.0", "::") else "127.0.0.1"
+    return f"http://{host}:{cfg.server.port}"
+
+
+# --- commands --------------------------------------------------------------------------
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    path = Path(args.path)
+    if path.exists():
+        print(f"{path} already exists; not overwriting.")
+        return 1
+    path.write_text(init_config_yaml())
+    print(f"wrote {path}")
+    return 0
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    import uvicorn
+    from .api import create_app
+    roost = make_roost(args.config)
+    app = create_app(roost)
+    host = args.host or roost.cfg.server.host
+    port = args.port or roost.cfg.server.port
+
+    @app.on_event("startup")
+    async def _startup():
+        await roost.start()
+
+    @app.on_event("shutdown")
+    async def _shutdown():
+        await roost.stop()
+
+    print(f"Roost serving on http://{host}:{port}  (birds: {', '.join(b.id for b in roost.cfg.birds)})",
+          file=sys.stderr)
+    uvicorn.run(app, host=host, port=port, log_level=args.log_level.lower())
+    return 0
+
+
+def cmd_acp(args: argparse.Namespace) -> int:
+    from .acp_agent import run_acp_stdio
+    roost = make_roost(args.config)
+
+    async def _main():
+        await roost.start()
+        try:
+            await run_acp_stdio(roost)
+        finally:
+            await roost.stop()
+
+    # never print to stdout: ACP uses it for JSON-RPC
+    logging.basicConfig(level=getattr(logging, args.log_level.upper(), logging.INFO),
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s", stream=sys.stderr)
+    try:
+        asyncio.run(_main())
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    roost = make_roost(args.config)
+    info = roost.room_info()
+    if args.json:
+        print(json.dumps(info, indent=2, default=str))
+        return 0
+    print(f"Roost '{info['name']}'  mode={info['mode']}  running={info['running']}  "
+          f"paused_all={info['paused_all']}")
+    print(f"mission: {info['mission'] or '(none)'}")
+    print(f"messages: {info['message_count']}")
+    for b in info["birds"]:
+        h = b.get("health") or {}
+        mark = "ok" if h.get("healthy") else f"! {h.get('reason')}"
+        print(f"  - {b['name']:<10} [{b['id']:<10}] role={b['role']:<8} model={b['model']:<24} "
+              f"state={b['state']:<9} {mark}")
+        if b.get("intent"):
+            print(f"      doing: {b['intent']}")
+    return 0
+
+
+def cmd_send(args: argparse.Namespace) -> int:
+    import httpx
+    cfg = load_config(args.config)
+    url = args.url or _base_url(cfg)
+    token = args.token or cfg.server.resolved_token()
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    text = " ".join(args.text)
+    r = httpx.post(f"{url}/api/messages", headers=headers,
+                   json={"text": text, "channel": args.channel}, timeout=30.0)
+    if r.status_code >= 400:
+        print(f"HTTP {r.status_code}: {r.text[:300]}", file=sys.stderr)
+        return 1
+    out = r.json()
+    if out.get("reply"):
+        print(out["reply"])
+    elif out.get("message"):
+        print(f"posted #{out['message']['id']} (triggered: {', '.join(out.get('triggered') or []) or 'none'})")
+    return 0
+
+
+async def _run_oneshot(roost: Roost, text: str | None, bird: str | None, seconds: float | None) -> int:
+    await roost.start()
+    try:
+        if text:
+            out = await roost.post_message(text)
+            if out.get("reply"):
+                print(out["reply"])
+            triggered = out.get("triggered") or []
+            if not triggered and bird:
+                await roost.trigger_bird(roost.commands._resolve_bird(bird) or bird, reason="command",
+                                         trigger_text=text)
+        elif bird:
+            bid = roost.commands._resolve_bird(bird) or bird
+            await roost.trigger_bird(bid, reason="command", trigger_text="")
+        else:
+            # no explicit target: one scheduler pass
+            await roost.scheduler.run_once()
+        await asyncio.sleep(0.1)
+        deadline = asyncio.get_event_loop().time() + (seconds or max(30.0, roost.cfg.run.activation_seconds * 2))
+        while asyncio.get_event_loop().time() < deadline:
+            await roost.wait_background()
+            if roost.scheduler._in_flight:
+                await asyncio.gather(*list(roost.scheduler._in_flight), return_exceptions=True)
+            if roost.scheduler._in_flight or roost._bg_tasks:
+                continue
+            break
+        for m in roost.store.list_messages(limit=50):
+            print(f"[{m.ts}] {m.author_name}: {m.text}")
+    finally:
+        await roost.stop()
+    return 0
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    roost = make_roost(args.config)
+    return asyncio.run(_run_oneshot(roost, args.text, args.bird, args.seconds))
+
+
+async def _repl_local(roost: Roost, channel: str) -> int:
+    await roost.start()
+    loop = asyncio.get_running_loop()
+    last = roost.store.message_watermark()
+
+    async def printer():
+        nonlocal last
+        while True:
+            rows = roost.store.list_messages(channel=channel, since_id=last)
+            for m in rows:
+                print(f"\n[{m.ts}] {m.author_name}: {m.text}")
+                last = max(last, m.id or 0)
+            await asyncio.sleep(0.5)
+
+    ptask = asyncio.create_task(printer())
+    try:
+        while True:
+            line = await loop.run_in_executor(None, sys.stdin.readline)
+            if not line:
+                break
+            line = line.strip()
+            if not line:
+                continue
+            if line in ("/quit", "/exit"):
+                break
+            out = await roost.post_message(line, channel=channel)
+            if out.get("reply"):
+                print(f"\n[roost] {out['reply']}")
+    finally:
+        ptask.cancel()
+        await roost.stop()
+    return 0
+
+
+def cmd_repl(args: argparse.Namespace) -> int:
+    if args.local:
+        roost = make_roost(args.config)
+        return asyncio.run(_repl_local(roost, args.channel))
+    from .repl_remote import repl_remote
+    cfg = load_config(args.config)
+    url = args.url or _base_url(cfg)
+    token = args.token or cfg.server.resolved_token()
+    return asyncio.run(repl_remote(url, token, args.channel))
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    cfg = load_config(args.config)
+    import shutil
+    checks = {
+        "config_path": str(Path(args.config).resolve()),
+        "store_path": cfg.store_path,
+        "default_model": cfg.default_model,
+        "default_provider": cfg.default_provider,
+        "provider_base_url": cfg.get_provider().base_url,
+        "context_size": cfg.context_size_for(None),
+        "prompt_budget_tokens": cfg.budget_tokens_for(None),
+        "sandbox_profile": cfg.sandbox.profile,
+        "tools": {"bwrap": bool(shutil.which("bwrap")), "systemd-nspawn": bool(shutil.which("systemd-nspawn"))},
+        "birds": [b.id for b in cfg.birds],
+    }
+    print(json.dumps(checks, indent=2))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not args.command:
+        parser.print_help()
+        return 0
+    _setup_logging(args.log_level)
+    fn = {
+        "init": cmd_init, "serve": cmd_serve, "acp": cmd_acp, "status": cmd_status,
+        "send": cmd_send, "run": cmd_run, "repl": cmd_repl, "doctor": cmd_doctor,
+    }.get(args.command)
+    if fn is None:
+        parser.print_help()
+        return 1
+    return fn(args)
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

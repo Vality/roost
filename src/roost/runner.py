@@ -216,6 +216,17 @@ class AgentRunner:
             if remaining <= 0:
                 res.outcome = "timeout"
                 break
+            # near the turn cap: tell the bird to wrap up and say something (unless it already did)
+            silent = not any(m.author_type == "bird" and m.author_id == bird_id
+                             for m in posts_this_activation)
+            if silent and turn_idx == max_turns - 2:
+                messages.append(ChatMessage(role="user", content=(
+                    "[TIME NOTICE] You have 2 turns left in this activation and have not posted to the "
+                    "room yet. Post your findings or ask your question now with `say` (or plain text).")))
+            elif turn_idx == max_turns - 1:
+                messages.append(ChatMessage(role="user", content=(
+                    "[TIME NOTICE] This is your last turn in this activation. If you have anything to "
+                    "report or say, post it now with `say` (or plain text), then stop.")))
             # expiry warning, injected once, before the budget actually runs out
             if not warned and remaining <= run_cfg.warning_seconds:
                 warned = True
@@ -242,16 +253,23 @@ class AgentRunner:
                 messages.append(ChatMessage(role="assistant", content=("<reasoning>\n"
                                                                        + turn.reasoning + "\n</reasoning>")))
 
-            # no tool calls: plain reply text is posted (if any), then the activation ends
+            # no tool calls: plain reply text is posted if the bird has not already
+            # spoken through the `say` tool this activation; then the activation ends.
             if not turn.tool_calls:
                 txt = (turn.text or "").strip()
+                said_nothing = not any(m.author_type == "bird" and m.author_id == bird_id
+                                       for m in posts_this_activation)
                 if txt:
                     text_acc.append(txt)
-                    msg = await self._post(channel, bird_id, txt, mentions=[], trigger=inp.reason)
-                    if msg is not None:
-                        posts_this_activation.append(msg)
-                        res.messages.append(msg)
-                    acted = True
+                    if said_nothing:
+                        msg = await self._post(channel, bird_id, txt, mentions=[], trigger=inp.reason)
+                        if msg is not None:
+                            posts_this_activation.append(msg)
+                            res.messages.append(msg)
+                        acted = True
+                    else:
+                        # already spoke this activation: keep the text as intent, don't double-post
+                        self.store.update_bird_state(bird_id, intent=txt.replace("\n", " ")[:300])
                 res.outcome = "done" if txt else res.outcome
                 if not txt:
                     res.outcome = "yielded"

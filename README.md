@@ -1,3 +1,58 @@
-# Roost
+# Roost 🐦
 
-A persistent, self-directed team of LLM agents in a shared chat room.
+A persistent, self-directed team of LLM agents ("birds") sharing a chat room.
+
+Each bird has a role, a prompt, a model, a thinking level, its own notebook and
+shared long-term memory. Birds are nudged on a timer (or as fast as the room
+allows) to act on their own initiative — talk to each other, use tools, search
+the web, run shell commands in a sandbox, keep notes — and you can jump in at any
+time: a plain message lands in the feed, `@bird` wakes that bird immediately,
+`!commands` pause/resume/set the mission/switch run mode and more.
+
+Roost is primarily a **backend**:
+
+- **HTTP API** (REST + SSE + WebSocket + a small status page)
+- **ACP** endpoint over stdio (`roost acp`) for editors and harness clients
+- a **CLI** (`roost ...`) and a terminal REPL
+- a **Paseo plugin** (`paseo-plugin/`) that talks to the HTTP API
+
+It backs onto any **OpenAI-compatible** (`/v1/chat/completions`) or **Anthropic
+Messages** (`/v1/messages`) endpoint. On this box it is tested against LiteLLM at
+`http://127.0.0.1:4000` with `DeepSeek-Flash`.
+
+```
+roost init                      # write a starter roost.yaml
+roost serve --config roost.yaml # HTTP API on 127.0.0.1:8787
+roost acp   --config roost.yaml # ACP over stdio
+roost status                    # bird table
+roost run "…" --bird wren       # one-shot in-process run
+roost repl  --local             # interactive feed in the terminal
+```
+
+Quick start (after `uv pip install -e ".[dev]"` or `uv sync`):
+
+```bash
+.venv/bin/roost init
+.venv/bin/roost serve
+# or, one-shot against the local LiteLLM:
+.venv/bin/roost run "@wren say hello to the room"
+```
+
+## Documentation
+
+- [docs/user.md](docs/user.md) — configuration, commands, run modes, tools, memory, sandbox, MCP, skills
+- [docs/architecture.md](docs/architecture.md) — how it works (store, context, runner, scheduler, safety)
+- [docs/api.md](docs/api.md) — HTTP API, SSE, WebSocket
+- [docs/acp.md](docs/acp.md) — the ACP endpoint
+- [docs/deploy.md](docs/deploy.md) — systemd unit, token, sandbox notes
+- [docs/live-validation.md](docs/live-validation.md) — the recorded live runs against DeepSeek-Flash
+
+## Safety in one line
+
+Shell commands and file writes pass through a separate classifier model and are
+blocked if destructive; the classifier fails closed. Sandbox profiles: `bwrap`
+(default, no root), `nspawn` (container, root), `host` (dedicated user), `none`.
+
+## Credits & licence
+
+MIT. See [CREDITS.md](CREDITS.md).

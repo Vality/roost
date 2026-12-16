@@ -40,10 +40,15 @@ class ToolContext:
         return self.cfg.bird(self.bird_id)
 
     def cwd(self) -> str | None:
+        """The working directory for shell/file tools: bird cwd > channel cwd > sandbox root."""
         b = self.bird
         if b and b.cwd:
             return b.cwd
-        return self.cfg.channel_cwd(self.channel)
+        ch = self.cfg.channel_cwd(self.channel)
+        if ch:
+            return ch
+        sb = self.sandbox()
+        return sb.cfg.workdir_root if sb is not None else None
 
     def sandbox(self):
         return self.extra.get("sandbox")
@@ -187,9 +192,12 @@ async def _tool_say(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     if ctx.roost is not None:
         for mid in resolved:
             if any(r["id"] == mid for r in ctx.store.list_bird_rows()) and mid != ctx.bird_id:
-                await ctx.roost.trigger_bird(mid, reason="mentioned", trigger_text=text,
-                                             source_bird=ctx.bird_id)
-                triggered.append(mid)
+                # fire the mentioned bird immediately but do not block this activation on it;
+                # the anti-ping-pong guard may skip the trigger (the message stays in the feed)
+                task = ctx.roost.spawn_trigger(mid, reason="mentioned", trigger_text=text,
+                                               source_bird=ctx.bird_id)
+                if task is not None:
+                    triggered.append(mid)
     return ToolResult(ok=True, content=f"posted message #{msg.id}" +
                       (f"; triggered {', '.join(triggered)}" if triggered else ""),
                       data={"message_id": msg.id, "mentions": resolved, "triggered": triggered})

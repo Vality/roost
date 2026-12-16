@@ -29,6 +29,9 @@ def make_roost(script=None, default=None, **cfg_kw) -> tuple[Roost, FakeProvider
     cfg.store_path = ":memory:"
     cfg.sandbox = SandboxConfig(profile="none", timeout_seconds=10)
     cfg.classifier = ClassifierConfig(enabled=False)
+    cfg.run.default_interval_seconds = 3600  # keep the scheduler quiet unless a test opts in
+    for b in cfg.birds:
+        b.nudge = {}
     for k, v in cfg_kw.items():
         setattr(cfg, k, v)
     fake = FakeProvider(script=script, default=default)
@@ -438,6 +441,7 @@ async def test_scheduler_timer_and_fast_due():
     frozen = r.scheduler._now() + 0.01
     assert r.scheduler.due(now=frozen) == []
     # after the interval, due again
+    r.cfg.run.min_interval_seconds = 0.0
     for b in r.cfg.birds:
         b.nudge = {"interval": 0.0}
     assert len(await r.scheduler.run_once()) >= 1
@@ -471,7 +475,7 @@ async def test_scheduler_alternating_and_time_blocked():
     assert len(set(picks[:3])) == 3  # round robin covers every bird
     r.mode = "time_blocked"
     r.cfg.run.turn_seconds = 10.0
-    r.cfg.run.default_interval_seconds = 0.0
+    r.cfg.run.default_interval_seconds = 5.0
     r.scheduler._last_nudge.clear()
     r.scheduler._block_owner = None
     first = r.scheduler.due(now=1.0)

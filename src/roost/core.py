@@ -73,6 +73,8 @@ class Roost:
         from .auth import AuthManager
         self.auth = AuthManager(self.store, self.cfg)
         self._identities: dict[str, Identity] = {}  # session token -> identity (in-memory)
+        from .shifts import ShiftManager
+        self.shifts = ShiftManager(self.store, self.cfg.shifts)
         self.web = WebClient()
         self.tools: ToolRegistry = default_tools()
         self.detector = DegeneracyDetector(window=self.cfg.run.degenerate_window,
@@ -328,7 +330,13 @@ class Roost:
                     "first concrete step — or if there is nothing yet, raise a question or set a first "
                     "objective of your own.")
         # nudge
-        return (f"You are being nudged by the roost's scheduler to act on your own initiative.{when} "
+        shift_line = ""
+        if self.shifts.enabled:
+            d = self.shifts.describe()
+            if d:
+                shift_line = f" {d}"
+        return (f"You are being nudged by the roost's scheduler to act on your own initiative.{when}"
+                f"{shift_line} "
                 "Read the room above and decide whether there is something useful to do, something to "
                 "say to the other birds, something to note, or a question to ask. You are not obliged "
                 "to chase the mission directly, and you may pursue your own objectives within the "
@@ -372,6 +380,17 @@ class Roost:
         if not self.store.get_bird_row(bird_id):
             return ActivationResult(bird_id=bird_id, activated=False, outcome="error",
                                     error=f"unknown bird {bird_id!r}")
+        # shifts: a bird that is not on the active shift waits (its input is queued and
+        # delivered when its shift starts — see ShiftManager and the scheduler)
+        if (self.shifts.enabled and reason in ("mentioned", "command", "human")
+                and not self.shifts.is_active_bird(bird_id)):
+            row = self.store.get_bird_row(bird_id)
+            n = self.shifts.enqueue(bird_id, row["channel"] if row else "general",
+                                    trigger_text or "", reason=reason,
+                                    source=source_bird, source_name=source_name)
+            await self._emit_event("shift_queued", bird_id, reason=reason, queue_id=n)
+            return ActivationResult(bird_id=bird_id, activated=False, outcome="queued",
+                                    error=f"{bird_id} is not on the active shift; queued")
         if reason == "mentioned" and not _guarded:
             ok, why = self._mention_guard(bird_id, source_bird)
             if not ok:
@@ -539,6 +558,7 @@ class Roost:
             "running": self.scheduler.running,
             "paused_all": self.is_paused_all(),
             "scheduler": self.scheduler.status(),
+            "shifts": self.shifts.status(),
             "default_model": self.cfg.default_model,
             "humans": self.cfg.humans,
             "channels": [{"id": c.id, "name": c.display_name(), "cwd": c.cwd,
@@ -639,6 +659,43 @@ class Roost:
                 self.store.add_event("prune", None, count=pruned)
         out["store_bytes"] = self.store.size_bytes()
         return out
+
+    # --- shifts -------------------------------------------------------------------------
+
+    async def run_election(self, timeout_per_bird: float | None = None) -> dict[str, Any]:
+        """Run an election: every bird votes on its own model, without communication,
+        over a long span, **sequentially** (one bird — and so one model — at a time).
+
+        Each bird gets a single `election` activation whose only job is to call
+        `shift_vote` with its choice. Votes are tallied and the winner becomes the next
+        shift. Returns {winner, tally, votes, order}.
+        """
+        if not self.shifts.enabled:
+            return {"ok": False, "error": "shifts are not enabled"}
+        self.shifts.start_vote("election")
+        order = self.shifts.election_plan()
+        tallied = 0
+        for bid in order:
+            if not self.store.get_bird_row(bid):
+                continue
+            prompt = ("ELECTION: The roost is choosing which shift goes next. Vote on your own "
+                      "for the shift you think should run next — do not talk to the other birds. "
+                      "Call the `shift_vote` tool once with your chosen shift id (or your own shift) "
+                      "and then `yield`. Current shifts: "
+                      + "; ".join(f"{s.id} [{', '.join(s.birds)}]" for s in self.cfg.shifts.shifts))
+            res = await self.trigger_bird(bid, reason="election", trigger_text=prompt,
+                                          run_in_background=False, force=True)
+            tallied += 1 if getattr(res, "activated", False) else 0
+            _ = timeout_per_bird
+        vs = self.shifts.vote_state()
+        winner = self.shifts.close_vote()
+        if winner:
+            try:
+                await self.scheduler.deliver_shift_queue()
+            except Exception:
+                log.exception("queue delivery after election failed")
+        return {"ok": True, "winner": winner, "tally": self.shifts.tally(vs) if vs.votes else {},
+                "votes": len(vs.votes), "order": order, "activated": tallied}
 
     # --- task board -----------------------------------------------------------------------
 

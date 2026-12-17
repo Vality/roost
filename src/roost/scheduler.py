@@ -72,6 +72,9 @@ class Scheduler:
                     return False, "cooldown"
             except Exception:
                 pass
+        # shifts: only the active shift's birds may be nudged
+        if self.roost.shifts.enabled and not self.roost.shifts.is_active_bird(bird_id):
+            return False, "off shift"
         return True, "ok"
 
     def due(self, now: float | None = None) -> list[str]:
@@ -131,6 +134,14 @@ class Scheduler:
         """One scheduler step: nudge every bird that is due. Returns the nudged ids."""
         if not self.running and self._task is None and not getattr(self, "_manual", False):
             return []
+        # shifts: rotate / open a vote / elect when due, then deliver the queue for the new shift
+        if self.roost.shifts.enabled:
+            try:
+                new_shift = self.roost.shifts.maybe_rotate()
+                if new_shift:
+                    await self.deliver_shift_queue()
+            except Exception:
+                log.exception("shift handling failed")
         now = self._now()
         ids = self.due(now)
         # bound concurrency
@@ -146,6 +157,47 @@ class Scheduler:
         if sent and self.roost.mode in ("timer", "concurrent", "fast"):
             await self.roost.emit("nudged", birds=sent, mode=self.roost.mode)
         return sent
+
+    async def deliver_shift_queue(self) -> int:
+        """Deliver queued inputs to the birds of the currently active shift.
+
+        Called when a shift becomes active: each queued trigger for a bird on shift is
+        fired now (as a `mentioned`/`command` activation), then removed from the queue.
+        """
+        shifts = self.roost.shifts
+        if not shifts.enabled:
+            return 0
+        sh = shifts.active_shift()
+        if sh is None:
+            return 0
+        delivered = 0
+        for bid in list(sh.birds):
+            rows = shifts.take_pending(bid)
+            for r in rows:
+                delivered += 1
+                task = asyncio.create_task(self.roost.trigger_bird(
+                    bid, reason=r.get("reason") or "mentioned", trigger_text=r.get("text") or "",
+                    source_bird=r.get("source"), source_name=r.get("source_name")))
+                self._in_flight.add(task)
+                task.add_done_callback(self._in_flight.discard)
+        if delivered:
+            await self.roost.emit("shift_queue_delivered", shift=sh.id, count=delivered)
+        return delivered
+
+    async def change_shift(self, shift_id: str | None = None) -> str | None:
+        """Force a shift change now (by id, or rotate to the next), then deliver the queue."""
+        shifts = self.roost.shifts
+        if not shifts.enabled:
+            return None
+        if shift_id is None:
+            new = shifts.rotate()
+        else:
+            if shifts.shift(shift_id) is None:
+                raise ValueError(f"unknown shift {shift_id!r}")
+            shifts._activate(shift_id, reason="command")
+            new = shift_id
+        await self.deliver_shift_queue()
+        return new
 
     # --- lifecycle --------------------------------------------------------------------
 

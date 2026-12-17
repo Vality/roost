@@ -709,12 +709,18 @@ class Roost:
         """
         if not self.shifts.enabled:
             return {"ok": False, "error": "shifts are not enabled"}
+        import time as _time
+        span = float(self.cfg.shifts.election_span_seconds)
+        deadline = _time.monotonic() + span if span > 0 else None
         self.shifts.start_vote("election")
         order = self.shifts.election_plan()
         tallied = 0
         for bid in order:
             if not self.store.get_bird_row(bid):
                 continue
+            if deadline is not None and _time.monotonic() >= deadline:
+                log.warning("election span (%.0fs) exhausted before %s could vote", span, bid)
+                break
             prompt = ("ELECTION: The roost is choosing which shift goes next. Vote on your own "
                       "for the shift you think should run next — do not talk to the other birds. "
                       "Call the `shift_vote` tool once with your chosen shift id (or your own shift) "

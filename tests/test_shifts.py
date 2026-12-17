@@ -413,3 +413,31 @@ async def test_shift_clock_is_in_every_trigger_reason_not_only_nudges():
         await r.trigger_bird("wren", reason=reason, **kwargs)
         prompt = fake.calls[-1].messages[-1].text()
         assert "next shift in" in prompt, reason
+
+
+@pytest.mark.asyncio
+async def test_election_policy_is_driven_by_the_scheduler_when_the_block_ends():
+    """With policy `election`, an expired block starts an election automatically; birds
+    vote sequentially and the winner is activated."""
+    r, fake = make_roost(policy="election")
+    r.cfg.run.activation_seconds = 10
+    r.cfg.classifier.enabled = False
+
+    def turn(req):
+        return ModelTurn(tool_calls=[ToolCall(id="v", name="shift_vote",
+                                              arguments={"shift": "night"})],
+                         stop_reason="tool_use")
+    fake.default = turn
+    # expire the day shift's block
+    r.shifts._activate("day", now=datetime.now(UTC) - timedelta(seconds=4000))
+    assert r.shifts.election_due()
+    r.scheduler._manual = True
+    r.scheduler._in_flight = set()
+    # one tick launches the election in the background (it is tracked in _in_flight)
+    await r.scheduler.tick()
+    assert any(t for t in r.scheduler._in_flight)
+    await r.wait_background()
+    # the election ran, the winner is active and the self-election rule did not apply
+    assert r.shifts.active_id() == "night"
+    # no election loops forever: once the new block is fresh, election_due is false
+    assert not r.shifts.election_due()

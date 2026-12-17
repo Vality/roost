@@ -161,11 +161,37 @@ knob is dead), and "reuse an existing harness". The one missing item is the stre
 10. **Chat-client bridge** (stretch, explicitly a non-goal in the BRD) and a short design
     note on the "reuse an existing harness" decision.
 
+## Security scan (summary — full note in `docs/security-scan-auth.md`)
+
+A read-only audit of the auth surface found two **Critical**, three **High**, four
+**Medium** and ten **Low** items, all re-verified against the code:
+
+- **C1** first `!login` / `/api/login` on an empty users table mints an admin, and
+  `/api/login` ignores `server.token`.
+- **C2** the operator key is accepted from `?token=` and written to the uvicorn access log.
+- **H1** sessions are unbounded, never expire, and logout does not delete them; the WS
+  key uses `id(ws)`.
+- **H2** ACP `initialize` meta `osUser`/`user` is trusted and creates an authenticated
+  identity (spoofable over stdio).
+- **H3** `/api/setup/save` (and `!setup save <path>`) lets an operator write an arbitrary
+  path as the roost user.
+- **L6** `read_file` is not confined to the working directory — this undermines the SSH
+  borrow promise (the key path is readable by the roost user).
+- **L10** `POST /api/messages` accepts `author_type: "system"`, which skips the read-only
+  gate and lets an anonymous viewer post and @mention birds.
+
 ## Recommendation
 
 `v0.2.0` is a fair tag for the feature set as delivered — round 2 is complete, round 1
-is complete for the core product, and all tests are green. Before calling it a release
-worth showing off, do a short hardening sprint covering items 1–4 (auth hardening, wire
-dead config, MCP gating, per-tool permissions) plus 5–6 if time allows; tag the result
-`v0.2.1` (or `v0.3.0`). The stretch chat bridge is a separate decision — it is the only
-missing item and was declared out of scope in the BRD.
+is complete for the core product, and all tests are green. **Do not call it a release
+worth showing off until the security Critical/High items (C1, C2, H1, H2, H3) are fixed**;
+they are small, local changes. A short hardening sprint covering:
+
+1. the Security Critical/High items + L10 + L6 (containment),
+2. wire or remove the dead config (`gate_tools`, `Tool.gated`, budget knobs),
+3. gate `mcp_call` through the classifier,
+4. per-tool permissions in `ToolRegistry.execute`,
+
+then tag `v0.2.1` (or `v0.3.0`). Items 5–6 from the gap list (sandbox `user`/`desktop`,
+systemd install) can follow. The stretch chat bridge is a separate decision — it is the
+only missing item and was declared out of scope in the BRD.

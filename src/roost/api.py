@@ -74,6 +74,11 @@ class TaskNoteIn(BaseModel):
     author: str | None = None
 
 
+class LoginIn(BaseModel):
+    name: str | None = None
+    password: str
+
+
 class ClassifyIn(BaseModel):
     action: str
     action_kind: str = "shell"
@@ -203,20 +208,74 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
                        allow_methods=["*"], allow_headers=["*"])
 
     token = roost.cfg.server.resolved_token()
+    #: when a token is configured, callers without one are rejected outright (legacy
+    #: behaviour). When none is configured, anonymous callers are readers (viewer role).
+    require_token = bool(token)
+
+    def current_identity(authorization: str | None = Header(default=None),
+                         x_roost_token: str | None = Header(default=None),
+                         token_q: str | None = Query(default=None, alias="token"),
+                         x_roost_session: str | None = Header(default=None, alias="X-Roost-Session"),
+                         ) -> Any:
+        """Resolve the caller's Identity: operator key -> session -> anonymous viewer."""
+        ident = roost.identity_from_request(authorization=authorization, x_roost_token=x_roost_token,
+                                            token_q=token_q, session_key=x_roost_session)
+        if require_token and not ident.authenticated:
+            raise HTTPException(status_code=401, detail="invalid or missing token")
+        return ident
+
+    def need(capability: str):
+        """Dependency factory: require a capability (view/post/control/approve/admin)."""
+        def dep(identity: Any = Depends(current_identity)) -> Any:
+            if not identity.can(capability):
+                from .auth import CAP_MIN_ROLE
+                raise HTTPException(status_code=403,
+                                    detail=f"this action needs the {CAP_MIN_ROLE.get(capability, 'admin')} "
+                                           f"role; you are `{identity.name}` ({identity.role}). "
+                                           "Sign in with !login or connect with a key.")
+            return identity
+        return dep
 
     def check_token(authorization: str | None = Header(default=None),
                     x_roost_token: str | None = Header(default=None),
                     token_q: str | None = Query(default=None, alias="token")) -> None:
-        if not token:
+        """Read access dependency (legacy name kept): token required only when configured."""
+        if not require_token:
             return
-        supplied = None
-        if authorization and authorization.lower().startswith("bearer "):
-            supplied = authorization.split(None, 1)[1]
-        supplied = supplied or x_roost_token or token_q
-        if supplied != token:
-            raise HTTPException(status_code=401, detail="invalid or missing token")
+        current_identity(authorization, x_roost_token, token_q)
 
     # --- health & info ------------------------------------------------------------------
+
+    @app.get("/api/whoami")
+    async def whoami(identity: Any = Depends(current_identity)) -> dict[str, Any]:
+        return {"identity": identity.to_dict()}
+
+    @app.post("/api/login")
+    async def api_login(body: LoginIn) -> dict[str, Any]:
+        """Verify a name+password, discard it, and return a session id + the identity.
+
+        The password is not logged, not stored, and not echoed. A first login enrols
+        the name as a `member` (or checks the existing salted hash).
+        """
+        import secrets as _secrets
+        name = body.name or "operator"
+        ident = roost.auth.login_password(name, body.password)
+        if ident is None:
+            roost.store.add_event("login_failed", None, user=name[:64])
+            raise HTTPException(status_code=401, detail="login failed")
+        sid = _secrets.token_urlsafe(24)
+        roost.bind_identity(sid, ident)
+        roost.store.add_event("login_ok", None, user=ident.name, role=ident.role)
+        return {"ok": True, "session": sid, "identity": ident.to_dict()}
+
+    @app.post("/api/logout")
+    async def api_logout(identity: Any = Depends(current_identity),
+                         x_roost_session: str | None = Header(default=None, alias="X-Roost-Session")
+                         ) -> dict[str, Any]:
+        from .auth import ANONYMOUS
+        if x_roost_session:
+            roost.bind_identity(x_roost_session, ANONYMOUS)
+        return {"ok": True, "identity": ANONYMOUS.to_dict()}
 
     @app.get("/api/health")
     async def health() -> dict[str, Any]:
@@ -243,19 +302,19 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
             raise HTTPException(404, "no such bird")
         return info
 
-    @app.post("/api/birds/{bird_id}/pause", dependencies=[Depends(check_token)])
+    @app.post("/api/birds/{bird_id}/pause", dependencies=[Depends(need("control"))])
     async def bird_pause(bird_id: str) -> dict[str, Any]:
         if not roost.pause_bird(bird_id):
             raise HTTPException(404, "no such bird")
         return {"ok": True, "bird": roost.bird_info(bird_id)}
 
-    @app.post("/api/birds/{bird_id}/resume", dependencies=[Depends(check_token)])
+    @app.post("/api/birds/{bird_id}/resume", dependencies=[Depends(need("control"))])
     async def bird_resume(bird_id: str) -> dict[str, Any]:
         if not roost.resume_bird(bird_id):
             raise HTTPException(404, "no such bird")
         return {"ok": True, "bird": roost.bird_info(bird_id)}
 
-    @app.post("/api/birds/{bird_id}/trigger", dependencies=[Depends(check_token)])
+    @app.post("/api/birds/{bird_id}/trigger", dependencies=[Depends(need("control"))])
     async def bird_trigger(bird_id: str, body: TriggerIn | None = None) -> dict[str, Any]:
         if not roost.store.get_bird_row(bird_id):
             raise HTTPException(404, "no such bird")
@@ -263,27 +322,31 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
         roost.spawn_trigger(bird_id, reason=body.reason, trigger_text=body.text)
         return {"ok": True, "triggered": bird_id}
 
-    @app.post("/api/pause", dependencies=[Depends(check_token)])
+    @app.post("/api/pause", dependencies=[Depends(need("control"))])
     async def pause_all() -> dict[str, Any]:
         roost.pause_all()
         return {"ok": True, "paused_all": True}
 
-    @app.post("/api/resume", dependencies=[Depends(check_token)])
+    @app.post("/api/resume", dependencies=[Depends(need("control"))])
     async def resume_all() -> dict[str, Any]:
         roost.resume_all()
         return {"ok": True, "paused_all": False}
 
     # --- messages & feed -----------------------------------------------------------------
 
-    @app.post("/api/messages", dependencies=[Depends(check_token)])
-    async def post_message(body: MessageIn) -> dict[str, Any]:
+    @app.post("/api/messages")
+    async def post_message(body: MessageIn,
+                           identity: Any = Depends(current_identity),
+                           x_roost_session: str | None = Header(default=None, alias="X-Roost-Session"),
+                           ) -> dict[str, Any]:
         content = [ContentBlock.from_dict(c) for c in body.content] if body.content else None
         if content:
             text = body.text or " ".join(b.text or "" for b in content if b.type == "text")
         else:
             text = body.text
         out = await roost.post_message(text, author=body.author, channel=body.channel,
-                                       content=content, author_type=body.author_type)
+                                       content=content, author_type=body.author_type,
+                                       identity=identity, session_key=x_roost_session)
         return out
 
     @app.get("/api/messages", dependencies=[Depends(check_token)])
@@ -294,11 +357,14 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
                                          limit=limit)
         return {"messages": [_msg_dict(m) for m in msgs]}
 
-    @app.post("/api/command", dependencies=[Depends(check_token)])
-    async def command(body: CommandIn) -> dict[str, Any]:
-        reply = await roost.commands.handle(body.text, author=body.author or "operator",
-                                            channel=body.channel)
-        return {"reply": reply}
+    @app.post("/api/command")
+    async def command(body: CommandIn, identity: Any = Depends(current_identity),
+                      x_roost_session: str | None = Header(default=None, alias="X-Roost-Session"),
+                      ) -> dict[str, Any]:
+        reply = await roost.commands.handle(body.text, author=identity.name,
+                                            channel=body.channel, identity=identity,
+                                            session_key=x_roost_session)
+        return {"reply": reply, "identity": identity.to_dict()}
 
     # --- mission / mode / channels -------------------------------------------------------
 
@@ -306,7 +372,7 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
     async def get_mission() -> dict[str, Any]:
         return {"mission": roost.cfg.mission}
 
-    @app.post("/api/mission", dependencies=[Depends(check_token)])
+    @app.post("/api/mission", dependencies=[Depends(need("control"))])
     async def set_mission(body: MissionIn) -> dict[str, Any]:
         roost.set_mission(body.text)
         return {"ok": True, "mission": roost.cfg.mission}
@@ -315,7 +381,7 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
     async def get_mode() -> dict[str, Any]:
         return {"mode": roost.mode}
 
-    @app.post("/api/mode", dependencies=[Depends(check_token)])
+    @app.post("/api/mode", dependencies=[Depends(need("control"))])
     async def set_mode(body: ModeIn) -> dict[str, Any]:
         try:
             roost.set_mode(body.mode)
@@ -336,14 +402,14 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
         rows = roost.store.list_summaries(bucket=bucket, channel=channel, limit=limit)
         return {"summaries": [s.__dict__ for s in rows]}
 
-    @app.post("/api/summaries/rebuild", dependencies=[Depends(check_token)])
+    @app.post("/api/summaries/rebuild", dependencies=[Depends(need("control"))])
     async def rebuild_summaries() -> dict[str, Any]:
         out = await roost.rebuild_summaries()
         return {"ok": True, "count": len(out)}
 
     # --- memory / notes ------------------------------------------------------------------
 
-    @app.post("/api/memory", dependencies=[Depends(check_token)])
+    @app.post("/api/memory", dependencies=[Depends(need("post"))])
     async def add_memory(body: MemoryIn) -> dict[str, Any]:
         m = roost.add_memory(body.text, scope=body.scope, importance=body.importance)
         return {"ok": True, "id": m.id}
@@ -367,7 +433,7 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
         tasks = roost.list_tasks(status=status, channel=channel, assignee=assignee)
         return {"tasks": [roost._task_dict(x) for x in tasks]}
 
-    @app.post("/api/tasks", dependencies=[Depends(check_token)])
+    @app.post("/api/tasks", dependencies=[Depends(need("post"))])
     async def add_task(body: TaskIn) -> dict[str, Any]:
         if not body.title.strip():
             raise HTTPException(400, "task title is required")
@@ -383,8 +449,8 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
             raise HTTPException(404, "no such task")
         return {"task": t}
 
-    @app.post("/api/tasks/{task_id}", dependencies=[Depends(check_token)])
-    @app.patch("/api/tasks/{task_id}", dependencies=[Depends(check_token)])
+    @app.post("/api/tasks/{task_id}", dependencies=[Depends(need("control"))])
+    @app.patch("/api/tasks/{task_id}", dependencies=[Depends(need("control"))])
     async def update_task(task_id: int, body: TaskUpdateIn) -> dict[str, Any]:
         fields = {k: v for k, v in body.model_dump().items()
                   if k != "author" and v is not None}
@@ -396,14 +462,14 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
             raise HTTPException(404, "no such task")
         return {"ok": True, "task": roost._task_dict(t)}
 
-    @app.delete("/api/tasks/{task_id}", dependencies=[Depends(check_token)])
+    @app.delete("/api/tasks/{task_id}", dependencies=[Depends(need("control"))])
     async def delete_task(task_id: int, author: str | None = None) -> dict[str, Any]:
         ok = await roost.delete_task(task_id, author_id=author or "operator")
         if not ok:
             raise HTTPException(404, "no such task")
         return {"ok": True}
 
-    @app.post("/api/tasks/{task_id}/notes", dependencies=[Depends(check_token)])
+    @app.post("/api/tasks/{task_id}/notes", dependencies=[Depends(need("post"))])
     async def add_task_note(task_id: int, body: TaskNoteIn) -> dict[str, Any]:
         note = await roost.add_task_note(task_id, body.text, author_id=body.author or "operator")
         if note is None:
@@ -412,7 +478,7 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
 
     # --- classifier debug -----------------------------------------------------------------
 
-    @app.post("/api/classify", dependencies=[Depends(check_token)])
+    @app.post("/api/classify", dependencies=[Depends(need("control"))])
     async def classify(body: ClassifyIn) -> dict[str, Any]:
         v = await roost.classifier.classify(body.action, body.action_kind, body.context)
         return {"allowed": v.allowed, "verdict": v.verdict, "reason": v.reason, "model": v.model}
@@ -420,7 +486,8 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
     # --- streaming -----------------------------------------------------------------------
 
     @app.get("/api/stream", dependencies=[Depends(check_token)])
-    async def stream(request: Request) -> StreamingResponse:
+    async def stream(request: Request,
+                     identity: Any = Depends(current_identity)) -> StreamingResponse:
         queue: asyncio.Queue = asyncio.Queue(maxsize=500)
 
         def cb(ev: dict[str, Any]):
@@ -450,10 +517,16 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
 
     @app.websocket("/ws")
     async def ws_endpoint(ws: WebSocket) -> None:
-        # token via query param when configured
-        if token and ws.query_params.get("token") != token:
+        # identity: operator key via ?token=, or a session id via ?session=; otherwise viewer
+        tok_q = ws.query_params.get("token")
+        sess_q = ws.query_params.get("session")
+        ident = roost.identity_from_request(token_q=tok_q, session_key=sess_q)
+        if require_token and not ident.authenticated:
             await ws.close(code=4401)
             return
+        # a fresh connection gets its own session key so !login inside it persists
+        conn_key = sess_q or f"ws-{id(ws)}"
+        roost.bind_identity(conn_key, ident)
         await ws.accept()
         queue: asyncio.Queue = asyncio.Queue(maxsize=500)
 
@@ -478,10 +551,12 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
             while True:
                 data = await ws.receive_json()
                 if isinstance(data, dict) and data.get("type") == "message":
+                    cur = roost.identity_for(conn_key)
                     out = await roost.post_message(str(data.get("text", "")),
                                                    author=data.get("author"),
-                                                   channel=data.get("channel", "general"))
-                    await ws.send_json({"kind": "ack", **{k: (v if k != "message" else v) for k, v in out.items()}})
+                                                   channel=data.get("channel", "general"),
+                                                   identity=cur, session_key=conn_key)
+                    await ws.send_json({"kind": "ack", **out})
         except WebSocketDisconnect:
             pass
         except Exception as exc:

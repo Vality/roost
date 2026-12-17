@@ -54,6 +54,13 @@ class AcpSession:
     last_message_id: int = 0
     # event queue consumed by the prompt loop
     update_sent: int = 0
+    # the human's identity for this session (viewer until logged in / keyed / OS user)
+    identity: Any = None
+
+    def __post_init__(self):
+        if self.identity is None:
+            from .auth import ANONYMOUS
+            self.identity = ANONYMOUS
 
 
 def _block_from_acp(block: Any) -> ContentBlock | None:
@@ -78,7 +85,7 @@ def _block_from_acp(block: Any) -> ContentBlock | None:
 class RoostAcpAgent:
     """The ACP `Agent` implementation bound to one Roost."""
 
-    def __init__(self, roost: Roost):
+    def __init__(self, roost: Roost, client_identity: Any = None):
         self.roost = roost
         self.conn: Any = None
         self.sessions: dict[str, AcpSession] = {}
@@ -86,6 +93,9 @@ class RoostAcpAgent:
         self._events: dict[str, asyncio.Queue] = {}
         self._feed_subscribed = False
         self._last_emitted_msg_id = 0
+        # identity of the ACP client: from `initialize` _meta key, the OS user of the
+        # connection, or a session's `!login`. Default: anonymous viewer (read-only).
+        self._client_identity: Any = client_identity
 
     # --- ACP lifecycle ----------------------------------------------------------------
 
@@ -95,7 +105,20 @@ class RoostAcpAgent:
 
     async def initialize(self, protocol_version: int | str = 1,
                          client_capabilities: Any = None, client_info: Any = None,
-                         **kwargs: Any) -> Any:
+                         meta: dict[str, Any] | None = None, **kwargs: Any) -> Any:
+        # Identify the client: `_meta` may carry {key, user, osUser}. A key -> admin;
+        # otherwise an OS-user identity; otherwise viewer (read-only until !login).
+        m = meta if isinstance(meta, dict) else kwargs.get("_meta") or {}
+        if isinstance(m, dict):
+            key = m.get("key") or m.get("token") or m.get("roost_key")
+            by_key = self.roost.auth.check_key(str(key)) if key else None
+            if by_key is not None:
+                self._client_identity = by_key
+            elif m.get("osUser") or m.get("user"):
+                self._client_identity = self.roost.auth.login_os_user(str(m.get("osUser") or m.get("user")))
+        if self._client_identity is None:
+            from .auth import ANONYMOUS
+            self._client_identity = ANONYMOUS
         return InitializeResponse(
             protocol_version=int(protocol_version) if str(protocol_version).isdigit() else 1,
             agent_capabilities=AgentCapabilities(
@@ -117,7 +140,8 @@ class RoostAcpAgent:
             if c.cwd and c.cwd == cwd:
                 channel = c.id
                 break
-        self.sessions[sid] = AcpSession(session_id=sid, cwd=cwd, channel=channel)
+        self.sessions[sid] = AcpSession(session_id=sid, cwd=cwd, channel=channel,
+                                        identity=self._client_identity)
         self._events[sid] = asyncio.Queue()
         self._ensure_feed_subscription()
         session = self.sessions[sid]
@@ -130,7 +154,8 @@ class RoostAcpAgent:
         session = self.sessions.get(session_id)
         if session is None:
             # tolerate clients that prompt a fresh id: create a session on the fly
-            session = AcpSession(session_id=session_id, cwd=kwargs.get("cwd", "."))
+            session = AcpSession(session_id=session_id, cwd=kwargs.get("cwd", "."),
+                                 identity=self._client_identity)
             self.sessions[session_id] = session
             self._events[session_id] = asyncio.Queue()
             self._ensure_feed_subscription()
@@ -154,7 +179,11 @@ class RoostAcpAgent:
             except asyncio.QueueEmpty:
                 break
         out = await self.roost.post_message(text, channel=session.channel, content=content or None,
-                                            author=self.roost.cfg.human_name or "operator")
+                                            author=session.identity.name,
+                                            identity=session.identity, session_key=session_id)
+        # a successful !login rebinds the session identity (the password is already gone)
+        if out.get("command", "").lower() == "!login" and session.identity.role == "viewer":
+            session.identity = self.roost.identity_for(session_id)
         triggered = out.get("triggered") or []
         # A command returns a reply directly — stream it as the agent message
         if out.get("command"):
@@ -301,8 +330,18 @@ class RoostAcpAgent:
         session.waiting_bird = None
 
 
+def os_identity_for_uid(uid: int) -> Any | None:
+    """Map a local uid to an Identity (role looked up in the users table)."""
+    try:
+        import pwd
+        name = pwd.getpwuid(uid).pw_name
+    except (KeyError, ImportError):
+        return None
+    return name
+
+
 async def run_acp_stdio(roost: Roost, input_stream: Any = None,
-                        output_stream: Any = None) -> Any:
+                        output_stream: Any = None, client_identity: Any = None) -> Any:
     """Serve ACP over stdio (or the supplied streams) for the given Roost.
 
     Returns the Agent instance. Uses the SDK's `run_agent`, which constructs the
@@ -311,7 +350,14 @@ async def run_acp_stdio(roost: Roost, input_stream: Any = None,
     """
     if acp is None:  # pragma: no cover
         raise RuntimeError("agent-client-protocol is not installed")
-    agent = RoostAcpAgent(roost)
+    if client_identity is None:
+        # stdio peer: the connecting unix user is this process's real uid (the ACP server
+        # runs in the agents' account; OS security decides who could connect)
+        import os as _os
+        uname = os_identity_for_uid(_os.getuid())
+        if uname:
+            client_identity = roost.auth.login_os_user(uname)
+    agent = RoostAcpAgent(roost, client_identity=client_identity)
     kwargs = {}
     if input_stream is not None:
         kwargs["input_stream"] = input_stream
@@ -332,3 +378,64 @@ async def make_acp_connection(roost: Roost, reader: Any, writer: Any) -> tuple[R
     agent = RoostAcpAgent(roost)
     conn = AgentSideConnection(agent, writer, reader)
     return agent, conn
+
+
+def peer_uid_of_writer(writer: Any) -> int | None:
+    """Best-effort peer uid of a unix-socket StreamWriter via SO_PEERCRED."""
+    try:
+        sock = writer.get_extra_info("socket")
+        if sock is None:
+            return None
+        import socket as _socket
+        creds = sock.getsockopt(_socket.SOL_SOCKET, _socket.SO_PEERCRED, 12)
+        import struct
+        pid, uid, gid = struct.unpack("3i", creds[:12])
+        return uid
+    except Exception:
+        return None
+
+
+async def run_acp_unix_socket(roost: Roost, path: str, client_identity: Any = None) -> None:
+    """Serve ACP over a unix-domain socket; each connection's identity comes from
+    SO_PEERCRED (the OS user that connected) unless `client_identity` is given.
+
+    This is how OS security identifies the user: the socket is created by the user
+    running the ACP server (the agents' account); only users who can reach the
+    socket path can connect, and the kernel tells us which uid they are.
+    """
+    import os as _os
+
+    from acp import AgentSideConnection
+
+    async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        uid = peer_uid_of_writer(writer)
+        ident = client_identity
+        if ident is None and uid is not None:
+            uname = os_identity_for_uid(uid)
+            ident = roost.auth.login_os_user(uname) if uname else None
+        agent = RoostAcpAgent(roost, client_identity=ident)
+        conn = AgentSideConnection(agent, writer, reader)
+        try:
+            await conn.listen()
+        except Exception:
+            pass
+        finally:
+            try:
+                await conn.close()
+            except Exception:
+                pass
+
+    try:
+        _os.unlink(path)
+    except FileNotFoundError:
+        pass
+    server = await asyncio.start_unix_server(handle, path=path)
+    try:
+        _os.chmod(path, 0o660)
+    except OSError:
+        pass
+    try:
+        await server.serve_forever()
+    finally:
+        server.close()
+        await server.wait_closed()

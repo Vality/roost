@@ -12,6 +12,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from .auth import Identity
 from .classifier import Classification, Classifier
 from .config import (
     RoostConfig,
@@ -69,6 +70,9 @@ class Roost:
         except OSError:
             pass
         self.classifier = Classifier(self.cfg.classifier, self.cfg, self.router)
+        from .auth import AuthManager
+        self.auth = AuthManager(self.store, self.cfg)
+        self._identities: dict[str, Identity] = {}  # session token -> identity (in-memory)
         self.web = WebClient()
         self.tools: ToolRegistry = default_tools()
         self.detector = DegeneracyDetector(window=self.cfg.run.degenerate_window,
@@ -163,23 +167,72 @@ class Roost:
 
     # --- feed ---------------------------------------------------------------------------
 
+    def identity_for(self, session_key: str) -> Identity:
+        """The identity bound to a connection/session key (anonymous viewer if none)."""
+        from .auth import ANONYMOUS
+        return self._identities.get(session_key, ANONYMOUS)
+
+    def bind_identity(self, session_key: str, identity: Identity) -> None:
+        """Pin an identity to a connection/session key (in memory only)."""
+        self._identities[session_key] = identity
+
+    def identity_from_request(self, *, authorization: str | None = None,
+                              x_roost_token: str | None = None,
+                              token_q: str | None = None,
+                              session_key: str | None = None,
+                              os_user: str | None = None) -> Identity:
+        """Resolve the caller's Identity from headers/query/session/OS-user.
+
+        Priority: operator key -> bound session identity -> OS user -> anonymous viewer.
+        """
+        from .auth import ANONYMOUS
+        supplied = None
+        if authorization and authorization.lower().startswith("bearer "):
+            supplied = authorization.split(None, 1)[1]
+        supplied = supplied or x_roost_token or token_q
+        by_key = self.auth.check_key(supplied)
+        if by_key is not None:
+            return by_key
+        if session_key and session_key in self._identities:
+            return self._identities[session_key]
+        if os_user:
+            return self.auth.login_os_user(os_user)
+        return ANONYMOUS
+
     async def post_message(self, text: str, author: str | None = None, channel: str = "general",
                            content: list[ContentBlock] | None = None,
-                           author_type: str = "human") -> dict[str, Any]:
+                           author_type: str = "human",
+                           identity: Identity | None = None,
+                           session_key: str | None = None) -> dict[str, Any]:
         """Post a human message (or a direct feed message). Detects `!commands` and @mentions.
+
+        `identity` (roost.auth.Identity) gates what the caller may do; anonymous is a
+        read-only viewer. `session_key` binds a session so `!login` can persist the
+        identity for the rest of the connection (never the password).
 
         Returns {message, command, triggered:[bird ids], reply: command ack text}.
         """
+        from .auth import ANONYMOUS
+        ident = identity or (self.identity_for(session_key) if session_key else ANONYMOUS)
         text = (text or "").strip()
         if not text and not content:
             return {"message": None, "command": None, "triggered": [], "reply": None}
-        author = author or self.cfg.human_name or "operator"
         channel = channel or "general"
-        # chat command?
-        if text.startswith("!"):
-            reply = await self.commands.handle(text, author=author, channel=channel)
+        chat_mode = author_type in ("human", "system")
+        # chat command? (commands are only accepted from humans, not from birds)
+        if text.startswith("!") and chat_mode:
+            reply = await self.commands.handle(text, author=ident.name, channel=channel,
+                                               identity=ident, session_key=session_key)
             return {"message": None, "command": text.split()[0], "triggered": [],
-                    "reply": reply}
+                    "reply": reply, "identity": ident.to_dict()}
+        # humans without permission may still read but not post
+        if chat_mode and author_type == "human" and not ident.can("post"):
+            return {"message": None, "command": None, "triggered": [],
+                    "reply": "🔒 You are read-only (anonymous viewer). Sign in with "
+                             "`!login <password>` to post messages and mention birds."}
+        author = author or ident.name or self.cfg.human_name or "operator"
+        if author_type == "human" and ident.authenticated:
+            author = ident.name if ident.name != "operator" else author
         mentions = self._resolve_mentions(text)
         msg = self.store.add_message(Message(channel=channel, author_type=author_type,
                                              author_id=author, author_name=author, text=text,

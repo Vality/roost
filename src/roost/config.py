@@ -114,6 +114,8 @@ class ServerConfig(BaseModel):
     port: int = 8787
     token: str | None = None
     token_env: str = "ROOST_TOKEN"
+    # a second env var that may hold the operator key
+    operator_key_env: str = "ROOST_OPERATOR_KEY"
     cors_origins: list[str] = Field(default_factory=lambda: ["*"])
 
     def resolved_token(self) -> str | None:
@@ -201,6 +203,103 @@ class RunConfig(BaseModel):
     history_verbatim_messages: int = 30
 
 
+class AuthConfig(BaseModel):
+    """Human identity/permissions (see roost.auth)."""
+
+    # local OS account name -> role (used for ACP unix-socket peers)
+    os_users: dict[str, str] = Field(default_factory=dict)
+    # names that are created as admins at startup (optional; the first password
+    # login on a fresh roost is already promoted to admin)
+    admins: list[str] = Field(default_factory=list)
+    # when true, HTTP requests with no credential are readers (viewer); always true
+    # in practice — kept as an explicit knob for a future "open" mode
+    default_role: str = "viewer"
+    # whether `!login` is available over chat/ACP
+    allow_login_command: bool = True
+
+
+class ShiftConfig(BaseModel):
+    """A named set of birds that are jointly active during a shift."""
+
+    id: str
+    name: str | None = None
+    birds: list[str] = Field(default_factory=list)
+    # how long this shift stays active when selected (seconds); 0 -> policy default
+    length_seconds: int = 0
+    # human-readable description / intent of this shift
+    description: str = ""
+
+    def display_name(self) -> str:
+        return self.name or self.id
+
+
+class ShiftsConfig(BaseModel):
+    """Shift rotation across birds (home-inference friendly: one model set at a time)."""
+
+    enabled: bool = False
+    # rotate (fixed length) | vote (active shift votes at the end or on a tool call) |
+    # election (all birds vote on their own model without communication, sequential loading) |
+    # scheduled (time-of-day windows)
+    policy: str = "rotate"
+    shifts: list[ShiftConfig] = Field(default_factory=list)
+    # rotation length for `rotate` (seconds), and the hint for the next shift when voting
+    rotate_seconds: int = 3600
+    # how many birds must call `shift_vote` to trigger a vote on demand (critical mass)
+    vote_critical_mass: int = 2
+    # voting window (seconds) before a vote closes on its own
+    vote_window_seconds: int = 300
+    # election: total span (seconds) allowed for everyone to vote, sequentially
+    election_span_seconds: int = 7200
+    # when true, only one model is loaded at a time in election mode (sequential)
+    sequential_model_loading: bool = True
+
+    def shift(self, sid: str) -> ShiftConfig | None:
+        for s in self.shifts:
+            if s.id == sid:
+                return s
+        return None
+
+
+class SshConfig(BaseModel):
+    """Borrowing SSH keys for remote commands (approval-gated)."""
+
+    enabled: bool = False
+    # named hosts the operator configured. keys are paths the bird user cannot read
+    hosts: list[dict[str, Any]] = Field(default_factory=list)
+    # approval granted via `ssh_approve` lasts this long (seconds) unless overridden
+    default_approval_seconds: int = 600
+    # command timeout (seconds) and max output chars
+    timeout_seconds: int = 120
+    max_output_chars: int = 8000
+
+
+class BlogConfig(BaseModel):
+    """Optional periodic blog entries, exported via a static-site generator."""
+
+    enabled: bool = False
+    # interval between encouraged posts (seconds); default weekly
+    interval_seconds: int = 604800
+    # directory where markdown posts are written
+    output_dir: str = "blog-posts"
+    # static-site generator command to run after an approved post is exported
+    # (e.g. "hugo -s site", "mkdocs build", "npx eleventy"); may be empty
+    generator_command: str | None = None
+    # url where the published blog lives (shown to birds / in the prompt)
+    site_url: str = ""
+    # how long a bird can go without posting before being prompted
+    grace_seconds: int = 86400
+
+
+class SetupConfig(BaseModel):
+    """Interactive team builder (one-off interview agent)."""
+
+    enabled: bool = True
+    # model to use for the steward (None -> default model)
+    model: str | None = None
+    # where the written config goes (default: the roost.yaml path)
+    output_path: str | None = None
+
+
 class RoostConfig(BaseModel):
     name: str = "roost"
     mission: str = ""
@@ -220,6 +319,13 @@ class RoostConfig(BaseModel):
     server: ServerConfig = Field(default_factory=ServerConfig)
     run: RunConfig = Field(default_factory=RunConfig)
     mcp_servers: list[McpServerConfig] = Field(default_factory=list)
+    auth: AuthConfig = Field(default_factory=AuthConfig)
+    shifts: ShiftsConfig = Field(default_factory=ShiftsConfig)
+    ssh: SshConfig = Field(default_factory=SshConfig)
+    blog: BlogConfig = Field(default_factory=BlogConfig)
+    setup: SetupConfig = Field(default_factory=SetupConfig)
+    # per-activation queue depth for inputs addressed to birds not on shift
+    shift_queue_max: int = 200
     skills_dirs: list[str] = Field(default_factory=lambda: ["./skills"])
     store_path: str = "roost.db"
     human_name: str = "operator"

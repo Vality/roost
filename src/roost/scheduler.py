@@ -39,6 +39,7 @@ class Scheduler:
         self._nudges = 0
         self._stop_event: asyncio.Event | None = None
         self._election_running = False
+        self._last_delivered_shift: str | None = None
 
     # --- timing helpers ---------------------------------------------------------------
 
@@ -146,8 +147,13 @@ class Scheduler:
                     self._in_flight.add(task)
                     task.add_done_callback(self._in_flight.discard)
                 new_shift = self.roost.shifts.maybe_rotate()
-                if new_shift:
+                cur = self.roost.shifts.active_id()
+                if new_shift or (cur is not None and cur != self._last_delivered_shift):
+                    # rotated, or changed out-of-band (a shift_vote closing at critical mass,
+                    # an operator command): deliver the inputs queued for the new shift
                     await self.deliver_shift_queue()
+                if cur is not None:
+                    self._last_delivered_shift = cur
             except Exception:
                 log.exception("shift handling failed")
         now = self._now()

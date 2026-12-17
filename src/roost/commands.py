@@ -85,7 +85,10 @@ class CommandHandler:
                 log.exception("command !%s failed", cmd)
                 reply = f"Command `!{cmd}` failed: {exc}"
         await self.roost.post_system_message(reply, channel=channel)
-        self.roost.store.add_event("command", None, cmd=cmd, rest=rest, reply=reply[:300],
+        # never record a password in the event log (or anywhere else): `!login` only
+        # logs the outcome (cmd_login writes login_ok/login_failed with the name)
+        logged_rest = "[redacted]" if cmd in ("login", "users") else rest
+        self.roost.store.add_event("command", None, cmd=cmd, rest=logged_rest, reply=reply[:300],
                                    user=ident.name, role=ident.role)
         return reply
 

@@ -10,3 +10,6 @@ __pycache__/
 *.db-*
 paseo-plugin/node_modules/
 node_modules/
+
+# docs site build
+site/

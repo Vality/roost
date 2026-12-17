@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Roost">
+  <rect width="64" height="64" rx="14" fill="#17222e"/>
+  <path d="M13 43c7-1 11-6 13-12 2-6 7-11 14-11 6 0 11 4 11 10 0 4-2 7-4 9 3 1 6 3 8 6-5 1-9 1-13 0-3 4-8 6-14 6-6 0-11-3-15-8z" fill="#e6a93c"/>
+  <path d="M50 26l9 3.2-9 3.4z" fill="#d97a2b"/>
+  <circle cx="41.5" cy="26.5" r="2" fill="#17222e"/>
+  <path d="M14 49c6 3 15 5 24 4 7-1 12-3 16-6-3 6-10 11-19 12-8 1-15-3-21-10z" fill="#8a6230"/>
+  <path d="M22 45l-4 6m12-3l-2 7" stroke="#8a6230" stroke-width="2" stroke-linecap="round"/>
+</svg>

@@ -1,5 +1,24 @@
 # Changelog
 
+## [Unreleased]
+
+### Added — documentation website
+
+- **MkDocs Material static site** built from `docs/` (`mkdocs.yml`, strict build),
+  with a landing page (`docs/index.md`), a Getting started guide
+  (`docs/getting-started.md`), a guide index (`docs/guide.md`), a Paseo plugin page
+  (`docs/paseo-plugin.md`), a website page (`docs/website.md`), a custom SVG
+  logo/favicon and a small stylesheet.
+- **`CHANGELOG.md` / `CREDITS.md` included** into the site as `docs/changelog.md` /
+  `docs/credits.md` via `pymdownx.snippets`, so those root files stay the single
+  source of truth.
+- **GitHub Pages workflow** (`.github/workflows/docs.yml`): strict build on push/PR,
+  artefact upload + `actions/deploy-pages` on `main` (no `gh-pages` branch).
+- **`docs` optional dependency group** (`mkdocs>=1.6`, `mkdocs-material>=9.5`) and
+  `tests/test_docs_site.py` (config, nav coverage, assets, workflow, link checks and
+  a strict build when MkDocs is installed).
+- README points at the site docs and the build commands.
+
 ## [0.9.0] — 2026-12-17
 
 **Feature-complete.** Every traced requirement from the opening brief (46 items) and

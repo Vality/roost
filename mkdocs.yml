@@ -1,0 +1,119 @@
+# MkDocs Material configuration for the Roost documentation site.
+#
+# Why MkDocs Material: it is the de-facto static docs site for Python projects,
+# builds to plain HTML with no server, and deploys to GitHub Pages from a workflow
+# (see .github/workflows/docs.yml). The site is built from this repo's `docs/`
+# directory, so the markdown files that ship with the tool ARE the website.
+#
+# Local preview:   .venv/bin/python -m mkdocs serve
+# Strict build:    .venv/bin/python -m mkdocs build --strict   (output: site/)
+# Deploy:          push to main (or run the workflow manually) — GitHub Pages
+#                  serves the built `site/` artefact; no gh-pages branch needed.
+#
+# When the project is opened publicly, set `site_url` to the Pages URL (e.g.
+# https://<owner>.github.io/roost/) and `repo_url`/`repo_name` accordingly.
+
+site_name: Roost
+site_description: A persistent, self-directed team of LLM agents in a shared chat room.
+site_url: https://vality.github.io/roost/
+repo_url: https://github.com/Vality/roost
+repo_name: Vality/roost
+edit_uri: edit/main/docs/
+copyright: MIT licensed · <a href="https://github.com/Vality/roost/blob/main/CREDITS.md">credits</a>
+
+theme:
+  name: material
+  language: en
+  logo: assets/logo.svg
+  favicon: assets/favicon.svg
+  # amber/brown follows the roost palette and matches the status page
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: amber
+      accent: amber
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: amber
+      accent: amber
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.instant
+    - navigation.tracking
+    - navigation.tabs
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.highlight
+    - search.suggest
+    - content.code.copy
+    - content.code.annotate
+    - content.action.edit
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - tables
+  - toc:
+      permalink: true
+      toc_depth: 3
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
+  - pymdownx.smartsymbols
+  - pymdownx.snippets:
+      base_path: ["."]
+      check_paths: true
+  - md_in_html
+
+extra_css:
+  - stylesheets/extra.css
+
+# Fail the build if a page is missing from the nav or a link is broken — keeps the
+# site honest as docs change. Run with: mkdocs build --strict
+strict: true
+
+nav:
+  - Home: index.md
+  - Getting started: getting-started.md
+  - Guide:
+      - Guide overview: guide.md
+      - User guide: user.md
+      - Deployment: deploy.md
+      - Paseo plugin: paseo-plugin.md
+      - Release notes (0.9.0): 0.9.0-notes.md
+  - Reference:
+      - Architecture: architecture.md
+      - HTTP API: api.md
+      - ACP endpoint: acp.md
+      - Requirements status: requirements-status.md
+      - Reuse decision: reuse-decision.md
+      - Live validation: live-validation.md
+      - Security scan: security-scan-auth.md
+  - Project:
+      - Changelog: changelog.md
+      - Credits: credits.md
+      - Documentation website: website.md
+
+# `docs/index.md` overrides the README-derived landing page; everything else is the
+# existing docs/*.md, linked as-is (relative links inside docs/ resolve naturally).
+# `changelog.md` and `credits.md` are tiny wrappers that pull in the repo-root files
+# via include-markdown so the root files stay the single source of truth.

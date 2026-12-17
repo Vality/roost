@@ -135,7 +135,9 @@ shifts:
     - id: day
       name: Day shift
       birds: [wren, sparrow]
-      length_seconds: 0      # 0 -> rotate_seconds / scheduled time-of-day
+      length_seconds: 0      # 0 -> rotate_seconds
+      start_hour: null       # policy `scheduled`: local hour (0-23) this shift starts
+      utc_offset_hours: 0.0  # UTC offset used for start_hour (e.g. 1.0 for CET)
     - id: night
       name: Night shift
       birds: [magpie]
@@ -327,7 +329,10 @@ Policies (`shifts.policy`):
 - **election** — every bird (on its own model) votes on which shift should go next,
   without seeing the others' votes; models are loaded **sequentially** (one bird, then the
   next), over `election_span_seconds`.
-- **scheduled** — time-of-day windows (a shift's `length_seconds` / `scheduled` config).
+- **scheduled** — time-of-day windows: each shift declares `start_hour` (and
+  optional `utc_offset_hours`); the shift whose window contains the current time is
+  activated on the scheduler tick. Shifts without a `start_hour` fall back to fixed
+  `length_seconds` rotation.
 
 ## SSH key borrowing
 

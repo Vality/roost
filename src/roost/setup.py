@@ -87,6 +87,48 @@ def empty_draft() -> dict[str, Any]:
     return data
 
 
+# config fields that are mappings; models sometimes emit an empty YAML list for them
+_MAPPING_FIELDS = ("permissions", "nudge", "extra_headers")
+
+
+def normalize_config_dict(data: dict[str, Any]) -> dict[str, Any]:
+    """Coerce common model slips in a config draft (copies the dict, does not mutate).
+
+    - `permissions: []` / `null` -> `{}` on a bird; `nudge: []` -> `{}`; similarly for
+      a provider's `extra_headers` and `auth.os_users` (list of pairs is not accepted).
+    - `auth.os_users: []` / `null` -> `{}`; `auth.admins: null` -> `[]`.
+    - `model: ""` -> dropped (falls back to default_model).
+    """
+    import copy
+
+    out = copy.deepcopy(data) if isinstance(data, dict) else data
+    if not isinstance(out, dict):
+        return out
+    birds = out.get("birds")
+    if isinstance(birds, list):
+        for b in birds:
+            if not isinstance(b, dict):
+                continue
+            for f in _MAPPING_FIELDS:
+                if f in b and (b[f] is None or b[f] == []):
+                    b[f] = {}
+            if b.get("model") == "":
+                b.pop("model", None)
+    auth = out.get("auth")
+    if isinstance(auth, dict):
+        if auth.get("os_users") is None or auth.get("os_users") == []:
+            auth["os_users"] = {}
+        if auth.get("admins") is None:
+            auth["admins"] = []
+    provs = out.get("providers")
+    if isinstance(provs, dict):
+        for pv in provs.values():
+            if isinstance(pv, dict) and ("extra_headers" in pv and
+                                         (pv["extra_headers"] is None or pv["extra_headers"] == [])):
+                pv["extra_headers"] = {}
+    return out
+
+
 def extract_config_block(text: str) -> dict[str, Any] | None:
     """Pull a draft config out of the steward's reply: a fenced ```yaml/```json block,
     or a bare line-delimited JSON object. Returns None if there is no complete block."""
@@ -115,6 +157,7 @@ def validate_config_dict(data: dict[str, Any]) -> list[str]:
     problems: list[str] = []
     if not isinstance(data, dict):
         return ["the config must be a YAML mapping at the top level"]
+    data = normalize_config_dict(data)
     if not str(data.get("name") or "").strip():
         problems.append("`name` is required (the roost's name)")
     birds = data.get("birds")
@@ -269,6 +312,7 @@ class StewardSession:
         self.history.append({"role": "assistant", "content": reply})
         block = extract_config_block(reply)
         if block is not None:
+            block = normalize_config_dict(block)
             self.draft = block
             problems = validate_config_dict(block)
             if problems:

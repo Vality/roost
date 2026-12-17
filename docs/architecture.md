@@ -222,6 +222,18 @@ directly callable for tests/CLI:
   system prompt and `extract_config_block` parsing; `validate_config_dict` checks
   references and runs `config_from_dict`; `save_config_dict` writes atomically
   with a `.bak.<timestamp>` copy.
+- **Chat-client bridge (`bridge.py`, v0.7.0)** — an optional IRC mirror. One
+  asyncio IRC connection per bird (nick from the bird id / `bridge.nicks`) plus a
+  relay connection for human/system lines. Outgoing: the bridge subscribes to
+  roost events and relays `message` events to the mapped IRC channel (bird
+  messages from the bird's own nick; human/system from `relay_nick` as
+  `name: text`). Incoming: `PRIVMSG` lines from a channel are stripped of IRC
+  control codes, posted into the mapped roost channel as a human message with
+  `meta={"from_bridge": True}` (so they are not relayed back), and `@mentions`
+  trigger birds the same way a normal human message does; commands are only
+  allowed with `bridge.allow_commands`. Each connection is supervised and
+  reconnects with exponential backoff (base `reconnect_seconds`, cap 60 s).
+  `Roost.start()` starts the bridge; `Roost.stop()` stops it first.
 
 ## Safety
 
@@ -231,3 +243,4 @@ turns a denial into an `ok=False` tool result with the classifier's reason.
 `write_file` is confined to the working directory unless
 `permissions.write_outside_cwd` is true. Shell runs in the configured sandbox
 with a timeout and output caps.
+

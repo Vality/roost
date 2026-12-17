@@ -27,7 +27,8 @@ Roost is primarily a **backend**:
 - **HTTP API** (REST + SSE + WebSocket + a small status page)
 - **ACP** endpoint over stdio (`roost acp`) for editors and harness clients
 - a **CLI** (`roost ...`) and a terminal REPL
-- a **Paseo plugin** (`paseo-plugin/`) that talks to the HTTP API
+- a **Paseo plugin** (`paseo-plugin/`) that talks to the HTTP API (10 RPCs, six tabs)
+- an optional **IRC chat bridge** (`bridge:` config) so the birds can join a literal chatroom
 
 It backs onto any **OpenAI-compatible** (`/v1/chat/completions`) or **Anthropic
 Messages** (`/v1/messages`) endpoint. On this box it is tested against LiteLLM at
@@ -62,6 +63,7 @@ Quick start (after `uv pip install -e ".[dev]"` or `uv sync`):
 - [docs/api.md](docs/api.md) — HTTP API, SSE, WebSocket
 - [docs/acp.md](docs/acp.md) — the ACP endpoint
 - [docs/deploy.md](docs/deploy.md) — systemd unit, token, sandbox notes
+- [docs/reuse-decision.md](docs/reuse-decision.md) — what was reused (protocols, SDKs, conventions) and why Roost is not a fork
 - [docs/live-validation.md](docs/live-validation.md) — the recorded live runs against DeepSeek-Flash
 
 ## Safety in one line

@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from typing import Any
@@ -42,6 +43,7 @@ class McpServerState:
     error: str | None = None
     tools: dict[str, McpTool] = field(default_factory=dict)
     discovered: bool = False
+    tools_fetched_at: float = 0.0  # monotonic time of the last successful tool list
 
 
 class McpConnection:
@@ -98,6 +100,10 @@ class McpConnection:
                 self._stack = None
                 self.session = None
 
+    @property
+    def alive(self) -> bool:
+        return self.session is not None
+
 
 class McpManager:
     """Owns MCP connections and provides the progressive-discovery operations."""
@@ -108,8 +114,31 @@ class McpManager:
             self.servers[s.name] = McpServerState(cfg=s)
         self._conns: dict[str, McpConnection] = {}
 
+    #: how long a cached tool list is trusted before it is fetched again (seconds)
+    tool_cache_seconds: float = 300.0
+
     def add_server(self, cfg: McpServerConfig) -> None:
         self.servers[cfg.name] = McpServerState(cfg=cfg)
+
+    def invalidate(self, name: str) -> None:
+        """Forget a server's cached tool list (e.g. after a failed call)."""
+        st = self.servers.get(name)
+        if st is not None:
+            st.discovered = False
+            st.tools_fetched_at = 0.0
+            st.connected = False
+            st.error = None
+            st.tools = {}
+
+    def status(self) -> dict[str, Any]:
+        """Per-server state for prompts, the API and `!mcp`."""
+        out: dict[str, Any] = {}
+        for name, st in self.servers.items():
+            out[name] = {"enabled": bool(st.cfg.enabled), "transport": st.cfg.transport,
+                         "purpose": st.cfg.purpose, "connected": bool(st.connected),
+                         "discovered": bool(st.discovered), "tool_count": len(st.tools),
+                         "tools": list(st.tools), "error": st.error}
+        return out
 
     def _conn(self, name: str) -> McpConnection:
         if name not in self._conns:
@@ -134,6 +163,12 @@ class McpManager:
             cap = ""
             if st.tools:
                 cap = f" — {len(st.tools)} tools, e.g. {', '.join(list(st.tools)[:5])}"
+                if len(st.tools) > 5:
+                    cap += ", …"
+            elif st.error:
+                cap = f" — (last error: {st.error[:120]}; call mcp_list_tools to retry)"
+            else:
+                cap = " — tool list not fetched yet (call mcp_list_tools with this server's name)"
             lines.append(f"- {st.cfg.name}: {purpose}{cap}")
         return "\n".join(lines)
 
@@ -143,10 +178,15 @@ class McpManager:
             raise KeyError(f"unknown MCP server {name!r}")
         if not st.cfg.enabled:
             raise RuntimeError(f"MCP server {name!r} is disabled")
-        if st.connected and st.session_ok():
-            return st
         conn = self._conn(name)
-        await conn.connect()
+        if st.connected and st.session_ok() and conn.alive:
+            return st
+        try:
+            await conn.connect()
+        except Exception as exc:
+            st.connected = False
+            st.error = f"{type(exc).__name__}: {exc}"
+            raise
         st.connected = True
         st.error = None
         await self._refresh_tools(name)
@@ -162,8 +202,24 @@ class McpManager:
                                     input_schema=getattr(t, "inputSchema", None) or {})
         st.tools = tools
         st.discovered = True
+        st.tools_fetched_at = time.monotonic()
 
-    async def list_tools(self, name: str) -> list[McpTool]:
+    async def list_tools(self, name: str, refresh: bool = False) -> list[McpTool]:
+        """The server's tools, served from cache for `tool_cache_seconds` unless refreshed."""
+        st = self.servers.get(name)
+        if not st:
+            raise KeyError(f"unknown MCP server {name!r}")
+        if not st.cfg.enabled:
+            raise RuntimeError(f"MCP server {name!r} is disabled")
+        conn = self._conn(name)
+        fresh = (st.discovered and not refresh
+                 and time.monotonic() - st.tools_fetched_at < self.tool_cache_seconds)
+        if fresh and st.connected and conn.alive:
+            return list(st.tools.values())
+        if st.connected and conn.alive:
+            # the session is live but the list is stale (or refresh was asked for)
+            await self._refresh_tools(name)
+            return list(st.tools.values())
         st = await self.ensure_connected(name)
         return list(st.tools.values())
 
@@ -179,7 +235,13 @@ class McpManager:
     async def call(self, name: str, tool: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
         await self.ensure_connected(name)
         conn = self._conn(name)
-        result = await conn.session.call_tool(tool, arguments or {})
+        try:
+            result = await conn.session.call_tool(tool, arguments or {})
+        except Exception:
+            # a dropped session: forget it so the next attempt reconnects cleanly
+            self.invalidate(name)
+            await conn.close()
+            raise
         return _render_call_result(result)
 
     async def close(self) -> None:

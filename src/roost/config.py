@@ -319,6 +319,25 @@ class BlogConfig(BaseModel):
     grace_seconds: int = 86400
 
 
+class BridgeConfig(BaseModel):
+    """Chat-client bridge: mirror the roost into an IRC channel (stretch goal)."""
+
+    enabled: bool = False
+    kind: str = "irc"  # irc (the only kind for now)
+    host: str = "127.0.0.1"
+    port: int = 6667
+    tls: bool = False
+    nick_suffix: str = ""  # appended to each bird id for its IRC nick (e.g. "" -> "wren")
+    nicks: dict[str, str] = Field(default_factory=dict)  # optional per-bird nick override
+    relay_nick: str = "roost"  # the connection used for human/system feed lines
+    # IRC channel -> roost channel id
+    channels: dict[str, str] = Field(default_factory=lambda: {"#roost": "general"})
+    allow_post: bool = True  # IRC users may post into the roost (as a member identity)
+    allow_commands: bool = False  # if true, a leading `!` from IRC runs member-level roost commands
+    max_line_chars: int = 400  # long messages are split into multiple PRIVMSGs
+    reconnect_seconds: float = 5.0  # reconnect backoff base (doubles, capped at 60)
+
+
 class SetupConfig(BaseModel):
     """Interactive team builder (one-off interview agent)."""
 
@@ -352,6 +371,7 @@ class RoostConfig(BaseModel):
     shifts: ShiftsConfig = Field(default_factory=ShiftsConfig)
     ssh: SshConfig = Field(default_factory=SshConfig)
     blog: BlogConfig = Field(default_factory=BlogConfig)
+    bridge: BridgeConfig = Field(default_factory=BridgeConfig)
     setup: SetupConfig = Field(default_factory=SetupConfig)
     # per-activation queue depth for inputs addressed to birds not on shift
     shift_queue_max: int = 200

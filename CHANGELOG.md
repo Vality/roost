@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.7.0] — 2026-12-17
+
+### Added — extensibility & ecosystems
+
+- **IRC chat-client bridge** (`src/roost/bridge.py`, `bridge:` config) — optional
+  mirror of the roost into an IRC channel: each bird speaks from its own nick,
+  human/system lines relay from a relay nick, IRC channel messages post into the
+  roost as humans and `@mentions` trigger birds (loop-proof, colour-stripped, long
+  lines split, auto-reconnect with backoff). Commands are off by default.
+- **`!mcp [tools <server> [refresh]]`** and **`!skills [rescan]`** operator commands.
+- **`docs/reuse-decision.md`** — why Roost is written from scratch rather than
+  forked from an existing harness, and what protocols/conventions/SDKs are reused.
+- **`paseo-plugin/README.md`** — architecture (client ↔ RPC ↔ HTTP), how to add an
+  action, development/typecheck, and how UI permissions map to server roles.
+
+### Changed — MCP / skills refinements
+
+- MCP tool lists are cached for 5 minutes (`tool_cache_seconds`); `mcp_list_tools`
+  takes `refresh: true` (and `!mcp tools <server> refresh`).
+- MCP connection/session failures are recorded (`McpManager.status()`, `!mcp`, the
+  catalogue); a dropped session is invalidated and reconnects on the next call.
+- The MCP catalogue shows tool counts (or the last error) so a bird can tell a
+  connected server from an unfetched or broken one.
+- `skills_list` / `skill_load` take `rescan: true` to re-read the skills dirs.
+
 ## [0.6.0] — 2026-12-17
 
 ### Changed — agent effectiveness

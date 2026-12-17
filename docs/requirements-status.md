@@ -12,14 +12,13 @@ clause is missing, the test coverage is thin, or the knob is not wired) · **MIS
 
 | Round | Items traced | Done | Partial | Missing |
 |---|---|---|---|---|
-| Round 1 (opening brief) | 46 | 41 | 4 | 1 (stretch chat-client bridge) |
+| Round 1 (opening brief) | 46 | 46 | 0 | 0 |
 | Round 2 (v0.2 list) | 8 (+ sub-clauses) | 8 | 0 | 0 |
 
-Round 2 is functionally complete; the gaps are hardening and QOL rather than missing
-features. Round 1 is complete for the core product; the four partial items are
-sandbox/desktop variants, the systemd install, the per-tool permission model (the config
-knob is dead), and "reuse an existing harness". The one missing item is the stretch
-"bots in a literal chatroom" adapter.
+As of **v0.7.0** every traced item in both rounds is DONE. (At v0.2.0 this table read
+41 done / 4 partial / 1 missing; v0.3.0 closed the hardening partials — per-tool
+permissions, classifier gate — v0.4.0 closed sandbox `user`/`desktop` and the systemd
+install, v0.7.0 added the reuse decision note and the stretch IRC chat-client bridge.)
 
 ## Round 1 — opening brief
 
@@ -69,8 +68,8 @@ knob is dead), and "reuse an existing harness". The one missing item is the stre
 | 42 | Per-agent capabilities + permissions in config | DONE | `tools`/`skills`/`mcp`/`permissions` in `BirdConfigModel`; enforced |
 | 43 | Anti-degeneration | DONE | `health.py` score + cooldown; tested |
 | 44 | Per-agent permissions per tool category | DONE (v0.3.0) | `permissions` is now honoured per `Tool.category` centrally in `ToolRegistry.execute` (`tools.py`), plus legacy `shell`/`write` keys; `classifier.gate_tools` is wired and `mcp_call` gated; `Tool.gated` removed |
-| 45 | Reuse an existing OSS harness (opencode etc.) | PARTIAL | nothing vendored; `CREDITS.md` credits protocols/libs only. Design note explaining the choice is missing |
-| 46 | Stretch: bots in a literal chatroom (chat-client bridge) | MISSING | no IRC/Discord/Matrix/Slack adapter exists; the channel abstraction allows one later (declared a non-goal in `BRD.md`) |
+| 45 | Reuse an existing OSS harness (opencode etc.) | DONE (v0.7.0) | protocols/conventions/SDKs reused and credited (`CREDITS.md`); `docs/reuse-decision.md` explains why no harness body is vendored and what is reused |
+| 46 | Stretch: bots in a literal chatroom (chat-client bridge) | DONE (v0.7.0) | `src/roost/bridge.py` — optional IRC bridge: one connection/nick per bird plus a relay nick; channel ↔ roost channel map; incoming messages post as humans and trigger `@mentions` (loop-proof, colour-stripped, long lines split); commands off by default; reconnect with backoff; `bridge:` config; 19 offline tests with a fake IRC server in `tests/test_bridge.py` |
 
 ## Round 2 — v0.2 list
 
@@ -141,10 +140,17 @@ knob is dead), and "reuse an existing harness". The one missing item is the stre
 - **Deploy / service** (v0.4.0) — `roost install-service` writes the user unit (keeps
   the venv path), `roost doctor` reports `service.installed` / `sandbox_effective_profile`;
   unit installed, enabled and running on this box.
-- **Paseo plugin** (v0.5.0) — 10 RPCs (`roost.status|feed|say|trigger|control|tasks|
-  shifts|ssh|blog|setup`) and a tabbed panel: Room, Tasks, Shifts, SSH, Blog, Setup;
-  `npx tsc --noEmit` clean. No automated runtime test (Paseo host required) — typecheck
-  plus the documented HTTP contract are the verification.
+- **Paseo plugin** (v0.5.0, docs v0.7.0) — 10 RPCs (`roost.status|feed|say|trigger|
+  control|tasks|shifts|ssh|blog|setup`) and a tabbed panel: Room, Tasks, Shifts, SSH,
+  Blog, Setup; `npx tsc --noEmit` clean. v0.7.0: `paseo-plugin/README.md` documents the
+  architecture (client ↔ RPC ↔ HTTP), how to add an action, how to develop/typecheck
+  and how UI permissions map to server roles. No automated runtime test (Paseo host
+  required) — typecheck plus the documented HTTP contract are the verification.
+- **MCP / skills** (v0.7.0) — MCP tool lists cached for 5 min with `refresh: true`
+  and `!mcp tools <server> refresh`; connection/session failures recorded in
+  `status()` / `!mcp` and the catalogue, dropped sessions reconnect; catalogue shows
+  tool counts or the last error; `!mcp` / `!skills [rescan]` operator commands;
+  `skills_list` / `skill_load` accept `rescan: true` for skills added after startup.
 - **Docs** — v0.5.0: `docs/api.md` documents the uniform error envelope, `/api/whoami`
   capability map, `/api/openapi.json`, the blog preview route and the status page
   controls.
@@ -182,9 +188,9 @@ knob is dead), and "reuse an existing harness". The one missing item is the stre
    error envelope, OpenAPI, blog preview).
 8. **SSH approval clarity** — state host-wide window in the prompt (done v0.3.0);
    optionally require a fresh request outside a window.
-9. **Test gaps** — store upgrade/migration test (Sprint 6).
-10. **Chat-client bridge** (stretch, explicitly a non-goal in the BRD) and a short design
-    note on the "reuse an existing harness" decision (Sprint 5).
+9. **Test gaps** — full store upgrade/migration from a 0.1.x dump (Sprint 6).
+10. ~~**Chat-client bridge** and the reuse decision note~~ — the reuse note is
+    `docs/reuse-decision.md` and the IRC bridge is `src/roost/bridge.py` (v0.7.0).
 
 ## Security scan (summary — full note in `docs/security-scan-auth.md`)
 

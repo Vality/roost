@@ -72,7 +72,7 @@ MEMBER_COMMANDS = {
 }
 # commands that need operator+
 OPERATOR_COMMANDS = {"pause", "resume", "trigger", "mission", "mode", "remember", "note",
-                     "clear", "start", "stop", "blog", "ssh", "shift", "setup"}
+                     "clear", "start", "stop", "blog", "ssh", "shift", "setup", "mcp", "skills"}
 # commands that only admin may run
 ADMIN_COMMANDS = {"users", "config"}
 # read-only commands anyone (even viewer) may run; `login`/`logout` are the way a

@@ -38,11 +38,34 @@ implemented, tested and documented on `main` (tag v0.2.0).
 
 ## Verification
 
-- `pytest tests/ -m "not live"`: 170 passed.
+- `pytest tests/ -m "not live"`: 178 passed.
 - `ruff check src tests`: clean.
-- live (LiteLLM + DeepSeek-Flash): provider shapes, room, command+mention, classifier,
-  task board, setup steward, classifier hint, blog draft→approve→export, shift queue,
-  ssh request flow — see `docs/live-validation.md`.
+- live (LiteLLM + DeepSeek-Flash): all 12 live tests pass (full run: 12 dots, no F),
+  including the new round-2 checks (setup steward, classifier hint, blog
+  draft→approve→export, shift queue, ssh request flow) — see `docs/live-validation.md`.
 - manual HTTP session on a real `roost serve`: token/anon 401, password login session,
   member 403 on approve, shift queue → switch → delivery, blog draft/note/approve/export,
   shift vote open/cast/close.
+
+## Post-review fixes (found while validating)
+
+- **Password redaction**: the command event log stored the raw command text, so
+  `!login <password>` wrote the password into the events table. `!login`/`!users`
+  now log `[redacted]` plus their own outcome events; regression test dumps the whole
+  sqlite db and asserts the secret is absent.
+- **Config normalization** in the setup steward: models emitted `permissions: []`
+  / `auth.os_users: []` (empty lists where mappings are expected); the steward now
+  normalizes those slips before validating. `nudge.interval` is checked numerically
+  and errors name the offending path (`birds.0.nudge.interval`).
+- **Scheduled shifts** are real time-of-day windows (`start_hour` +
+  `utc_offset_hours`), not just fixed-length rotation.
+- **Election policy** is driven by the scheduler when a block ends (background,
+  sequential, `election_span_seconds` deadline), not only by `!shift election`.
+- **Shift clock** is appended to every trigger prompt (mentioned/command/human/start),
+  not only nudges (requirement: agents know how long until the next shift).
+- **Queue delivery** on out-of-band shift changes (a `shift_vote` closing at critical
+  mass, an operator command): the scheduler notices the change on its next tick.
+- **Token consistency**: `/api/shifts`, `/api/ssh`, `/api/blog` reads now require the
+  configured token like the other read endpoints.
+- **Live room test race**: sparrow could be mid-activation from wren's mention when
+  the test nudged it; the test tolerates the skip and retries.

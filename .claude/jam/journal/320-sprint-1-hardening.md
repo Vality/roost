@@ -7,9 +7,9 @@ date: 2026-12-17T09:30:00Z
 agent: none
 model_used: deepseek-flash-via-litellm (tests), claude-code coordinator (build)
 dispatch_mode: coordinator
-artefact_sha: pending
-state_sha: pending
-committed: false
+artefact_sha: 4d7448a
+state_sha: 4d7448a
+committed: true
 status: complete
 verdict: PASS
 plan: null

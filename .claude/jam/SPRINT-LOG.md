@@ -11,7 +11,7 @@ items, reassessment notes) are appended below the table after each sprint.
 | 4 | v0.6.0 | `v0.6.0` | 2026-12-17 | Agent effectiveness | done | 267 passed | 12/12 passed + calibration |
 | 5 | v0.7.0 | `v0.7.0` | 2026-12-17 | Extensibility & ecosystems | done | 299 passed | 12/12 passed |
 | 6 | v0.8.0 | `v0.8.0` | 2026-12-17 | Resilience & operations | done | 329 passed | 12/12 passed |
-| 7 | v0.9.0 | `v0.9.0` | | Feature-complete verification | planned | | |
+| 7 | v0.9.0 | `v0.9.0` | 2026-12-17 | Feature-complete verification | done | 336 passed | 12/12 passed |
 
 ## Window protocol
 
@@ -227,3 +227,37 @@ existing stderr format; metrics now cover the fields that matter.
 
 **Reassessment:** no requirement moved (all were DONE at v0.7.0); test count updated.
 Next: Sprint 7 — v0.9.0 — Feature-complete verification.
+
+## Sprint 7 — v0.9.0 — Feature-complete verification
+
+_started: 2026-12-17T11:00Z — status: done — tag: v0.9.0_
+
+**Items completed:** all of ROADMAP Sprint 7.
+
+- **Dead-config bug sweep** — config audit found 7 knobs accepted but never wired;
+  all fixed or removed: `auth.allow_login_command` (disables chat `!login`),
+  `auth.default_role` (anonymous role, clamped for unknown roles), `sandbox.desktop_vnc`
+  + `desktop_vnc_port` (real x11vnc on localhost in the virtual display),
+  `shifts.sequential_model_loading` (false → concurrent election dispatch),
+  `shift_queue_max` (drops oldest queued input past the cap, emits
+  `shift_queue_trimmed`), `ssh.default_approval_seconds` (via `!ssh approve <id>
+  default`; omitted/0 stays one-off), `sandbox.bwrap_bind_mode` removed. No TODO/FIXME
+  markers in `src/`. 7 regression tests in `tests/test_sprint7_dead_config.py`.
+- **Full requirements trace** — `docs/requirements-status.md`: all 46 round-1 and 8
+  round-2 items (incl. sub-clauses) DONE; headline table 46/46, 8/8.
+- **Live validation** — live suite re-run (12/12, log `/var/tmp/roost-live-s7.log`);
+  calibration transcript from Sprint 4 remains in `docs/live-validation.md`.
+- **Docs final pass** — `docs/0.9.0-notes.md` (what 0.9 means, how to try it, sprint
+  table, known limits, joint-testing checklist), `docs/user.md` (wired knobs, VNC),
+  README (safety, doc links), `CHANGELOG.md` 0.9.0, version 0.9.0.
+- **Version** — `0.9.0` in `pyproject.toml` and `src/roost/__init__.py`.
+
+**Evidence:** `pytest tests/ -m "not live"` → 336 passed, 12 deselected (25 test
+files); `ruff check src tests scripts` clean; plugin `npx tsc --noEmit` clean (from
+Sprint 5; untouched since); live suite 12/12 passed (exit 0).
+
+**Deferred:** none. Buffer sprints 8–11 remain for joint-weekend fixes and the final
+text/quality pass to 1.0.
+
+**Reassessment:** feature-complete at v0.9.0 — every traced requirement DONE;
+`docs/0.9.0-notes.md` records the state for the joint testing weekend.

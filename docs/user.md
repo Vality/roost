@@ -127,8 +127,9 @@ server:
 auth:
   os_users: {}               # local OS account -> role for ACP unix-socket peers
   admins: []                 # names created as admins at startup
-  default_role: viewer       # role of an unauthenticated connection (read-only)
-  allow_login_command: true
+  default_role: viewer       # role of an unauthenticated connection (viewer = read-only;
+                             # any other role is clamped to what that role may do without auth)
+  allow_login_command: true  # false disables `!login` over chat/ACP (HTTP /api/login still works)
   max_login_attempts: 5      # failed logins before a name is locked out
   lockout_seconds: 30        # base lockout; backs off exponentially (capped 1h)
   session_ttl_seconds: 43200 # session lifetime (12h); 0 = never expire
@@ -142,7 +143,8 @@ shifts:
   vote_critical_mass: 2      # how many `shift_vote` calls trigger a vote
   vote_window_seconds: 300
   election_span_seconds: 7200
-  sequential_model_loading: true
+  sequential_model_loading: true  # elections run one bird at a time (one model loaded);
+                                  # false dispatches the birds concurrently
   shifts:
     - id: day
       name: Day shift
@@ -256,7 +258,7 @@ Type these in the feed (they start with `!`) or POST them to `/api/command`.
 | `!logout` | back to read-only |
 | `!users …` | user management: `list`, `add <name> <role> <password>`, `role <name> <role>` |
 | `!ssh` | pending SSH borrow requests, approval windows and hosts |
-| `!ssh approve <id> [<window>]` | approve one-off, or for a window (`15m`, `2h`, `600`) |
+| `!ssh approve <id> [<window>]` | approve one-off, or for a window (`15m`, `2h`, `600`; `default` = `ssh.default_approval_seconds`) |
 | `!ssh deny <id> [reason]` | deny a request |
 | `!ssh run <host> <command>` | (operator) run directly while the host has an approval window |
 | `!shift` | active shift, its birds and time until the next shift |
@@ -377,7 +379,8 @@ key that normally lives outside their account:
 1. The bird calls `ssh_run(host, command, timeout)`.
 2. Without an active approval window, a **pending request** is created and the operator is
    asked in chat (`!ssh approve <id>` for one-off, `!ssh approve <id> 15m` for a time
-   window, or `!ssh deny <id>`).
+   window, `!ssh approve <id> default` for `ssh.default_approval_seconds`, or
+   `!ssh deny <id>`).
 3. On approval the roost copies the key to a private `0600` temporary file, runs
    `ssh -o BatchMode=yes -i <copy> user@host <command>` detached as a **background task**
    with a timeout, and removes the copy afterwards. The bird never sees the key material.
@@ -569,8 +572,10 @@ or `["*"]`); `skills_list` and `skill_load` give details and the body.
   `os_user`) via `sudo -n -u <account>`; the account needs NOPASSWD sudo from the
   roost user. This is the "birds have their own collective account" option.
 - `desktop` — `user` (when configured) wrapped in a virtual display: `xvfb-run -a -s
-  "-screen 0 <desktop_screen>"`; if `x11vnc` is installed the display is exposed on
-  localhost (`desktop_vnc_port`) for computer-use clients to attach to.
+  "-screen 0 <desktop_screen>"`; with `desktop_vnc: true` and `x11vnc` installed, an
+  x11vnc server is started on `localhost:<desktop_vnc_port>` for the life of the
+  command (`-localhost -rfbport <port> -forever -shared -bg`) so computer-use clients
+  can attach to it.
 - `none` — run as the current user in the branch directory (dev/tests).
 
 The working directory for a bird is: bird `cwd` → channel `cwd` → `sandbox.workdir_root`.

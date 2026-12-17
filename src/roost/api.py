@@ -163,7 +163,7 @@ class SetupSaveIn(BaseModel):
 
 
 class SshApproveIn(BaseModel):
-    seconds: int = 0
+    seconds: int = 0  # 0 = one-off; >0 = host window for that many seconds
 
 
 class ShiftVoteIn(BaseModel):
@@ -941,6 +941,7 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
     @app.post("/api/ssh/approve/{request_id}", dependencies=[Depends(need("approve"))])
     async def ssh_approve(request_id: int, body: SshApproveIn | None = None,
                           identity: Any = Depends(need("approve"))) -> dict[str, Any]:
+        # an omitted or 0 `seconds` stays one-off (fail-safe): a window needs a duration
         seconds = (body.seconds if body else 0) or 0
         req = roost.ssh.approve(request_id, by=identity.name, seconds=seconds)
         if req is None:

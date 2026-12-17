@@ -9,7 +9,8 @@ Profiles:
               `sudo -n -u <user>`; a bird may pick its own account with `bird.os_user`.
               The account should be configured with NOPASSWD sudo for the roost user.
 - `desktop` — `user` (or none) wrapped in a virtual display: `xvfb-run -a` when available,
-              optionally an x11vnc server on localhost (`sandbox.desktop_vnc`).
+              with an x11vnc server on `localhost:<desktop_vnc_port>` when
+              `sandbox.desktop_vnc` is true and x11vnc is installed.
 """
 
 from __future__ import annotations
@@ -93,8 +94,13 @@ class Sandbox:
             return prefix + ["bash", "-lc", command], env
         if profile == "desktop":
             argv = ["xvfb-run", "-a", "-s", f"-screen 0 {self.cfg.desktop_screen}"]
-            if self.cfg.desktop_vnc and shutil.which("x11vnc"):
-                argv += ["-e", "/bin/true"]
+            if self.cfg.desktop_vnc and shutil.which("x11vnc") and command.strip() != "true":
+                # start x11vnc on localhost for the life of the command, after the display is
+                # up; `-localhost` keeps it off the network and `-forever -shared` lets a
+                # client reconnect. x11vnc exits when xvfb-run tears the display down.
+                vnc = (f"x11vnc -display \"$DISPLAY\" -localhost -rfbport {int(self.cfg.desktop_vnc_port)} "
+                       f"-forever -shared -bg >/dev/null 2>&1 || true; ")
+                command = vnc + command
             prefix = self._user_prefix(os_user)
             inner = prefix + ["bash", "-lc", command] if prefix else ["bash", "-lc", command]
             argv += inner

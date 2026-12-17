@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.9.0] — 2026-12-17
+
+**Feature-complete.** Every traced requirement from the opening brief (46 items) and
+the round-2 list (8 items) is implemented, tested and documented; see
+`docs/requirements-status.md` and `docs/0.9.0-notes.md`. What remains before 1.0 is
+the final text and quality pass.
+
+### Fixed — dead-config sweep
+
+Seven config knobs that were accepted in `roost.yaml` but did nothing are now wired
+(or removed):
+
+- `auth.allow_login_command: false` disables `!login` over chat/ACP (the HTTP
+  `/api/login` still works); the command reports the role requirement.
+- `auth.default_role` now sets the unauthenticated caller's role (clamped to viewer
+  for an unknown role; never an authenticated admin); token protection still applies.
+- `sandbox.desktop_vnc: true` now really starts `x11vnc -localhost -rfbport
+  <desktop_vnc_port> -forever -shared -bg` inside the virtual display when x11vnc is
+  installed (previously it only passed a no-op flag).
+- `shifts.sequential_model_loading: false` dispatches the election activations
+  concurrently instead of one bird at a time (default stays sequential).
+- `shift_queue_max` caps the per-bird off-shift queue: the oldest queued input is
+  dropped (with a `shift_queue_trimmed` event) and the new one kept.
+- `ssh.default_approval_seconds` is used by `!ssh approve <id> default` (an omitted
+  window or an API `seconds: 0` is still a fail-safe one-off).
+- `sandbox.bwrap_bind_mode` (never implemented, meaningless) was removed.
+
+### Docs
+
+- `docs/0.9.0-notes.md` — what feature-complete means, how to try it, the sprint
+  table, the documented limits, and a joint-testing checklist for the weekend.
+- `docs/user.md` — the wired knobs and the desktop VNC behaviour.
+- README — safety summary, doc links.
+
 ## [0.8.0] — 2026-12-17
 
 ### Added — resilience & operations

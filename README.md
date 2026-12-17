@@ -65,12 +65,17 @@ Quick start (after `uv pip install -e ".[dev]"` or `uv sync`):
 - [docs/deploy.md](docs/deploy.md) — systemd unit, token, sandbox notes
 - [docs/reuse-decision.md](docs/reuse-decision.md) — what was reused (protocols, SDKs, conventions) and why Roost is not a fork
 - [docs/live-validation.md](docs/live-validation.md) — the recorded live runs against DeepSeek-Flash
+- [docs/requirements-status.md](docs/requirements-status.md) — the requirement-by-requirement trace
+- [docs/0.9.0-notes.md](docs/0.9.0-notes.md) — what v0.9.0 means and what is left for 1.0
 
 ## Safety in one line
 
 Shell commands and file writes pass through a separate classifier model and are
 blocked if destructive; the classifier fails closed. Sandbox profiles: `bwrap`
-(default, no root), `nspawn` (container, root), `host` (dedicated user), `none`.
+(default, no root), `nspawn` (container, root), `host` (dedicated user), `user`
+(dedicated OS account), `desktop` (virtual X display), `none`. Identity roles gate
+commands and the API (`viewer < member < operator < admin`), mutating API calls are
+rate-limited, the HTTP API rejects query-string keys, and sessions expire.
 
 ## Credits & licence
 

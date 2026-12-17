@@ -396,6 +396,9 @@ class AuthManager:
     def can_run_command(self, identity: Identity, command: str) -> bool:
         """Check whether `identity` may run chat command `command` (no leading !)."""
         cmd = command.lower()
+        auth_cfg = getattr(self.cfg, "auth", None)
+        if cmd == "login" and auth_cfg is not None and not getattr(auth_cfg, "allow_login_command", True):
+            return False
         if cmd in VIEWER_COMMANDS:
             return True
         if identity.role == "viewer":

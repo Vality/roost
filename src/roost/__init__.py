@@ -1,3 +1,3 @@
 """Roost — a persistent, self-directed team of LLM agents in a shared chat room."""
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"

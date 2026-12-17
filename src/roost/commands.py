@@ -21,11 +21,13 @@ HELP_TEXT = """Roost commands:
 - `!mode <timer|fast|alternating|time_blocked|concurrent>` — set the run mode
 - `!status` — health summary of every bird
 - `!summary <period>` — rebuild/summarise the room for a period (e.g. 1h, 1d, 1w)
-- `!task add <title> [| description] [@bird] [p1|p2|p3]` — add a task (§board)
+- `!task add <title> [| description] [@bird] [p1|p2|p3] [due:<when>] [#label]` — add a task (§board)
 - `!task list` / `!task show <id>` — list the board / show one task with its notes
 - `!task <id> <status> [| note]` — set status (todo|in_progress|blocked|done|cancelled) and optionally add a note
 - `!task note <id> <text>` — leave a note on a task
 - `!task assign <id> <bird|none>` — assign / unassign
+- `!task due <id> <when|none>` — set a due date (e.g. `3d`, `12h`, `2026-12-20 17:00Z`)
+- `!task label <id> <label> [<label> …|none]` — set labels on a task
 - `!task rm <id>` — remove a task from the board
 - `!task` — alias for `!task list`
 - `!ssh` — show pending SSH borrow requests, approval windows and hosts
@@ -321,6 +323,7 @@ class CommandHandler:
         self.roost.detector.reset(bid)
         self.roost.store.update_bird_state(bid, degeneracy_score=0.0, error_count=0)
         self.roost.store.kv_set(f"cooldown:{bid}", "")
+        self.roost.store.kv_set(f"cooldown_trips:{bid}", "0")
         return f"Cleared {bid}'s local context and degeneration score."
 
     async def cmd_start(self, rest: str, **kw) -> str:
@@ -479,6 +482,10 @@ class CommandHandler:
             return await self._task_note(arg, author)
         if sub == "assign":
             return await self._task_assign(arg, author)
+        if sub == "due":
+            return await self._task_due(arg, author)
+        if sub in ("label", "labels", "tag", "tags"):
+            return await self._task_label(arg, author)
         if sub in ("rm", "delete", "del", "remove"):
             return await self._task_delete(arg, author)
         # `!task <id> <status> [| note]`
@@ -493,11 +500,31 @@ class CommandHandler:
     # task helpers --------------------------------------------------------------------
 
     @staticmethod
-    def _task_line(task) -> str:
+    def _task_due_mark(task) -> str:
+        """` due:…` for an open task with a due date, flagged `!OVERDUE` when past."""
+        due = getattr(task, "due_at", None)
+        if not due or task.status in ("done", "cancelled"):
+            return ""
+        try:
+            from datetime import UTC, datetime
+
+            from .models import parse_ts
+            when = parse_ts(due)
+            now = datetime.now(UTC)
+            if when < now:
+                return f" !OVERDUE (was due {when.strftime('%Y-%m-%d %H:%M')}Z)"
+            return f" due:{when.strftime('%Y-%m-%d %H:%M')}Z"
+        except Exception:
+            return f" due:{due}"
+
+    @classmethod
+    def _task_line(cls, task) -> str:
         who = f" @{task.assignee}" if task.assignee else ""
         desc = f" — {task.description[:160]}" if task.description else ""
         notes = f" ({len(task.notes)} notes)" if task.notes else ""
-        return f"#{task.id} [{task.status}|p{task.priority}] {task.title}{who}{desc}{notes}"
+        labels = "".join(f" #{x}" for x in (getattr(task, "labels", None) or []))
+        return (f"#{task.id} [{task.status}|p{task.priority}] {task.title}{who}{labels}"
+                f"{cls._task_due_mark(task)}{desc}{notes}")
 
     def _task_list_text(self, tasks) -> str:
         if not tasks:
@@ -560,16 +587,75 @@ class CommandHandler:
                 return " "
             return _re.sub(r"(?:^|\s)[pP]([1-3])(?=\s|$)", repl, text)
 
+        due_at: str | None = None
+        labels: list[str] = []
+
+        def _strip_due(text: str) -> str:
+            nonlocal due_at
+            def repl(m: _re.Match[str]) -> str:
+                nonlocal due_at
+                if due_at is None:
+                    due_at = m.group(1)
+                return " "
+            return _re.sub(r"(?:^|\s)due[:=](\S+)", repl, text, flags=_re.IGNORECASE)
+
+        def _strip_labels(text: str) -> str:
+            def repl(m: _re.Match[str]) -> str:
+                labels.append(m.group(1))
+                return " "
+            return _re.sub(r"(?:^|\s)#([A-Za-z0-9_\-]+)(?=\s|$)", repl, text)
+
         priority = 2
-        title = " ".join(_strip_at(title).split())
+        title = _strip_labels(_strip_due(_strip_at(title)))
+        desc = _strip_labels(_strip_due(_strip_at(desc)))
         title = " ".join(_strip_p(title).split())
-        desc = " ".join(_strip_at(desc).split())
         desc = " ".join(_strip_p(desc).split())
         if not title:
-            return "Usage: `!task add <title> [| description] [@bird] [p1|p2|p3]`"
-        task = await self.roost.add_task(title, description=desc.strip(), channel=channel,
-                                         priority=priority, assignee=assignee, author_id=author)
+            return "Usage: `!task add <title> [| description] [@bird] [p1|p2|p3] [due:<when>] [#label]`"
+        try:
+            task = await self.roost.add_task(title, description=desc.strip(), channel=channel,
+                                             priority=priority, assignee=assignee, author_id=author,
+                                             due_at=due_at, labels=labels)
+        except ValueError as exc:
+            return str(exc)
         return f"Added task #{task.id}: {self._task_line(task)}"
+
+    async def _task_due(self, arg: str, author: str) -> str:
+        parts = arg.split(None, 1)
+        if len(parts) < 2:
+            return "Usage: `!task due <id> <when|none>` (e.g. `3d`, `12h`, `2026-12-20 17:00Z`, `none`)"
+        try:
+            tid = int(parts[0].lstrip("#"))
+        except ValueError:
+            return "Usage: `!task due <id> <when|none>`"
+        try:
+            task = await self.roost.update_task(tid, author_id=author, due_at=parts[1].strip())
+        except ValueError as exc:
+            return f"Could not set the due date: {exc}"
+        if task is None:
+            return f"No task #{tid}."
+        return (f"Task #{tid} due {task.due_at}." if task.due_at
+                else f"Task #{tid} has no due date.")
+
+    async def _task_label(self, arg: str, author: str) -> str:
+        parts = arg.split(None, 1)
+        if len(parts) < 2:
+            return "Usage: `!task label <id> <label> [<label> …|none]`"
+        try:
+            tid = int(parts[0].lstrip("#"))
+        except ValueError:
+            return "Usage: `!task label <id> <label> …|none`"
+        raw = parts[1].strip()
+        if raw.lower() in ("none", "-", "clear"):
+            raw = ""
+        try:
+            task = await self.roost.update_task(tid, author_id=author, labels=raw)
+        except ValueError as exc:
+            return str(exc)
+        if task is None:
+            return f"No task #{tid}."
+        return (f"Task #{tid} labels: {', '.join(task.labels)}." if task.labels
+                else f"Task #{tid} has no labels.")
 
     async def _task_note(self, arg: str, author: str) -> str:
         parts = arg.split(None, 1)

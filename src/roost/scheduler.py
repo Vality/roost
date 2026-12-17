@@ -77,6 +77,12 @@ class Scheduler:
         # shifts: only the active shift's birds may be nudged
         if self.roost.shifts.enabled and not self.roost.shifts.is_active_bird(bird_id):
             return False, "off shift"
+        # a bird whose activation is still running must not be picked again: it would
+        # only be skipped, and in the rotating modes it would block the next bird
+        # (v0.6.0 — e.g. alternating/time_blocked with one slow bird).
+        runner = getattr(self.roost, "runner", None)
+        if runner is not None and bird_id in runner._locks and runner._locks[bird_id].locked():
+            return False, "busy"
         return True, "ok"
 
     def due(self, now: float | None = None) -> list[str]:
@@ -116,11 +122,48 @@ class Scheduler:
             # nudged at the start of its block and then at most once per interval within it
             owner = self._block_owner
             last = self._last_nudge.get(owner, 0.0)
-            if last == 0.0 or now - last >= self.interval_for(owner):
+            if last < self._block_started or now - last >= self.interval_for(owner):
                 return [owner]
             return []
         # unknown mode -> timer behaviour
         return [b for b in eligible if now - self._last_nudge.get(b, 0) >= self.interval_for(b)]
+
+    def next_due_in(self, now: float | None = None) -> float | None:
+        """Seconds until the earliest eligible bird becomes due under the current mode.
+
+        A QOL read-out for `roost status` / the status page; does not mutate rotation."""
+        now = self._now() if now is None else now
+        rows = [r["id"] for r in self.roost.store.list_bird_rows()]
+        eligible = [b for b in rows if self._eligible(b)[0]]
+        if not eligible:
+            return None
+        mode = self.roost.mode
+        waits: list[float] = []
+        floor = float(self.cfg.run.min_interval_seconds)
+        for b in eligible:
+            last = self._last_nudge.get(b, 0.0)
+            if mode == "fast":
+                waits.append(max(0.0, floor - (now - last)))
+            elif mode in ("timer", "concurrent") or mode not in ("alternating", "time_blocked"):
+                waits.append(max(0.0, self.interval_for(b) - (now - last)))
+        if mode == "alternating":
+            waits.append(0.0)  # the next eligible bird is picked on the next tick
+        if mode == "time_blocked":
+            block = float(self.cfg.run.turn_seconds)
+            if self._block_owner in eligible:
+                left = max(0.0, block - (now - self._block_started))
+                owner_wait = max(0.0, self.interval_for(self._block_owner)
+                                 - (now - self._last_nudge.get(self._block_owner, 0.0)))
+                waits.append(min(left, owner_wait) if owner_wait > 0 else 0.0)
+            else:
+                waits.append(0.0)
+        return round(min(waits), 1) if waits else None
+
+    def reset_rotation(self) -> None:
+        """Forget round-robin / time-block state (called when the run mode changes)."""
+        self._rr_index = 0
+        self._block_owner = None
+        self._block_started = 0.0
 
     # --- nudging ----------------------------------------------------------------------
 
@@ -228,10 +271,15 @@ class Scheduler:
     # --- lifecycle --------------------------------------------------------------------
 
     def status(self) -> dict[str, Any]:
-        return {"running": self.running, "mode": self.roost.mode, "nudges": self._nudges,
-                "in_flight": len(self._in_flight),
-                "last_nudge": {k: round(v, 1) for k, v in self._last_nudge.items()},
-                "block_owner": self._block_owner}
+        out: dict[str, Any] = {"running": self.running, "mode": self.roost.mode,
+                               "nudges": self._nudges, "in_flight": len(self._in_flight),
+                               "last_nudge": {k: round(v, 1) for k, v in self._last_nudge.items()},
+                               "block_owner": self._block_owner, "rr_index": self._rr_index}
+        if self.roost.mode == "time_blocked":
+            left = max(0.0, float(self.cfg.run.turn_seconds) - (self._now() - self._block_started))
+            out["block_seconds_left"] = round(left, 1)
+        out["next_due_in"] = self.next_due_in()
+        return out
 
     async def start(self) -> None:
         if self.running:

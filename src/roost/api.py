@@ -85,6 +85,8 @@ class TaskIn(BaseModel):
     channel: str = "general"
     priority: int = 2
     assignee: str | None = None
+    due_at: str | None = None
+    labels: list[str] | str | None = None
     author: str | None = None
 
 
@@ -94,6 +96,8 @@ class TaskUpdateIn(BaseModel):
     status: str | None = None
     priority: int | None = None
     assignee: str | None = None
+    due_at: str | None = None
+    labels: list[str] | str | None = None
     author: str | None = None
 
 
@@ -682,17 +686,21 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
 
     @app.get("/api/tasks", dependencies=[Depends(check_token)])
     async def list_tasks(status: str | None = None, channel: str | None = None,
-                         assignee: str | None = None) -> dict[str, Any]:
-        tasks = roost.list_tasks(status=status, channel=channel, assignee=assignee)
+                         assignee: str | None = None, label: str | None = None) -> dict[str, Any]:
+        tasks = roost.list_tasks(status=status, channel=channel, assignee=assignee, label=label)
         return {"tasks": [roost._task_dict(x) for x in tasks]}
 
     @app.post("/api/tasks", dependencies=[Depends(need("post"))])
     async def add_task(body: TaskIn) -> dict[str, Any]:
         if not body.title.strip():
             raise HTTPException(400, "task title is required")
-        task = await roost.add_task(body.title, description=body.description, channel=body.channel,
-                                    priority=body.priority, assignee=body.assignee,
-                                    author_id=body.author or "operator")
+        try:
+            task = await roost.add_task(body.title, description=body.description, channel=body.channel,
+                                        priority=body.priority, assignee=body.assignee,
+                                        author_id=body.author or "operator",
+                                        due_at=body.due_at, labels=body.labels)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
         return {"ok": True, "task": roost._task_dict(task)}
 
     @app.get("/api/tasks/{task_id}", dependencies=[Depends(check_token)])
@@ -707,6 +715,8 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
     async def update_task(task_id: int, body: TaskUpdateIn) -> dict[str, Any]:
         fields = {k: v for k, v in body.model_dump().items()
                   if k != "author" and v is not None}
+        if body.due_at == "":
+            fields["due_at"] = None  # explicit clear
         try:
             t = await roost.update_task(task_id, author_id=body.author or "operator", **fields)
         except ValueError as exc:

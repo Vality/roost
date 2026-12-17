@@ -37,8 +37,12 @@ def jaccard_trigrams(a: str, b: str) -> float:
 @dataclass
 class TurnRecord:
     text: str
-    acted: bool  # whether a state-mutating tool was called / a message posted
+    acted: bool  # whether any state-mutating tool was called / a message was posted
     ts: str = field(default_factory=utcnow)
+    progress: bool | None = None  # real work done (a mutating tool other than `say`)
+
+    def did_progress(self) -> bool:
+        return self.acted if self.progress is None else self.progress
 
 
 @dataclass
@@ -76,10 +80,10 @@ class DegeneracyDetector:
             self._history[bird_id] = deque(maxlen=max(2, self.window))
         return self._history[bird_id]
 
-    def record(self, bird_id: str, text: str, acted: bool) -> None:
+    def record(self, bird_id: str, text: str, acted: bool, progress: bool | None = None) -> None:
         h = self.history(bird_id)
         # don't record a pure no-op with empty text as a new turn? we do: it's a signal
-        h.append(TurnRecord(text=text, acted=acted))
+        h.append(TurnRecord(text=text, acted=acted, progress=progress))
 
     def focus_ratio(self, bird_id: str) -> float:
         """How centred the bird is on one repeating text (0..1).
@@ -108,23 +112,26 @@ class DegeneracyDetector:
         if not h:
             return 0.0, ""
         n = len(h)
-        dup_ratio = 0.0
-        acted_count = sum(1 for r in h if r.acted)
-        if acted_count == 0:
-            # repeated text only counts as degeneration when nothing is being done
-            dup_ratio = self.focus_ratio(bird_id)
+        # repetition always counts; real progress (a mutating tool other than `say`)
+        # discounts it by half rather than erasing it, so a bird that keeps `say`-ing the
+        # same thing every activation still trips the detector (v0.6.0).
+        dup_ratio = self.focus_ratio(bird_id)
+        progress_count = sum(1 for r in h if r.did_progress())
         empty = sum(1 for r in h if not r.text.strip() and not r.acted)
         no_progress = 0
         for r in reversed(h):
-            if r.acted:
+            if r.did_progress():
                 break
             no_progress += 1
         # weighted blend: repetition dominates, then no-progress runs, then empty turns
-        score = (0.55 * dup_ratio
+        score = (0.55 * dup_ratio * (0.5 if progress_count else 1.0)
                  + 0.30 * min(1.0, no_progress / max(1, self.window))
                  + 0.15 * (empty / max(1, n)))
+        if empty >= max(2, n):
+            # a whole window of empty turns (no text, no action) is degenerate outright
+            score = 1.0
         reason = ""
-        if dup_ratio >= self.dup_similarity:
+        if dup_ratio >= self.dup_similarity and (not progress_count or score >= self.threshold):
             reason = "repeating itself"
         elif no_progress >= self.window:
             reason = "consecutive turns without progress"

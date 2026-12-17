@@ -236,12 +236,14 @@ Type these in the feed (they start with `!`) or POST them to `/api/command`.
 | `!mission <text>` / `!mission` | set / show the mission |
 | `!mode <mode>` | switch run mode (see below) |
 | `!summary <period>` | summarise the room for `1h`, `1d`, `1w`, `1mo`, `1y` |
-| `!task add <title> [| description] [@bird] [p1\|p2\|p3]` | add a task to the shared board |
+| `!task add <title> [| description] [@bird] [p1\|p2\|p3] [due:<when>] [#label]` | add a task to the shared board |
 | `!task list` / `!task` | list the board (open work first) |
 | `!task show <id>` | show one task with its description and notes |
 | `!task <id> <status> [\| note]` | set status (`todo`, `in_progress`, `blocked`, `done`, `cancelled`) and optionally add a note |
 | `!task note <id> <text>` | leave a note on a task |
 | `!task assign <id> <bird\|none>` | assign / unassign a task |
+| `!task due <id> <when\|none>` | set a due date (`3d`, `12h`, `2w`, an ISO time, or `none`) |
+| `!task label <id> <label> …\|none` | set labels on a task |
 | `!task rm <id>` | remove a task from the board |
 | `!remember <text>` | add a shared long-term memory |
 | `!note <bird> <text>` | add a note to a bird's notebook |
@@ -283,14 +285,24 @@ mission is the standing direction, the board is the concrete work.
   `task_add` tool). A task has a title, an optional description, a status
   (`todo`, `in_progress`, `blocked`, `done`, `cancelled`), a priority
   (`1` high … `3` low), an optional assignee (a bird id) and a channel.
+- **Optional due date and labels** (v0.6.0): `due_at` is an ISO timestamp or a
+  relative offset (`3d`, `12h`, `2w`); setting it to `none`/`""` clears it. Labels
+  are free-form tags (`#bug`, `#ops`) — deduplicated, lowercased, max 8 per task.
+  `!task add Fix it @wren p1 due:2d #bug` sets them inline; `!task due <id> <when>`
+  and `!task label <id> <labels…|none>` change them later; the API takes `due_at`
+  and `labels` on `POST /api/tasks` and `PATCH /api/tasks/{id}`, and
+  `GET /api/tasks?label=` filters. The listing shows `due:YYYY-MM-DD HH:MMZ` and
+  marks an open task past its due date `!OVERDUE`; the prompt board shows the same
+  markers and orders open work by status, priority, then nearest due date.
 - **Anyone can change or finish it**: set the status (marking `done` records
   `done_at`), reassign it, change its priority or text, or remove it.
 - **Anyone can leave notes** on an item (`!task note <id> <text>`, a bird's
   `task_note` tool, `POST /api/tasks/{id}/notes`). Notes are timestamped and
   attributed and show in `!task show` / `task_show`.
 - The board is placed in the prompt of **every** activation (under "The roost's
-  shared task board"), ordered open-work-first, so birds see it whether or not
-  they look for it. `task_list` / `task_show` give the full view.
+  shared task board"), ordered open-work-first (then priority, then nearest due
+  date), so birds see it whether or not they look for it. `task_list` /
+  `task_show` give the full view; `task_list` accepts `label`.
 - The operator can work the board from chat (`!task …`), the HTTP API
   (`/api/tasks`), or the status page (the Task board panel). The status page
   and the WebSocket/SSE stream also emit `task` events (`added`, `updated`,
@@ -418,6 +430,15 @@ A one-off interview agent — the **steward** — helps you build a `roost.yaml`
 pause. In cooldown (after degenerate output) a bird is skipped until the cooldown
 expires or `!resume`/`!clear` clears it.
 
+v0.6.0 details: a mode set with `!mode` / `POST /api/mode` is saved in the store
+and restored on restart; changing the mode resets the round-robin/block rotation.
+A bird whose activation is still running is reported `busy` and skipped, so in
+`alternating` / `time_blocked` a slow bird cannot block the next one. In
+`time_blocked` the first nudge of each new block always fires even if the bird was
+nudged in the previous block. `GET /api/roost` → `scheduler.next_due_in` gives
+the seconds until the earliest eligible bird is due (and `block_seconds_left` in
+`time_blocked`).
+
 ## Activation budget and background tasks
 
 Every activation has a time budget (`run.activation_seconds`). When it is nearly
@@ -520,13 +541,21 @@ the bird's *next* prompt in a "Discovery hint" block, then consumed. Set
 ## Memory and aging
 
 - **Notebook** — per-bird notes (`note`), always available, included in the prompt.
+  In the prompt each note is capped at 280 characters and prefixed with its age
+  (`- [2h ago] …`); the newest whole notes that fit the budget are kept (a line is
+  never cut mid-way).
 - **Long-term memory** — `remember(text, scope, importance)`; `scope` is `group`
   (shared) or `bird:<id>` (personal). `recall(query)` is hybrid: embedding cosine
-  (hash embedder by default; `openai` is pluggable) + keyword overlap, weighted by
-  decayed strength.
+  (hash embedder by default; `openai` is pluggable) + keyword overlap on **word**
+  tokens only, weighted by decayed strength; ties are broken deterministically
+  (stronger, more important, newer first). The prompt block lists memories without
+  the numeric score (`- text`) and trims whole lines to fit the budget.
 - **Decay** — `strength` halves every `memory.half_life_hours` since the last
   access; a recall adds `access_boost` (capped at 1). Below `evict_threshold` the
   memory is excluded from recall and marked aged out.
+- **Rolling summaries** — the extractive builder skips punctuation-only lines and
+  consecutive near-duplicate lines (a looping bird cannot fill a summary); on
+  overflow it keeps 40 % head / 60 % tail because recent context matters more.
 
 ## Retention
 
@@ -537,7 +566,15 @@ pruned history.
 ## Health and degeneration
 
 `!status` and `GET /api/health` show each bird's state, last activity, intent,
-turn count, errors and a degeneration score (0..1). A bird that repeats itself
-without acting, spins with no progress, or produces empty turns trips a
-**cooldown**: it is marked unhealthy and skipped by the scheduler for
-`run.cooldown_seconds`. `!resume <bird>` or `!clear <bird>` resets it.
+turn count, errors and a degeneration score (0..1). A bird that repeats itself,
+spins with no progress, or produces empty turns trips a **cooldown**: it is marked
+unhealthy and skipped by the scheduler. `!resume <bird>` or `!clear <bird>` resets it.
+
+v0.6.0 tuning: repetition counts even when the bird is talking — only real work
+(`write_file`, `shell`, `task_*`, `note`, `remember`, `web_*`, … — not `say`)
+discounts it (by half); a say-only loop therefore still trips the detector. A
+whole window of empty turns scores 1.0. Cooldowns **back off exponentially** on
+consecutive trips (base `run.cooldown_seconds`, doubling, capped at 8×), and a
+one-line roost notice is posted to the room saying which bird is cooling down,
+for how long and why, and that `!resume <bird>` / `!clear <bird>` brings it back
+early (either one also resets the trip counter).

@@ -105,8 +105,10 @@ knob is dead), and "reuse an existing harness". The one missing item is the stre
   security scan for the verified list.
 - **Shifts** — Policies all exist and are tested, incl. scheduled windows and
   scheduler-driven elections. v0.5.0: the status page has a vote panel (open/cast/close
-  with tally bars) and set/next controls; the Paseo plugin has a Shifts tab. QOL: `!shift`
-  output is still terse; queued input depth bounded by `shift_queue_max`.
+  with tally bars) and set/next controls; the Paseo plugin has a Shifts tab. v0.6.0: the
+  shift clock in every trigger prompt now says whether the bird is on shift and, if off
+  shift, that its inputs are queued until its shift starts. QOL: `!shift` output is still
+  terse; queued input depth bounded by `shift_queue_max`.
 - **SSH borrowing** — Works end to end. Hardening/QOL: a time window is host-wide (any
   command on that host), which is intentional but should be stated in the approval prompt;
   `can_run()` is unused; the approval text names the command but approval is by request
@@ -122,8 +124,12 @@ knob is dead), and "reuse an existing harness". The one missing item is the stre
 - **Context builder** (v0.3.0) — Budgeting, tiers and prefix caching are solid;
   `budget.recent_pct` is honoured; the dead `short_chunk`/`medium_chunk`/
   `history_verbatim_messages` knobs were removed.
-- **Tasks** — Complete (tools, commands, API, prompt zone, status panel, events). QOL:
-  no per-task due date or label; assignment is advisory.
+- **Tasks** — Complete (tools, commands, API, prompt zone, status panel, events).
+  v0.6.0: optional `due_at` (ISO or relative `3d`/`12h`/`2w`; `!task due`, `!task add …
+  due:<when>`, API `due_at`) and `labels` (`#tag`; `!task label`, API `labels`,
+  `GET /api/tasks?label=`); listing sorts by status, priority, nearest due date and
+  marks open overdue tasks `!OVERDUE` (also in the prompt board). Assignment is
+  advisory.
 - **Blog** — Complete for the stretch goal. v0.5.0: read-only HTML preview at
   `/blog/preview/{id}` (escaped text, editor's note shown) linked from the status page;
   Paseo Blog tab (approve / reject / note / draft). QOL: annotation is not
@@ -142,9 +148,22 @@ knob is dead), and "reuse an existing harness". The one missing item is the stre
 - **Docs** — v0.5.0: `docs/api.md` documents the uniform error envelope, `/api/whoami`
   capability map, `/api/openapi.json`, the blog preview route and the status page
   controls.
-- **Tests** — 230+ non-live + 12 live by v0.5.0 (v0.5.0 adds `tests/test_client_surfaces.py`
-  and `tests/test_cli_qol.py`). Remaining thin spots: no migration/upgrade test from a
-  0.1.x store (planned Sprint 6).
+- **Agent effectiveness** (v0.6.0) — preamble rewritten ("Working well on your own":
+  act over announce, claim tasks, use mentions sparingly, stop and write a note/question
+  when looping); roster says @id wakes a bird and the room is shared; mission wording
+  says propose a direction change rather than silently dropping it; say-only loops now
+  count as repetition (progress = real work, not `say`); empty-turn windows score 1.0;
+  cooldown backs off exponentially (base ×2, cap 8×) with a posted notice and early
+  resume/clear; busy birds are `busy` (not blocking rotation); time_blocked first nudge
+  of each block always fires; mode persists across restarts; `scheduler.next_due_in` /
+  `block_seconds_left`; memory recall on word tokens with deterministic tie-breaks;
+  notebook notes ≤280 chars with age prefix and whole-line trimming; summaries skip
+  noise/near-duplicates and keep 40/60 head/tail; task due dates + labels; task store
+  additive migration.
+- **Tests** — 267 non-live + 12 live by v0.6.0 (v0.6.0 adds
+  `tests/test_sprint4_effectiveness.py` 18 and `tests/test_sprint4_memory.py` 15). Remaining
+  thin spots: no upgrade test from a real 0.1.x dump beyond the additive tasks migration
+  (full migrations planned Sprint 6).
 
 ## Gaps ranked (what a next sprint would take)
 

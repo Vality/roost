@@ -87,8 +87,13 @@ class NullEmbedder(Embedder):
         return []
 
 
+def _words(text: str) -> list[str]:
+    """Lower-cased word tokens only (no character trigrams)."""
+    return re.findall(r"[a-z0-9_]+", text.lower())
+
+
 def _tokens(text: str) -> list[str]:
-    words = re.findall(r"[a-z0-9_]+", text.lower())
+    words = _words(text)
     toks: list[str] = list(words)
     for w in words:
         if len(w) >= 3:
@@ -188,7 +193,7 @@ class MemoryManager:
         limit = limit or self.cfg.recall_limit
         if prune is None:
             prune = self.cfg.prune_on_recall
-        q_terms = set(_tokens(query))
+        q_words = set(_words(query))
         q_vec = self.embedder.embed(query) if self.embedder.name != "none" else []
         scored: list[tuple[Memory, float]] = []
         for m in self.store.list_memories(scope=scope, include_aged=False):
@@ -198,12 +203,23 @@ class MemoryManager:
                     self.store.update_memory(m.id, aged_out=True, strength=strength)
                 continue
             emb_score = cosine(q_vec, _unpack(m.embedding)) if q_vec and m.embedding else 0.0
-            m_terms = set(_tokens(m.text))
-            kw = len(q_terms & m_terms) / (len(q_terms) + 1e-9) if q_terms else 0.0
+            # keyword overlap on WORD tokens only: character trigrams add noise
+            m_words = set(_words(m.text))
+            kw = len(q_words & m_words) / (len(q_words) + 1e-9) if q_words else 0.0
             score = (0.55 * max(0.0, emb_score) + 0.45 * kw) * (0.3 + 0.7 * strength)
             if score > 0:
                 scored.append((m, score))
-        scored.sort(key=lambda p: p[1], reverse=True)
+        # deterministic ordering: score, then stronger/important/newer memories first
+        scored.sort(
+            key=lambda p: (
+                p[1],
+                self._effective(p[0], now),
+                float(p[0].importance),
+                parse_ts(p[0].ts).timestamp(),
+                p[0].id or 0,
+            ),
+            reverse=True,
+        )
         return scored[:limit]
 
     def touch(self, m: Memory, now: datetime | None = None) -> Memory:
@@ -238,8 +254,16 @@ class MemoryManager:
             s = self._effective(m, now)
             if s >= self.cfg.evict_threshold:
                 items.append((s, m))
-        items.sort(key=lambda p: p[0], reverse=True)
+        items.sort(
+            key=lambda p: (
+                p[0],
+                float(p[1].importance),
+                parse_ts(p[1].ts).timestamp(),
+                p[1].id or 0,
+            ),
+            reverse=True,
+        )
         items = items[: limit or 12]
         if not items:
             return ""
-        return "\n".join(f"- ({s:.2f}) {m.text}" for s, m in items)
+        return "\n".join(f"- {m.text}" for _, m in items)

@@ -1,6 +1,6 @@
 [project]
 name = "roost"
-version = "0.5.0"
+version = "0.6.0"
 description = "Roost — a persistent, self-directed team of LLM agents in a shared chat room, served over HTTP/ACP."
 readme = "README.md"
 requires-python = ">=3.11"

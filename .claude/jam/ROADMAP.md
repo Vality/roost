@@ -146,14 +146,14 @@ service actually deployed), `docs/requirements-status.md` gaps 5–6.
 - [x] API completeness: `GET /api/openapi.json` check; consistent 401/403 bodies.
 - [x] docs updated.
 
-## Sprint 4 — v0.6.0 — Agent effectiveness
+## Sprint 4 — v0.6.0 — Agent effectiveness — DONE 2026-12-17 (tag v0.6.0)
 
-- [ ] prompt tuning (preamble, roster, shift clock wording), review with live runs.
-- [ ] objectives/mission QOL, degeneracy detector tuning, cooldown UX.
-- [ ] run-mode QOL (alternating/time-blocked/concurrent/fast edge cases).
-- [ ] task board QOL (due dates? labels? notes formatting) — decide + implement.
-- [ ] memory/notes/summaries QOL (recall quality, summary length, aging).
-- [ ] live calibration run against DeepSeek-Flash; record transcripts.
+- [x] prompt tuning (preamble, roster, shift clock wording), review with live runs.
+- [x] objectives/mission QOL, degeneracy detector tuning, cooldown UX.
+- [x] run-mode QOL (alternating/time-blocked/concurrent/fast edge cases).
+- [x] task board QOL (due dates + labels added) — decide + implement.
+- [x] memory/notes/summaries QOL (recall quality, summary length, aging).
+- [x] live calibration run against DeepSeek-Flash; record transcripts.
 
 ## Sprint 5 — v0.7.0 — Extensibility & ecosystems
 

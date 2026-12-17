@@ -60,14 +60,20 @@ def extractive_summary(messages: list[Message], max_chars: int = 2000) -> str:
     """Deterministic extractive summary: one line per message, truncated to max_chars.
 
     Groups by author and time; picks the first sentence of long messages so a
-    bucket of chat stays readable. Never empty when there are messages.
+    bucket of chat stays readable. Consecutive near-duplicate lines (>= 0.85
+    word-trigram Jaccard, e.g. a bird repeating itself) are skipped, as are
+    punctuation-only lines. On overflow the head (40%) and tail (60%) are kept
+    because recent context matters more. Never empty when there are messages.
     """
+    from .health import jaccard_trigrams
+
     if not messages:
         return ""
     lines: list[str] = []
+    prev_text = ""
     for m in messages:
         text = " ".join(m.text.split())
-        if not text:
+        if not text or not any(ch.isalnum() for ch in text):
             continue
         # first sentence (up to . ! ?), fall back to the whole text
         first = text
@@ -77,13 +83,18 @@ def extractive_summary(messages: list[Message], max_chars: int = 2000) -> str:
                 break
         if len(first) > 160:
             first = first[:157].rstrip() + "..."
+        if prev_text and jaccard_trigrams(prev_text, first) >= 0.85:
+            continue
+        prev_text = first
         stamp = m.ts[11:16] if len(m.ts) >= 16 else ""
         lines.append(f"[{stamp}] {m.author_name}: {first}")
+    if not lines:
+        return ""
     out = "\n".join(lines)
     if len(out) > max_chars:
-        # keep the head and the tail, which carry the most useful context
-        head_n = int(max_chars * 0.7)
-        tail_n = max_chars - head_n - 20
+        # keep more of the tail (recent context matters more): 40% head, 60% tail
+        head_n = int(max_chars * 0.4)
+        tail_n = max_chars - head_n - 5
         out = out[:head_n].rstrip() + "\n...\n" + out[-tail_n:].lstrip()
     return out
 

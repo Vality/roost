@@ -118,8 +118,14 @@ async def test_live_room_two_birds_autonomous_chat():
     try:
         await r.trigger_bird("wren", reason="start")
         await r.wait_background()
-        await r.trigger_bird("sparrow", reason="nudge")
+        # wren may have mentioned sparrow, who is still/just finishing that activation;
+        # nudge sparrow explicitly but tolerate an "already running" skip
+        res = await r.trigger_bird("sparrow", reason="nudge")
         await r.wait_background()
+        if getattr(res, "outcome", None) == "skipped" or not any(
+                m.author_id == "sparrow" for m in r.store.list_messages()):
+            await r.trigger_bird("sparrow", reason="nudge")
+            await r.wait_background()
         msgs = r.store.list_messages()
         birds = [m for m in msgs if m.author_type == "bird"]
         print("\nLIVE ROOM FEED:")

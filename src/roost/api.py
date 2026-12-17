@@ -74,6 +74,19 @@ class TaskNoteIn(BaseModel):
     author: str | None = None
 
 
+class BlogDraftIn(BaseModel):
+    title: str
+    body: str
+
+
+class BlogApproveIn(BaseModel):
+    annotation: str | None = None
+
+
+class BlogNoteIn(BaseModel):
+    text: str
+
+
 class SshApproveIn(BaseModel):
     seconds: int = 0
 
@@ -571,6 +584,50 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
         if req is None:
             raise HTTPException(404, "no pending request with that id")
         return {"ok": True, "request": req.__dict__}
+
+    # --- blog ----------------------------------------------------------------------------
+
+    @app.get("/api/blog")
+    async def blog_status() -> dict[str, Any]:
+        return roost.blog.status()
+
+    @app.get("/api/blog/entries")
+    async def blog_entries(status: str | None = None) -> dict[str, Any]:
+        return {"entries": [e.to_dict() for e in roost.blog.list(status)]}
+
+    @app.post("/api/blog/draft", dependencies=[Depends(need("post"))])
+    async def blog_draft(body: BlogDraftIn, identity: Any = Depends(need("post"))) -> dict[str, Any]:
+        try:
+            e = roost.blog.create_draft(identity.name, body.title, body.body)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"ok": True, "entry": e.to_dict()}
+
+    @app.post("/api/blog/approve/{entry_id}", dependencies=[Depends(need("approve"))])
+    async def blog_approve(entry_id: int, body: BlogApproveIn | None = None,
+                           identity: Any = Depends(need("approve"))) -> dict[str, Any]:
+        note = body.annotation if body else None
+        ok, msg = await roost.blog.approve(entry_id, by=identity.name, annotation=note)
+        if not ok and roost.blog.get(entry_id) is None:
+            raise HTTPException(404, msg)
+        return {"ok": ok, "message": msg, "entry": roost.blog.get(entry_id).to_dict()
+                if roost.blog.get(entry_id) else None}
+
+    @app.post("/api/blog/note/{entry_id}", dependencies=[Depends(need("approve"))])
+    async def blog_note(entry_id: int, body: BlogNoteIn, identity: Any = Depends(need("approve"))
+                        ) -> dict[str, Any]:
+        e = roost.blog.annotate(entry_id, body.text, by=identity.name)
+        if e is None:
+            raise HTTPException(404, "no editable entry with that id")
+        return {"ok": True, "entry": e.to_dict()}
+
+    @app.post("/api/blog/reject/{entry_id}", dependencies=[Depends(need("approve"))])
+    async def blog_reject(entry_id: int, reason: str | None = None,
+                          identity: Any = Depends(need("approve"))) -> dict[str, Any]:
+        e = roost.blog.reject(entry_id, by=identity.name, reason=reason or "")
+        if e is None:
+            raise HTTPException(404, "no pending entry with that id")
+        return {"ok": True, "entry": e.to_dict()}
 
     # --- streaming -----------------------------------------------------------------------
 

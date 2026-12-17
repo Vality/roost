@@ -46,6 +46,8 @@ HELP_TEXT = """Roost commands:
 - `!login <password>` (or `!login <name> <password>`) — sign in; the password is verified and forgotten (never stored). Until then a session is read-only
 - `!logout` — back to read-only
 - `!users [list|add <name> <role> <password>|role <name> <role>]` — user management (operator/admin)
+- `!blog` — show blog status and entries; `!blog show <id>`, `!blog note <id> <text>`,
+  `!blog approve <id> [annotation]`, `!blog reject <id> [reason]`, `!blog draft <title> | <body>`
 - `!setup` — start the team-builder interview (a one-off steward builds & validates a config)
 - `!setup <answer>` — answer the steward; `!setup show`, `!setup fix`, `!setup save`, `!setup cancel`
 - `!start` / `!stop` — start / stop the scheduler loop
@@ -615,6 +617,101 @@ class CommandHandler:
             await self.roost.add_task_note(tid, note.strip(), author_id=author)
             reply += " (note added)"
         return reply
+
+    async def cmd_blog(self, rest: str, **kw) -> str:
+        """`!blog` — review, annotate, approve/reject and export blog entries (operator)."""
+        r = self.roost
+        b = r.blog
+        if not b.enabled:
+            return "The roost blog is not enabled (set `blog.enabled: true`)."
+        ident = kw.get("identity")
+        by = ident.name if ident is not None else "operator"
+        rest = (rest or "").strip()
+        parts = rest.split(None, 1)
+        sub = parts[0].lower() if parts else ""
+        arg = parts[1].strip() if len(parts) > 1 else ""
+        if sub in ("", "status", "list", "ls"):
+            st = b.status()
+            lines = [f"Blog: {st['counts']['published']} published, {st['counts']['pending']} pending, "
+                     f"{st['counts']['approved']} approved-awaiting-export, "
+                     f"{st['counts']['rejected']} rejected."]
+            lines.append(f"Interval {st['interval_seconds']}s + grace {st['grace_seconds']}s; "
+                         f"output dir `{st['output_dir']}`"
+                         + (f"; generator `{st['generator_command']}`" if st["generator_command"] else ""))
+            if st["due"]:
+                lines.append("A new post is due (birds are reminded; it is optional).")
+            elif st["seconds_until_due"] is not None:
+                lines.append(f"Next post due in ~{st['seconds_until_due']}s.")
+            entries = b.list()
+            for e in entries[:20]:
+                lines.append(f"  #{e.id} [{e.status}] `{e.slug}` by {e.author_id}: {e.title}"
+                             + (f" (note: {e.annotation[:80]})" if e.annotation else ""))
+            if not entries:
+                lines.append("No entries yet.")
+            return "\n".join(lines)
+        if sub in ("show", "get", "read"):
+            try:
+                eid = int(arg.lstrip("#"))
+            except ValueError:
+                return "Usage: `!blog show <id>`"
+            e = b.get(eid)
+            if e is None:
+                return f"No blog entry #{eid}."
+            out = (f"#{e.id} [{e.status}] {e.title} (`{e.slug}`) by {e.author_id}\n"
+                   + (f"Editor note: {e.annotation}\n" if e.annotation else "")
+                   + (f"File: {e.path}\n" if e.path else "")
+                   + "---\n" + e.body[:4000])
+            return out
+        if sub in ("note", "annotate"):
+            head = arg.split(None, 1)
+            try:
+                eid = int(head[0].lstrip("#"))
+            except (ValueError, IndexError):
+                return "Usage: `!blog note <id> <text>`"
+            text = head[1].strip() if len(head) > 1 else ""
+            if not text:
+                return "Usage: `!blog note <id> <text>`"
+            if b.annotate(eid, text, by=by) is None:
+                return f"No editable blog entry #{eid}."
+            return f"Annotated blog entry #{eid}; the note is shown with the entry when it is published."
+        if sub in ("reject", "deny"):
+            head = arg.split(None, 1)
+            try:
+                eid = int(head[0].lstrip("#"))
+            except (ValueError, IndexError):
+                return "Usage: `!blog reject <id> [reason]`"
+            reason = head[1].strip() if len(head) > 1 else ""
+            if b.reject(eid, by=by, reason=reason) is None:
+                return f"No pending blog entry #{eid}."
+            return f"Rejected blog entry #{eid}."
+        if sub in ("approve", "publish", "ok"):
+            head = arg.split(None, 1)
+            try:
+                eid = int(head[0].lstrip("#"))
+            except (ValueError, IndexError):
+                return "Usage: `!blog approve <id> [annotation]`"
+            note = head[1].strip() if len(head) > 1 else None
+            ok, msg = await b.approve(eid, by=by, annotation=note)
+            return msg
+        if sub in ("export", "retry"):
+            try:
+                eid = int(arg.lstrip("#"))
+            except ValueError:
+                return "Usage: `!blog export <id>`"
+            ok, msg = await b.export(eid)
+            return ("Exported." if ok else f"Export failed: {msg[:300]}")
+        if sub == "draft":
+            # operator-authored draft: `!blog draft <title> | <body>`
+            if "|" not in arg:
+                return "Usage: `!blog draft <title> | <body>`"
+            title, body = [x.strip() for x in arg.split("|", 1)]
+            if not title or not body:
+                return "Usage: `!blog draft <title> | <body>`"
+            e = b.create_draft(by, title, body)
+            return f"Created blog draft #{e.id} (`{e.slug}`). `!blog approve {e.id}` to publish."
+        return ("Unknown `!blog` subcommand. Try `!blog`, `!blog show <id>`, `!blog note <id> <text>`, "
+                "`!blog approve <id> [annotation]`, `!blog reject <id> [reason]`, `!blog export <id>`, "
+                "`!blog draft <title> | <body>`.")
 
     async def cmd_setup(self, rest: str, **kw) -> str:
         """`!setup` — the team-builder interview agent (steward) that builds a roost.yaml."""

@@ -79,6 +79,8 @@ class Roost:
         self.ssh = SshManager(self.store, self.cfg.ssh)
         from .setup import SetupManager
         self.setup = SetupManager(self.store, self.cfg, self.router)
+        from .blog import BlogManager
+        self.blog = BlogManager(self.store, self.cfg.blog)
         self.web = WebClient()
         self.tools: ToolRegistry = default_tools()
         self.detector = DegeneracyDetector(window=self.cfg.run.degenerate_window,
@@ -107,7 +109,7 @@ class Roost:
 
     def _make_builder(self) -> ContextBuilder:
         return ContextBuilder(self.store, self.cfg, summaries=self.summaries, memory=self.memory,
-                              catalogue=self.catalogue_text())
+                              catalogue=self.catalogue_text(), blog=self.blog)
 
     def _make_runner(self) -> AgentRunner:
         hooks = ActivationHooks(post_message=self._post_from_hook,
@@ -579,6 +581,7 @@ class Roost:
             "shifts": self.shifts.status(),
             "ssh": self.ssh.status(),
             "setup_active": self.setup.active(),
+            "blog": self.blog.status(),
             "default_model": self.cfg.default_model,
             "humans": self.cfg.humans,
             "channels": [{"id": c.id, "name": c.display_name(), "cwd": c.cwd,
@@ -833,6 +836,24 @@ class Roost:
                                note={"id": nid, "text": text[:2000], "author_id": author_id,
                                      "author_name": name})
         return {"id": nid, "text": text[:2000], "author_id": author_id, "author_name": name}
+
+    # --- blog ---------------------------------------------------------------------------
+
+    async def blog_draft(self, bird_id: str, title: str, body: str,
+                         channel: str | None = None) -> Any:
+        """A bird drafts a post; it is pending until the operator approves it."""
+        entry = self.blog.create_draft(bird_id, title, body)
+        await self._emit_event("blog", bird_id, action="draft", entry=entry.to_dict())
+        if channel:
+            await self.post_system_message(
+                f"Blog draft #{entry.id} from {bird_id}: *{entry.title}* (`{entry.slug}`). "
+                f"Operator: `!blog show {entry.id}`, `!blog approve {entry.id} [note]`, "
+                f"`!blog reject {entry.id}`, or `!blog note {entry.id} <text>`.", channel=channel)
+        return entry
+
+    async def blog_approve(self, entry_id: int, by: str = "operator",
+                           annotation: str | None = None) -> tuple[bool, str]:
+        return await self.blog.approve(entry_id, by=by, annotation=annotation)
 
     def tasks_text(self, channel: str | None = None, max_tasks: int = 40, max_chars: int = 3000) -> str:
         """A compact rendering of the task board for the prompt."""

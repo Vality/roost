@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from .config import RoostConfig
 from .memory import MemoryManager
@@ -137,13 +138,14 @@ class ContextBuilder:
 
     def __init__(self, store: Store, cfg: RoostConfig, summaries: SummaryManager | None = None,
                  memory: MemoryManager | None = None,
-                 catalogue: str = "", preamble: str | None = None):
+                 catalogue: str = "", preamble: str | None = None, blog: Any = None):
         self.store = store
         self.cfg = cfg
         self.summaries = summaries
         self.memory = memory
         self.catalogue = catalogue  # static skills/MCP catalogue text (prefix-cacheable)
         self.preamble = preamble or DEFAULT_PREAMBLE
+        self.blog = blog
 
     # --- zone 1: static ------------------------------------------------------------------
 
@@ -411,8 +413,16 @@ class ContextBuilder:
         tasks_text = self.tasks_zone(channel, max(120, int(budget * 0.08)))
         tasks_tokens = count_tokens(tasks_text)
 
+        blog_text = ""
+        try:
+            if self.blog is not None:
+                blog_text = self.blog.prompt_zone(now)
+        except Exception:
+            blog_text = ""
+        blog_tokens = count_tokens(blog_text)
+
         local_budget = max(0, remaining - sum_tokens - notes_tokens - mem_tokens - tasks_tokens
-                           - hint_tokens)
+                           - hint_tokens - blog_tokens)
         # never let local context alone exceed recent_pct of the whole budget?
         # recent_pct is a floor-share guide: the verbatim zone is capped inside
         # local_context; the rest of the budget can be used by compressed tiers.
@@ -431,6 +441,8 @@ class ContextBuilder:
             bundle_parts.append(mem_text)
         if tasks_text:
             bundle_parts.append(tasks_text)
+        if blog_text:
+            bundle_parts.append(blog_text)
         if hint_text:
             bundle_parts.append(hint_text)
         bundle = "\n\n".join(bundle_parts) if bundle_parts else "(The room is empty so far.)"
@@ -456,13 +468,15 @@ class ContextBuilder:
         tokens = sys_tokens + count_tokens(bundle) + trigger_tokens
         breakdown = {"system": sys_tokens, "summaries": sum_tokens, "notes": notes_tokens,
                      "memory": mem_tokens, "tasks": tasks_tokens, "hint": hint_tokens,
+                     "blog": blog_tokens,
                      "local": count_tokens(local_text), "trigger": trigger_tokens,
                      **{f"bucket_{k}": v for k, v in bucket_tokens.items()}}
         return BuiltContext(system=system, messages=messages, tokens=tokens, budget=budget,
                             breakdown=breakdown,
                             zone_text={"summaries": summaries_text, "local": local_text,
                                        "notes": notes_text, "memory": mem_text,
-                                       "tasks": tasks_text, "hint": hint_text, "trigger": trigger})
+                                       "tasks": tasks_text, "hint": hint_text,
+                                       "blog": blog_text, "trigger": trigger})
 
 
 DEFAULT_PREAMBLE = """You are a member of a persistent, self-directed team of AI agents called a roost.

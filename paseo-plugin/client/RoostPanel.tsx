@@ -1,34 +1,50 @@
 import type { PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { roostControlRpc, roostFeedRpc, roostSayRpc, roostStatusRpc, roostTriggerRpc } from "../shared/rpc";
+import { BlogTab } from "./BlogTab";
+import { SetupTab } from "./SetupTab";
+import { ShiftsTab } from "./ShiftsTab";
+import { SshTab } from "./SshTab";
+import { TasksTab } from "./TasksTab";
+import { ErrorLine, Field, pill, Row, useRoostStyles } from "./ui";
 
 const STATUS_KEY = ["roost", "status"] as const;
 const FEED_KEY = ["roost", "feed"] as const;
 
-function pill(color: string): any {
-  return { paddingHorizontal: 6, paddingVertical: 1, borderRadius: 999, backgroundColor: color, marginLeft: 6 };
-}
+const TABS = ["Room", "Tasks", "Shifts", "SSH", "Blog", "Setup"] as const;
+type Tab = (typeof TABS)[number];
 
-/** The Roost workspace panel: birds + health + intent, the live feed, and a composer. */
+/** The Roost workspace panel: a shell around the Room, Tasks, Shifts, SSH, Blog and Setup tabs. */
 export function RoostPanel({ theme }: PluginWorkspacePanelProps) {
   const c = theme.colors;
-  const styles = useMemo(() => ({
-    root: { flex: 1, backgroundColor: c.surface0 },
-    body: { padding: 14, gap: 10 },
-    title: { color: c.foreground, fontSize: 16, fontWeight: "600" as const },
-    text: { color: c.foreground },
-    muted: { color: c.foregroundMuted, fontSize: 12 },
-    card: { borderWidth: 1, borderColor: c.border ?? c.foregroundMuted, borderRadius: 8, padding: 8, marginBottom: 6 },
-    row: { flexDirection: "row" as const, alignItems: "center" as const, flexWrap: "wrap" as const },
-    msg: { paddingVertical: 3 },
-    input: { borderWidth: 1, borderColor: c.border ?? c.foregroundMuted, borderRadius: 6, padding: 8, color: c.foreground, backgroundColor: c.surface1 ?? c.surface0 },
-    btn: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, borderWidth: 1, borderColor: c.border ?? c.foregroundMuted, marginRight: 6 },
-    btnText: { color: c.foreground },
-  }), [c]);
+  const styles = useRoostStyles(c);
+  const [tab, setTab] = useState<Tab>("Room");
 
+  return (
+    <ScrollView style={styles.root} contentContainerStyle={styles.body}>
+      <Text style={styles.title}>Roost</Text>
+      <View style={styles.row}>
+        {TABS.map((t) => (
+          <Pressable key={t} style={t === tab ? styles.tabActive : styles.tab} onPress={() => setTab(t)}>
+            <Text style={t === tab ? styles.btnPrimaryText : styles.btnText}>{t}</Text>
+          </Pressable>
+        ))}
+      </View>
+      {tab === "Room" ? <RoomTab c={c} styles={styles} /> : null}
+      {tab === "Tasks" ? <TasksTab c={c} styles={styles} /> : null}
+      {tab === "Shifts" ? <ShiftsTab c={c} styles={styles} /> : null}
+      {tab === "SSH" ? <SshTab c={c} styles={styles} /> : null}
+      {tab === "Blog" ? <BlogTab c={c} styles={styles} /> : null}
+      {tab === "Setup" ? <SetupTab c={c} styles={styles} /> : null}
+    </ScrollView>
+  );
+}
+
+/** The original room view: birds + health + intent, the live feed, and a composer. */
+function RoomTab({ c, styles }: { c: PluginWorkspacePanelProps["theme"]["colors"]; styles: ReturnType<typeof useRoostStyles> }) {
   const statusRpc = useRpc(roostStatusRpc);
   const feedRpc = useRpc(roostFeedRpc);
   const sayRpc = useRpc(roostSayRpc);
@@ -78,9 +94,8 @@ export function RoostPanel({ theme }: PluginWorkspacePanelProps) {
   const error = (status.error as Error | undefined)?.message ?? (feed.error as Error | undefined)?.message;
 
   return (
-    <ScrollView style={styles.root} contentContainerStyle={styles.body}>
-      <Text style={styles.title}>Roost</Text>
-      {error ? <Text style={[styles.muted, { color: c.statusDanger }]}>Cannot reach Roost: {error}</Text> : null}
+    <>
+      {error ? <Text style={styles.error}>Cannot reach Roost: {error}</Text> : null}
       {info ? (
         <>
           <Text style={styles.muted}>{info.mission || "(no mission)"}</Text>
@@ -98,7 +113,7 @@ export function RoostPanel({ theme }: PluginWorkspacePanelProps) {
               <View key={b.id} style={styles.card}>
                 <View style={styles.row}>
                   <Text style={[styles.text, { fontWeight: "600" }]}>{b.name}</Text>
-                  <Text style={[styles.muted, pill(c.surface2 ?? "#22303f")]}>{b.role}</Text>
+                  <Text style={[styles.muted, pill(c.surface2)]}>{b.role}</Text>
                   <Text style={[styles.muted, pill(healthy ? c.statusSuccess : c.statusDanger)]}>
                     {healthy ? "ok" : `! ${b.health?.reason ?? "unhealthy"}`}
                   </Text>
@@ -117,18 +132,19 @@ export function RoostPanel({ theme }: PluginWorkspacePanelProps) {
           })}
         </>
       ) : null}
-      <View style={styles.row}>
-        <TextInput
-          style={[styles.input, { flex: 1 }]}
+      <Row styles={styles}>
+        <Field
           value={draft}
           onChangeText={setDraft}
           onSubmitEditing={submit}
           placeholder="Message the room, @mention a bird, or !command"
-          placeholderTextColor={c.foregroundMuted}
+          colors={c}
+          styles={styles}
+          flex
         />
         <Pressable style={styles.btn} onPress={submit}><Text style={styles.btnText}>Send</Text></Pressable>
-      </View>
-      {say.error ? <Text style={[styles.muted, { color: c.statusDanger }]}>{(say.error as Error).message}</Text> : null}
+      </Row>
+      <ErrorLine error={say.error} styles={styles} />
       {messages.slice().reverse().map((m, i) => (
         <View key={`${m.id ?? i}`} style={styles.msg}>
           <Text style={styles.text}>
@@ -138,6 +154,6 @@ export function RoostPanel({ theme }: PluginWorkspacePanelProps) {
           <Text style={styles.text}>{m.text}</Text>
         </View>
       ))}
-    </ScrollView>
+    </>
   );
 }

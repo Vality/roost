@@ -60,7 +60,7 @@ Sprints may be re-ordered or split by a reassessment; the version tags stay sequ
 
 ---
 
-## Sprint 1 — v0.3.0 — Hardening pass
+## Sprint 1 — v0.3.0 — Hardening pass — DONE 2026-12-17 (tag v0.3.0)
 
 Source: `docs/security-scan-auth.md` + `docs/requirements-status.md` gaps 1–4.
 
@@ -121,7 +121,7 @@ above ticked or explicitly deferred with a reason.
 
 ---
 
-## Sprint 2 — v0.4.0 — Sandbox & deployment
+## Sprint 2 — v0.4.0 — Sandbox & deployment — DONE 2026-12-17 (tag v0.4.0)
 
 Requirements: round 1 #27 (sandbox own account / virtual desktop) and #31 (systemd
 service actually deployed), `docs/requirements-status.md` gaps 5–6.
@@ -135,16 +135,16 @@ service actually deployed), `docs/requirements-status.md` gaps 5–6.
 - [ ] nspawn fallback documented in README.
 - [ ] live/manual validation notes.
 
-## Sprint 3 — v0.5.0 — Client surfaces & QOL
+## Sprint 3 — v0.5.0 — Client surfaces & QOL — DONE 2026-12-17 (tag v0.5.0)
 
-- [ ] Paseo plugin round-2 panels/RPCs: task board, shifts, SSH approvals, blog,
+- [x] Paseo plugin round-2 panels/RPCs: task board, shifts, SSH approvals, blog,
       setup; typecheck clean.
-- [ ] status page: auth/role hint, vote panel, blog preview link, SSH approve/deny
+- [x] status page: auth/role hint, vote panel, blog preview link, SSH approve/deny
       buttons (operator key via sessionStorage).
-- [ ] CLI QOL: `roost setup --check <file>` (validate-only), `roost doctor --json`
+- [x] CLI QOL: `roost setup --check <file>` (validate-only), `roost doctor --json`
       additions, `roost status` bird table polish, `roost repl` improvements.
-- [ ] API completeness: `GET /api/openapi.json` check; consistent 401/403 bodies.
-- [ ] docs updated.
+- [x] API completeness: `GET /api/openapi.json` check; consistent 401/403 bodies.
+- [x] docs updated.
 
 ## Sprint 4 — v0.6.0 — Agent effectiveness
 

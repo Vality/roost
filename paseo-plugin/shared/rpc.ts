@@ -82,6 +82,90 @@ export const roostControlRpc = defineRpc({
   output: z.object({ ok: z.boolean() }),
 });
 
+/** Round-2 RPCs return the raw JSON body of the Roost HTTP API as `result`. */
+const AnyResult = z.object({ result: z.any() });
+
+export const TaskStatusSchema = z.enum(["todo", "in_progress", "blocked", "done", "cancelled"]);
+
+export const TasksRpcInput = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("list"),
+    status: z.string().optional(),
+    assignee: z.string().optional(),
+    channel: z.string().optional(),
+  }),
+  z.object({
+    action: z.literal("add"),
+    title: z.string(),
+    description: z.string().optional(),
+    priority: z.number().int().optional(),
+    assignee: z.string().nullable().optional(),
+  }),
+  z.object({
+    action: z.literal("update"),
+    id: z.number().int(),
+    patch: z.object({
+      title: z.string().optional(),
+      description: z.string().optional(),
+      status: TaskStatusSchema.optional(),
+      priority: z.number().int().optional(),
+      assignee: z.string().nullable().optional(),
+    }),
+  }),
+  z.object({ action: z.literal("remove"), id: z.number().int() }),
+  z.object({ action: z.literal("note"), id: z.number().int(), text: z.string() }),
+]);
+
+export const roostTasksRpc = defineRpc({
+  name: "roost.tasks",
+  input: TasksRpcInput,
+  output: AnyResult,
+});
+
+export const roostShiftsRpc = defineRpc({
+  name: "roost.shifts",
+  input: z.object({
+    action: z.enum(["status", "next", "openVote", "closeVote", "castVote", "setShift"]),
+    shift: z.string().optional(),
+  }),
+  output: AnyResult,
+});
+
+export const roostSshRpc = defineRpc({
+  name: "roost.ssh",
+  input: z.discriminatedUnion("action", [
+    z.object({ action: z.literal("status") }),
+    z.object({ action: z.literal("approve"), id: z.number().int(), seconds: z.number().int().optional() }),
+    z.object({ action: z.literal("deny"), id: z.number().int(), reason: z.string().optional() }),
+  ]),
+  output: AnyResult,
+});
+
+export const roostBlogRpc = defineRpc({
+  name: "roost.blog",
+  input: z.discriminatedUnion("action", [
+    z.object({ action: z.literal("status") }),
+    z.object({ action: z.literal("entries"), status: z.string().optional() }),
+    z.object({ action: z.literal("approve"), id: z.number().int(), annotation: z.string().optional() }),
+    z.object({ action: z.literal("note"), id: z.number().int(), text: z.string() }),
+    z.object({ action: z.literal("reject"), id: z.number().int(), reason: z.string().optional() }),
+    z.object({ action: z.literal("draft"), title: z.string(), body: z.string() }),
+  ]),
+  output: AnyResult,
+});
+
+export const roostSetupRpc = defineRpc({
+  name: "roost.setup",
+  input: z.discriminatedUnion("action", [
+    z.object({ action: z.literal("status") }),
+    z.object({ action: z.literal("start") }),
+    z.object({ action: z.literal("say"), text: z.string() }),
+    z.object({ action: z.literal("save") }),
+    z.object({ action: z.literal("cancel") }),
+  ]),
+  output: AnyResult,
+});
+
 /** Configure where the Roost HTTP API lives (stored in the plugin settings). */
 export const RoostConfigSchema = z.object({
   baseUrl: z.string().default("http://127.0.0.1:8787"),

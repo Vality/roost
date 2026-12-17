@@ -42,4 +42,67 @@ export const roostApi = {
     call<{ ok: boolean }>(cfg, "POST", `/api/birds/${encodeURIComponent(birdId)}/resume`),
   pauseAll: (cfg: RoostConfig) => call<{ ok: boolean }>(cfg, "POST", "/api/pause"),
   resumeAll: (cfg: RoostConfig) => call<{ ok: boolean }>(cfg, "POST", "/api/resume"),
+
+  // --- tasks ---
+  tasks: (cfg: RoostConfig, q: { status?: string; assignee?: string; channel?: string } = {}) => {
+    const params = new URLSearchParams();
+    if (q.status) params.set("status", q.status);
+    if (q.assignee) params.set("assignee", q.assignee);
+    if (q.channel) params.set("channel", q.channel);
+    const qs = params.toString();
+    return call<any>(cfg, "GET", `/api/tasks${qs ? `?${qs}` : ""}`);
+  },
+  addTask: (cfg: RoostConfig, body: { title: string; description?: string; priority?: number; assignee?: string | null }) =>
+    call<any>(cfg, "POST", "/api/tasks", body),
+  updateTask: (
+    cfg: RoostConfig,
+    id: number,
+    patch: { title?: string; description?: string; status?: string; priority?: number; assignee?: string | null },
+  ) => call<any>(cfg, "PATCH", `/api/tasks/${id}`, patch),
+  removeTask: (cfg: RoostConfig, id: number) => call<{ ok: boolean }>(cfg, "DELETE", `/api/tasks/${id}`),
+  addTaskNote: (cfg: RoostConfig, id: number, text: string) =>
+    call<any>(cfg, "POST", `/api/tasks/${id}/notes`, { text }),
+
+  // --- shifts ---
+  shiftsStatus: (cfg: RoostConfig) => call<any>(cfg, "GET", "/api/shifts"),
+  nextShift: (cfg: RoostConfig) => call<any>(cfg, "POST", "/api/shifts/next"),
+  openVote: (cfg: RoostConfig) => call<any>(cfg, "POST", "/api/shifts/vote/open"),
+  castVote: (cfg: RoostConfig, shift?: string) =>
+    call<any>(cfg, "POST", "/api/shifts/vote/cast", shift ? { shift } : {}),
+  closeVote: (cfg: RoostConfig) => call<any>(cfg, "POST", "/api/shifts/vote/close"),
+  setShift: (cfg: RoostConfig, shiftId: string) =>
+    call<any>(cfg, "POST", `/api/shifts/${encodeURIComponent(shiftId)}`),
+
+  // --- ssh borrowing ---
+  sshStatus: (cfg: RoostConfig) => call<any>(cfg, "GET", "/api/ssh"),
+  sshApprove: (cfg: RoostConfig, id: number, seconds?: number) =>
+    call<any>(cfg, "POST", `/api/ssh/approve/${id}`, { seconds: seconds ?? 0 }),
+  sshDeny: (cfg: RoostConfig, id: number, reason?: string) => {
+    const qs = reason ? `?reason=${encodeURIComponent(reason)}` : "";
+    return call<any>(cfg, "POST", `/api/ssh/deny/${id}${qs}`);
+  },
+
+  // --- blog ---
+  blogStatus: (cfg: RoostConfig) => call<any>(cfg, "GET", "/api/blog"),
+  blogEntries: (cfg: RoostConfig, status?: string) => {
+    const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+    return call<any>(cfg, "GET", `/api/blog/entries${qs}`);
+  },
+  blogApprove: (cfg: RoostConfig, id: number, annotation?: string) =>
+    call<any>(cfg, "POST", `/api/blog/approve/${id}`, annotation !== undefined ? { annotation } : {}),
+  blogNote: (cfg: RoostConfig, id: number, text: string) =>
+    call<any>(cfg, "POST", `/api/blog/note/${id}`, { text }),
+  blogReject: (cfg: RoostConfig, id: number, reason?: string) => {
+    const qs = reason ? `?reason=${encodeURIComponent(reason)}` : "";
+    return call<any>(cfg, "POST", `/api/blog/reject/${id}${qs}`);
+  },
+  blogDraft: (cfg: RoostConfig, title: string, body: string) =>
+    call<any>(cfg, "POST", "/api/blog/draft", { title, body }),
+
+  // --- setup steward ---
+  setupStatus: (cfg: RoostConfig) => call<any>(cfg, "GET", "/api/setup"),
+  setupStart: (cfg: RoostConfig) => call<any>(cfg, "POST", "/api/setup/start"),
+  setupSay: (cfg: RoostConfig, text: string) => call<any>(cfg, "POST", "/api/setup/say", { text }),
+  setupSave: (cfg: RoostConfig) => call<any>(cfg, "POST", "/api/setup/save", {}),
+  setupCancel: (cfg: RoostConfig) => call<any>(cfg, "POST", "/api/setup/cancel"),
 };

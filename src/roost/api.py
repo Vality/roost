@@ -3,19 +3,46 @@
 from __future__ import annotations
 
 import asyncio
+import html as _html
 import json
 import logging
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .core import Roost, _msg_dict
 from .models import ContentBlock
 
 log = logging.getLogger("roost.api")
+
+#: stable machine-readable `error.code` values, one per HTTP status.
+_ERROR_CODES = {
+    400: "bad_request", 401: "unauthorized", 403: "forbidden", 404: "not_found",
+    405: "method_not_allowed", 409: "conflict", 422: "validation_error",
+    429: "rate_limited", 500: "internal_error", 503: "unavailable",
+}
+
+
+def _error_body(status: int, detail: Any, *, extra: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The uniform error envelope: `{ok: false, error: {code, message}, detail}`.
+
+    `detail` mirrors FastAPI's default body so existing clients keep working; new
+    clients should read `error.code` / `error.message`."""
+    message = detail if isinstance(detail, str) else json.dumps(jsonable_encoder(detail), default=str)
+    body: dict[str, Any] = {
+        "ok": False,
+        "error": {"code": _ERROR_CODES.get(status, "http_error"), "message": message},
+        "detail": jsonable_encoder(detail),
+    }
+    if extra:
+        body.update(extra)
+    return body
 
 
 class MessageIn(BaseModel):
@@ -132,9 +159,11 @@ body{margin:0;font:14px/1.5 system-ui,sans-serif;background:#101418;color:#d8e0e
 header{padding:12px 18px;border-bottom:1px solid #243040;display:flex;gap:14px;align-items:baseline;flex-wrap:wrap}
 h1{margin:0;font-size:18px;letter-spacing:.4px}
 .muted{color:#7e8b99;font-size:12px}
-main{display:grid;grid-template-columns:280px 1fr 320px;gap:0;height:calc(100vh - 52px)}
+.right{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+main{display:grid;grid-template-columns:280px 1fr 340px;gap:0;height:calc(100vh - 52px)}
 #tasks{border-left:1px solid #243040;overflow:auto;padding:10px}
 #tasks h2{font-size:13px;margin:0 0 8px;color:#9fc4ef;font-weight:600}
+#tasks h2:not(:first-child){margin-top:16px}
 .task{padding:6px 8px;border:1px solid #243040;border-radius:6px;margin-bottom:6px;background:#141a21}
 .task .st{font-size:11px;padding:1px 6px;border-radius:999px;margin-left:6px;background:#22303f}
 .st-done{color:#59c98a}.st-in_progress{color:#d7a94a}.st-blocked{color:#ef6a6a}.st-todo{color:#8fa3b8}
@@ -153,27 +182,105 @@ main{display:grid;grid-template-columns:280px 1fr 320px;gap:0;height:calc(100vh 
 #form{position:fixed;bottom:0;right:0;left:281px;background:#101418;border-top:1px solid #243040;padding:8px;display:flex;gap:6px}
 #text{flex:1;background:#141a21;color:#d8e0e8;border:1px solid #243040;border-radius:6px;padding:8px}
 button{background:#22303f;color:#d8e0e8;border:1px solid #2c3e52;border-radius:6px;padding:8px 12px;cursor:pointer}
+button.sm{padding:2px 8px;font-size:12px;margin-left:4px}
+button:disabled{opacity:.45;cursor:default}
+a{color:#9fc4ef}
+.item{padding:5px 0;border-bottom:1px solid #1d2833}
+.votebar{height:6px;background:#22303f;border-radius:3px;overflow:hidden;margin-top:2px}
+.votebar>span{display:block;height:100%;background:#59c98a}
+#authbox{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+input.pw{background:#141a21;color:#d8e0e8;border:1px solid #243040;border-radius:6px;padding:4px 6px;width:110px}
 </style></head><body>
-<header><h1>Roost</h1><span id="mission" class="muted"></span><span id="mode" class="muted"></span></header>
+<header><h1>Roost</h1><span id="mission" class="muted"></span><span id="mode" class="muted"></span>
+<div class="right"><span id="me" class="muted">not signed in</span>
+<span id="authbox"></span></div></header>
 <main><section id="birds"></section><section id="feed"></section></main>
 <aside id="tasks"><h2>Task board</h2><div id="tasklist"></div>
-<h2 style="margin-top:16px">Shifts</h2><div id="shiftbox" class="muted"></div>
-<h2 style="margin-top:16px">SSH requests</h2><div id="sshbox" class="muted"></div>
-<h2 style="margin-top:16px">Blog</h2><div id="blogbox" class="muted"></div></aside>
+<h2>Shifts</h2><div id="shiftbox" class="muted"></div>
+<h2>SSH requests</h2><div id="sshbox" class="muted"></div>
+<h2>Blog</h2><div id="blogbox" class="muted"></div></aside>
 <form id="form"><input id="text" autocomplete="off" placeholder="Message the room, @mention a bird, or type !help"><button>Send</button></form>
 <script>
 // The operator key is read from the URL fragment (#key=...), which browsers never
 // send to servers and which never lands in the access log; it is kept in sessionStorage.
+// A password login (session id) is kept the same way under SESSION_KEY and sent as
+// X-Roost-Session on every request.
 let TOKEN = "";
+let SESSION = "";
 try {
   const frag = new URLSearchParams(location.hash.slice(1));
   if (frag.get("key")) { TOKEN = frag.get("key"); sessionStorage.setItem("roost_key", TOKEN); }
   else { TOKEN = sessionStorage.getItem("roost_key") || ""; }
+  SESSION = sessionStorage.getItem("roost_session") || "";
   if (location.hash) history.replaceState(null, "", location.pathname);
 } catch (e) {}
-const H = TOKEN ? {Authorization: "Bearer " + TOKEN} : {};
-async function jget(u){const r=await fetch(u,{headers:H}); if(!r.ok) throw new Error(r.status); return r.json();}
-function esc(s){return (s||"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));}
+let ME = null;
+let NEEDS_TOKEN = false;
+function authHeaders(extra){
+  const h = Object.assign({}, extra || {});
+  if (TOKEN) h["Authorization"] = "Bearer " + TOKEN;
+  if (SESSION) h["X-Roost-Session"] = SESSION;
+  return h;
+}
+function can(cap){ return !!(ME && ME.capabilities && ME.capabilities[cap]); }
+async function jget(u){const r=await fetch(u,{headers:authHeaders()}); if(!r.ok) throw new Error(r.status); return r.json();}
+async function jsend(method,u,body){
+  const r=await fetch(u,{method,headers:authHeaders(body!==undefined?{"Content-Type":"application/json"}:{}),
+    body:body!==undefined?JSON.stringify(body):undefined});
+  let data=null; try{data=await r.json();}catch(e){}
+  if(!r.ok){ const msg=(data&&data.error&&data.error.message)||("HTTP "+r.status); throw new Error(msg); }
+  return data;
+}
+function esc(s){return (s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+function toast(msg){ const m=document.getElementById("mode"); if(m){ m.textContent=msg; setTimeout(refresh,1200);} }
+
+// --- identity ---
+async function refreshMe(){
+  try{
+    const d = await jget("/api/whoami");
+    ME = d.identity; NEEDS_TOKEN = !!d.token_required;
+    const caps = Object.keys(d.capabilities||{}).filter(k=>d.capabilities[k]);
+    document.getElementById("me").textContent = ME.authenticated
+      ? `${ME.name} · ${ME.role}${ME.source==="key"?" (key)":""}`
+      : (NEEDS_TOKEN ? "not signed in (operator key required)" : `viewer · ${ME.name}`);
+    document.getElementById("me").title = caps.length ? "can: "+caps.join(", ") : "read-only";
+    renderAuth();
+  }catch(e){}
+}
+function renderAuth(){
+  const box = document.getElementById("authbox");
+  if(!box) return;
+  if(!ME) return;
+  const parts = [];
+  if(ME.authenticated){
+    parts.push(`<span class="muted" title="capabilities: ${["view","post","control","approve","admin"].filter(can).join(", ")||"none"}">${esc(ME.role)}</span>`);
+    if(SESSION) parts.push(`<button class="sm" onclick="logout()">Sign out</button>`);
+  } else {
+    parts.push(`<input id="pw" class="pw" type="password" placeholder="password" autocomplete="off">`);
+    parts.push(`<input id="pw_name" class="pw" placeholder="name (optional)" autocomplete="off">`);
+    parts.push(`<button class="sm" onclick="login()">Sign in</button>`);
+  }
+  box.innerHTML = parts.join("");
+}
+async function login(){
+  const pw = document.getElementById("pw").value;
+  if(!pw) return;
+  const name = document.getElementById("pw_name").value.trim() || undefined;
+  try{
+    const d = await jsend("POST","/api/login",{name, password:pw});
+    SESSION = d.session; try{sessionStorage.setItem("roost_session", SESSION);}catch(e){}
+    document.getElementById("pw").value = "";
+    await refreshMe(); refresh(); tasks(); extras();
+  }catch(e){ alert("Sign in failed: "+e.message); }
+}
+async function logout(){
+  try{ await jsend("POST","/api/logout"); }catch(e){}
+  SESSION = ""; try{sessionStorage.removeItem("roost_session");}catch(e){}
+  await refreshMe(); refresh(); tasks(); extras();
+}
+// one-time cleanup of an old key stored where it should not be
+try{ if(sessionStorage.getItem("roost_key") && !TOKEN) sessionStorage.removeItem("roost_key"); }catch(e){}
+
 async function refresh(){
   try{
     const info=await jget("/api/roost");
@@ -204,7 +311,10 @@ async function feed(){
 }
 document.getElementById("form").addEventListener("submit", async (ev)=>{
   ev.preventDefault(); const t=document.getElementById("text"); const text=t.value.trim(); if(!text) return; t.value="";
-  await fetch("/api/messages",{method:"POST",headers:{...H,"Content-Type":"application/json"},body:JSON.stringify({text})});
+  try{
+    const out = await jsend("POST","/api/messages",{text});
+    if(out && out.reply) toast("roost: "+out.reply);
+  }catch(e){ toast("Could not post: "+e.message); }
   setTimeout(()=>{feed();refresh();},200);
 });
 async function tasks(){
@@ -220,24 +330,61 @@ async function tasks(){
       `</div>`).join("");
   }catch(e){}
 }
+function voteHtml(sh){
+  const v = sh.vote || {};
+  if(!v.open){
+    return `<div class="item">no vote open`+(can("control")?` <button class="sm" onclick="voteOpen()">Open vote</button>`:"")+`</div>`;
+  }
+  const tally = sh.tally || {};
+  const max = Math.max(1, ...Object.values(tally).map(Number));
+  const rows = (sh.shifts||[]).map(s=>{
+    const n = Number(tally[s.id]||0);
+    return `<div class="item">${esc(s.name||s.id)} — ${n} vote${n===1?"":"s"}`+
+      (can("post")?` <button class="sm" onclick="voteCast('${esc(s.id)}')">Vote</button>`:"")+
+      `<div class="votebar"><span style="width:${Math.round(100*n/max)}%"></span></div></div>`;
+  }).join("");
+  return `<div class="item"><b>Vote open</b>${can("control")?` <button class="sm" onclick="voteClose()">Close vote</button>`:""}</div>`+rows;
+}
+function shiftAdminHtml(sh){
+  if(!can("control")) return "";
+  return `<div class="item">`+(sh.shifts||[]).map(s=>
+    `<button class="sm" onclick="setShift('${esc(s.id)}')">Set ${esc(s.name||s.id)}</button>`).join("")+
+    ` <button class="sm" onclick="nextShift()">Next shift</button></div>`;
+}
+async function voteOpen(){ try{ await jsend("POST","/api/shifts/vote/open"); }catch(e){ alert(e.message); } extras(); }
+async function voteCast(id){ try{ await jsend("POST","/api/shifts/vote/cast",{shift:id}); }catch(e){ alert(e.message); } extras(); }
+async function voteClose(){ try{ await jsend("POST","/api/shifts/vote/close"); }catch(e){ alert(e.message); } extras(); }
+async function setShift(id){ try{ await jsend("POST","/api/shifts/"+encodeURIComponent(id)); }catch(e){ alert(e.message); } extras(); }
+async function nextShift(){ try{ await jsend("POST","/api/shifts/next"); }catch(e){ alert(e.message); } extras(); }
+async function sshApprove(id,seconds){ try{ await jsend("POST","/api/ssh/approve/"+id,{seconds:seconds||0}); toast("approved #"+id); }catch(e){ alert(e.message); } extras(); }
+async function sshDeny(id){ try{ await jsend("POST","/api/ssh/deny/"+id); toast("denied #"+id); }catch(e){ alert(e.message); } extras(); }
+
 async function extras(){
   try{
     const info=await jget("/api/roost");
     const sh=info.shifts||{};
-    document.getElementById("shiftbox").textContent = sh.enabled
-      ? `active: ${sh.active||"—"} · next in ${Math.round(sh.time_to_next_shift||0)}s` + (sh.queued?` · queued ${sh.queued}`:"")
+    document.getElementById("shiftbox").innerHTML = sh.enabled
+      ? `<div class="item">active: <b>${esc(sh.active||"—")}</b> · next in ${Math.round(sh.time_to_next_shift||0)}s`+(sh.queued?` · queued ${sh.queued}`:"")+`</div>`
+        + shiftAdminHtml(sh) + voteHtml(sh)
       : "disabled";
     const ssh=info.ssh||{};
-    document.getElementById("sshbox").textContent = !ssh.enabled ? "disabled"
-      : ((ssh.pending||[]).length ? ssh.pending.map(p=>`#${p.id} ${p.bird_id} -> ${p.host}: ${p.command}`).join(" · ")
-         : "no pending requests");
+    const pend=(ssh.pending||[]).map(p=>`<div class="item">#${p.id} <b>${esc(p.bird_id)}</b> → ${esc(p.host)}: <code>${esc(p.command)}</code>`+
+      (can("approve")?`<br><button class="sm" onclick="sshApprove(${p.id},0)">Approve once</button>`+
+        `<button class="sm" onclick="sshApprove(${p.id},3600)">Approve 1h</button>`+
+        `<button class="sm" onclick="sshDeny(${p.id})">Deny</button>`:"")+`</div>`);
+    const wins=Object.entries(ssh.windows||{}).map(([h,s])=>`${esc(h)}: ${Math.round(s)}s`).join(" · ");
+    document.getElementById("sshbox").innerHTML = !ssh.enabled ? "disabled"
+      : ((pend.length?pend.join(""):'<div class="muted">no pending requests</div>')+(wins?`<div class="muted">windows: ${wins}</div>`:""));
     const bl=info.blog||{};
-    document.getElementById("blogbox").textContent = bl.enabled
-      ? `${(bl.counts||{}).published||0} published · ${(bl.counts||{}).pending||0} pending` + (bl.due?" · due":"")
+    const bp=(bl.pending||[]).map(e=>`<div class="item">#${e.id} <a href="/blog/preview/${e.id}" target="_blank" rel="noopener">${esc(e.title)}</a>`+
+      `<div class="muted">${esc(e.author_id)} · ${esc((e.created_at||"").slice(0,16).replace("T"," "))}</div></div>`).join("");
+    document.getElementById("blogbox").innerHTML = bl.enabled
+      ? `<div class="item">${(bl.counts||{}).published||0} published · ${(bl.counts||{}).pending||0} pending`+(bl.due?" · due":"")+`</div>`+bp
       : "disabled";
   }catch(e){}
 }
-refresh(); feed(); tasks(); extras(); setInterval(refresh,2000); setInterval(feed,800); setInterval(tasks,2500); setInterval(extras,4000);
+refreshMe(); refresh(); feed(); tasks(); extras();
+setInterval(refresh,2000); setInterval(feed,800); setInterval(tasks,2500); setInterval(extras,4000); setInterval(refreshMe,15000);
 </script></body></html>"""
 
 
@@ -260,10 +407,24 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
             if manage_lifecycle:
                 await roost.stop()
 
-    app = FastAPI(title="Roost", version="0.1.0", lifespan=lifespan)
+    from . import __version__
+
+    app = FastAPI(title="Roost", version=__version__, lifespan=lifespan)
     app.state.roost = roost
     app.add_middleware(CORSMiddleware, allow_origins=roost.cfg.server.cors_origins or ["*"],
                        allow_methods=["*"], allow_headers=["*"])
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http_exc_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+        headers = getattr(exc, "headers", None)
+        return JSONResponse(status_code=exc.status_code,
+                            content=_error_body(exc.status_code, exc.detail),
+                            headers=dict(headers) if headers else None)
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation_exc_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+        detail = jsonable_encoder(exc.errors())
+        return JSONResponse(status_code=422, content=_error_body(422, detail))
 
     token = roost.cfg.server.resolved_token()
     #: when a token is configured, callers without one are rejected outright (legacy
@@ -313,7 +474,20 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
 
     @app.get("/api/whoami")
     async def whoami(identity: Any = Depends(current_identity)) -> dict[str, Any]:
-        return {"identity": identity.to_dict()}
+        from .auth import CAP_MIN_ROLE, ROLES
+
+        return {
+            "identity": identity.to_dict(),
+            "roles": list(ROLES),
+            "capabilities": {cap: identity.can(cap) for cap in CAP_MIN_ROLE},
+            "token_required": require_token,
+            "session_active": bool(identity.authenticated and identity.source != "key"),
+        }
+
+    @app.get("/api/openapi.json")
+    async def openapi_json() -> JSONResponse:
+        """The OpenAPI schema, public even on a token-protected roost (no secrets in it)."""
+        return JSONResponse(app.openapi())
 
     @app.post("/api/login")
     async def api_login(body: LoginIn,
@@ -687,6 +861,13 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
     async def blog_entries(status: str | None = None) -> dict[str, Any]:
         return {"entries": [e.to_dict() for e in roost.blog.list(status)]}
 
+    @app.get("/api/blog/entries/{entry_id}", dependencies=[Depends(check_token)])
+    async def blog_entry(entry_id: int) -> dict[str, Any]:
+        e = roost.blog.get(entry_id)
+        if e is None:
+            raise HTTPException(404, "no such blog entry")
+        return {"entry": e.to_dict()}
+
     @app.post("/api/blog/draft", dependencies=[Depends(need("post"))])
     async def blog_draft(body: BlogDraftIn, identity: Any = Depends(need("post"))) -> dict[str, Any]:
         try:
@@ -720,6 +901,31 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
         if e is None:
             raise HTTPException(404, "no pending entry with that id")
         return {"ok": True, "entry": e.to_dict()}
+
+    @app.get("/blog/preview/{entry_id}", response_class=HTMLResponse, dependencies=[Depends(check_token)])
+    async def blog_preview(entry_id: int) -> HTMLResponse:
+        """A read-only HTML preview of one blog entry (pending or published), for review."""
+        e = roost.blog.get(entry_id)
+        if e is None:
+            raise HTTPException(404, "no such blog entry")
+        blocks: list[str] = []
+        for para in (e.body or "").strip().split("\n\n"):
+            if para.strip():
+                blocks.append("<p>" + _html.escape(para.strip()).replace("\n", "<br>") + "</p>")
+        note = (f'<p class="note"><b>Editor\'s note:</b> {_html.escape(e.annotation)}</p>'
+                if (e.annotation or "").strip() else "")
+        page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{_html.escape(e.title)}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{{margin:0;background:#101418;color:#d8e0e8;font:15px/1.6 system-ui,sans-serif}}
+main{{max-width:720px;margin:0 auto;padding:28px 20px}}h1{{font-size:24px;line-height:1.25}}
+.meta{{color:#7e8b99;font-size:12px;margin-bottom:20px}}.note{{border-left:3px solid #d7a94a;padding:6px 12px;background:#141a21}}
+.badge{{display:inline-block;padding:1px 8px;border-radius:999px;background:#22303f;font-size:11px;margin-left:8px}}
+a{{color:#9fc4ef}}</style></head><body><main>
+<h1>{_html.escape(e.title)}<span class="badge">{_html.escape(e.status)}</span></h1>
+<div class="meta">{_html.escape(e.author_id)} · {_html.escape(e.created_at or "")} · <code>{_html.escape(e.slug)}</code></div>
+{note}{"".join(blocks)}<p><a href="/">← back to the room</a></p></main></body></html>"""
+        return HTMLResponse(page, headers={"Referrer-Policy": "no-referrer",
+                                           "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'"})
 
     # --- streaming -----------------------------------------------------------------------
 

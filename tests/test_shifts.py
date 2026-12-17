@@ -402,3 +402,14 @@ def test_scheduled_without_hours_falls_back_to_rotation():
     assert s.scheduled_shift_at(datetime.now(UTC)) is None
     s._activate("day", now=datetime.now(UTC) - timedelta(seconds=200))
     assert s.maybe_rotate(datetime.now(UTC)) == "night"
+
+
+@pytest.mark.asyncio
+async def test_shift_clock_is_in_every_trigger_reason_not_only_nudges():
+    r, fake = make_roost()
+    r.cfg.run.activation_seconds = 30
+    for reason, kwargs in [("nudge", {}), ("mentioned", {"trigger_text": "hi", "source_name": "op"}),
+                           ("command", {"trigger_text": "go"})]:
+        await r.trigger_bird("wren", reason=reason, **kwargs)
+        prompt = fake.calls[-1].messages[-1].text()
+        assert "next shift in" in prompt, reason

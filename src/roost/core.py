@@ -335,34 +335,34 @@ class Roost:
                 pass
         if reason == "mentioned":
             who = source_name or source_bird or "someone"
-            return (f"You were mentioned by {who} in the channel:\n\"{trigger_text or ''}\"\n"
+            base = (f"You were mentioned by {who} in the channel:\n\"{trigger_text or ''}\"\n"
                     f"They are addressing you directly. Respond to them — answer, act, or push back. "
                     f"Use the `say` tool to reply to the room (and `to` to trigger someone in turn).")
-        if reason == "human":
-            return (f"A human ({source_name or 'operator'}) addressed you directly:\n"
+        elif reason == "human":
+            base = (f"A human ({source_name or 'operator'}) addressed you directly:\n"
                     f"\"{trigger_text or ''}\"\nRespond to them.")
-        if reason == "command":
-            return (f"The operator asked for you specifically:\n\"{trigger_text or ''}\"\n"
+        elif reason == "command":
+            base = (f"The operator asked for you specifically:\n\"{trigger_text or ''}\"\n"
                     "Act on it. Use your tools and reply in the room.")
-        if reason == "start":
-            return ("The roost has just started and you are waking up for the first time. Look around the "
+        elif reason == "start":
+            base = ("The roost has just started and you are waking up for the first time. Look around the "
                     "room (the feed above), check the mission and the roster, and then decide what you "
                     "want to do first. Introduce yourself to the room briefly (one line), and take a "
                     "first concrete step — or if there is nothing yet, raise a question or set a first "
                     "objective of your own.")
-        # nudge
-        shift_line = ""
+        else:
+            base = (f"You are being nudged by the roost's scheduler to act on your own initiative.{when} "
+                    "Read the room above and decide whether there is something useful to do, something to "
+                    "say to the other birds, something to note, or a question to ask. You are not obliged "
+                    "to chase the mission directly, and you may pursue your own objectives within the "
+                    "project. If there is genuinely nothing worth doing, call `yield` with a one-line "
+                    "reason rather than repeating yourself.")
+        # requirement: whenever shifts are enabled, every activation knows the shift clock
         if self.shifts.enabled:
             d = self.shifts.describe()
             if d:
-                shift_line = f" {d}"
-        return (f"You are being nudged by the roost's scheduler to act on your own initiative.{when}"
-                f"{shift_line} "
-                "Read the room above and decide whether there is something useful to do, something to "
-                "say to the other birds, something to note, or a question to ask. You are not obliged "
-                "to chase the mission directly, and you may pursue your own objectives within the "
-                "project. If there is genuinely nothing worth doing, call `yield` with a one-line "
-                "reason rather than repeating yourself.")
+                base += f"\n\n{d}"
+        return base
 
     def _mention_guard(self, bird_id: str, source_bird: str | None) -> tuple[bool, str]:
         """Decide whether a bird-to-bird mention should trigger the target immediately.

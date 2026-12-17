@@ -23,6 +23,9 @@ Useful CLI commands:
 | `roost status` | bird table (name, id, role, model, state, health, turns, score, last active) plus shifts, tasks, SSH pending and blog counts; `--json` for the raw room info |
 | `roost repl` | terminal feed and composer (remote by default, `--local` in-process); slash commands: `/help`, `/status`, `/tasks`, `/pause`, `/resume`, `/channel <name>`, `/quit` |
 | `roost setup --check <file>` | validate a config file offline — no server, no model calls; exit 0 if valid, 1 with the list of problems otherwise |
+| `roost backup [--out PATH]` | consistent snapshot of the store via SQLite's online backup API |
+| `roost restore PATH [--yes]` | validate, save a pre-restore copy, then restore the store in place |
+| `roost maintenance [--json]` | run rolling summaries, memory aging and retention pruning now |
 
 ## systemd (user unit)
 
@@ -92,13 +95,59 @@ unprivileged account (`useradd --system --home /var/lib/roost roost`).
 - **none** runs as the service user in the working directory — use only for
   development.
 
-## Retention
+## Retention and maintenance
 
 `retention.max_log_bytes` (default 4 GiB) and `retention_days` bound the store;
-`roost doctor` shows the store path. Back up the SQLite file (WAL) like any other
-service database.
+`roost doctor --json` reports the store path, size, schema version, the backup
+directory and whether the store is over its retention cap. The scheduler runs
+maintenance (rolling summaries, memory aging, retention pruning) every 30 s; run it
+once by hand with:
+
+```bash
+roost --config roost.yaml maintenance          # prints what it rebuilt/aged/pruned
+roost --config roost.yaml maintenance --json   # machine-readable
+```
+
+## Backup and restore
+
+The store is a SQLite database in WAL mode. `roost backup` takes a consistent
+snapshot with SQLite's online backup API (safe while the server is running), so a
+plain `cp` of a live WAL database is never needed:
+
+```bash
+roost --config roost.yaml backup                     # -> <store dir>/backups/roost-YYYYmmdd-HHMMSS.db
+roost --config roost.yaml backup --out /path/backup.db
+roost --config roost.yaml restore /path/backup.db    # asks for confirmation; --yes skips
+```
+
+`restore` validates that the file is a roost backup (SQLite with a `messages`
+table), saves the current store as `<store>.pre-restore.<ts>.bak` first, then
+replaces the live store's contents in place (the server can keep running; it picks
+up the restored data on the next query). On shutdown the roost checkpoints the WAL
+(`PRAGMA wal_checkpoint(TRUNCATE)`) so the main database file is self-contained.
+
+## Upgrades and schema migrations
+
+The store schema is versioned (`kv schema_version`, currently 2). Opening a
+store created by an older version applies additive migrations only (`ALTER TABLE …
+ADD COLUMN` for any missing column, `CREATE TABLE IF NOT EXISTS` for new tables)
+and never drops or rewrites existing data; `Store.migrated_columns` lists what was
+added and `roost doctor` reports the expected schema version. A pre-upgrade
+backup with `roost backup` is still the safe habit before a major upgrade.
 
 ## Health
 
-`GET /api/health` (no auth) and `GET /` (status page) are the quick checks.
-`journalctl --user -u roost` shows structured logs (stderr).
+`GET /api/health` (no auth), `GET /` (status page) and `GET /api/metrics`
+(token/session) are the quick checks. `GET /api/metrics` bundles room health, bird
+states, scheduler status, token usage (`prompt`/`completion`/`cached` tokens, cache
+hit ratio, average activation duration), store size/schema version, the rate-limit
+setting and the bridge state; `GET /api/usage` is the token accounting alone
+(`?since=`, `?recent=N`). `journalctl --user -u roost` shows structured logs (stderr).
+
+## Rate limits
+
+Mutating requests are limited per caller to `server.rate_limit_per_minute` (default
+120/min; `0` disables). The operator key is never limited and `/api/logout` is
+exempt; password attempts have a separate `server.login_rate_per_minute` (default
+20/min) limit. Over the limit: `429` with `error.code: "rate_limited"` and
+`Retry-After`.

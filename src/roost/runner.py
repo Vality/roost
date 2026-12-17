@@ -412,6 +412,15 @@ class AgentRunner:
                       f"`!resume {bird_id}` / `!clear {bird_id}`.")
             await self._post_system(channel, notice)
         await self._set_state(bird_id, **updates)
+        # token accounting per activation (for /api/metrics and `roost usage`)
+        try:
+            self.store.add_usage(bird_id, model_ref, prompt_tokens=res.usage.prompt_tokens,
+                                 completion_tokens=res.usage.completion_tokens,
+                                 cached_tokens=res.usage.cached_tokens,
+                                 duration_ms=res.duration_ms, outcome=res.outcome,
+                                 trigger=inp.reason)
+        except Exception:
+            log.exception("usage accounting failed")
         await self._event("activation", bird_id, outcome=res.outcome, turns=res.turns,
                           tool_calls=res.tool_calls, tokens=res.usage.total(),
                           duration_ms=res.duration_ms, score=round(score, 3))

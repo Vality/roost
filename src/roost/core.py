@@ -704,6 +704,8 @@ class Roost:
     # --- scheduler lifecycle ------------------------------------------------------------
 
     async def start(self) -> None:
+        import time as _time
+        self._started_monotonic = _time.monotonic()
         await self.scheduler.start()
         await self.bridge.start()
 
@@ -715,6 +717,13 @@ class Roost:
         await self.mcp.close()
         await self.web.aclose()
         await self.router.aclose()
+        # flush the WAL into the main database at shutdown (cheap, keeps backups small)
+        try:
+            ckpt = getattr(self.store, "checkpoint", None)
+            if ckpt is not None:
+                ckpt()
+        except Exception:
+            log.debug("store checkpoint on shutdown failed", exc_info=True)
 
     async def close(self) -> None:
         await self.stop()

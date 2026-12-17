@@ -166,10 +166,17 @@ install, v0.7.0 added the reuse decision note and the stretch IRC chat-client br
   notebook notes ≤280 chars with age prefix and whole-line trimming; summaries skip
   noise/near-duplicates and keep 40/60 head/tail; task due dates + labels; task store
   additive migration.
-- **Tests** — 267 non-live + 12 live by v0.6.0 (v0.6.0 adds
-  `tests/test_sprint4_effectiveness.py` 18 and `tests/test_sprint4_memory.py` 15). Remaining
-  thin spots: no upgrade test from a real 0.1.x dump beyond the additive tasks migration
-  (full migrations planned Sprint 6).
+- **Resilience & operations** (v0.8.0) — `SCHEMA_VERSION = 2` with additive
+  migrations covering every table (`Store.migrated_columns`); `roost backup` /
+  `restore` / `maintenance`; WAL checkpoint on shutdown; `usage` table with
+  per-activation token accounting, `GET /api/metrics` and `GET /api/usage`;
+  `roost doctor --json` store schema/backup dir/retention/migrations; per-caller
+  rate limits on mutating API requests and a separate login limit (operator key and
+  logout exempt); multi-session concurrency tests and a prompt-size /
+  prefix-stability regression test.
+- **Tests** — 329 non-live + 12 live by v0.8.0 (v0.7.0 added `tests/test_bridge.py`
+  19 and `tests/test_sprint5_extensibility.py` 13; v0.8.0 adds
+  `tests/test_sprint6_persistence.py` 20 and `tests/test_sprint6_resilience.py` 10).
 
 ## Gaps ranked (what a next sprint would take)
 

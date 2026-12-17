@@ -127,6 +127,11 @@ class ServerConfig(BaseModel):
     # a second env var that may hold the operator key
     operator_key_env: str = "ROOST_OPERATOR_KEY"
     cors_origins: list[str] = Field(default_factory=lambda: ["*"])
+    # rate limit for mutating HTTP requests per caller (per minute); 0 disables it.
+    # Keyed by identity name, falling back to client host for anonymous callers.
+    rate_limit_per_minute: int = 120
+    # login attempts are limited separately (bursts of password checks)
+    login_rate_per_minute: int = 20
 
     def resolved_token(self) -> str | None:
         return self.token or os.environ.get(self.token_env)

@@ -10,7 +10,7 @@ items, reassessment notes) are appended below the table after each sprint.
 | 3 | v0.5.0 | `v0.5.0` | 2026-12-17 | Client surfaces & QOL | done | 234 passed | 12/12 passed |
 | 4 | v0.6.0 | `v0.6.0` | 2026-12-17 | Agent effectiveness | done | 267 passed | 12/12 passed + calibration |
 | 5 | v0.7.0 | `v0.7.0` | 2026-12-17 | Extensibility & ecosystems | done | 299 passed | 12/12 passed |
-| 6 | v0.8.0 | `v0.8.0` | | Resilience & operations | planned | | |
+| 6 | v0.8.0 | `v0.8.0` | 2026-12-17 | Resilience & operations | done | 329 passed | 12/12 passed |
 | 7 | v0.9.0 | `v0.9.0` | | Feature-complete verification | planned | | |
 
 ## Window protocol
@@ -184,3 +184,46 @@ live suite 12/12 passed (run in Sprint 4 window; unchanged by this sprint's file
 **Reassessment:** requirements #45 and #46 moved to DONE; with those, every traced item
 in both requirement rounds is DONE at v0.7.0. Next: Sprint 6 — v0.8.0 — Resilience &
 operations.
+
+## Sprint 6 — v0.8.0 — Resilience & operations
+
+_started: 2026-12-17T10:47Z — status: done — tag: v0.8.0_
+
+**Items completed:** all of ROADMAP Sprint 6.
+
+- **Schema migrations** — `SCHEMA_VERSION = 2`, `kv schema_version`, explicit
+  `_COLUMNS` map + `_migrate_locked()` (additive `ALTER TABLE … ADD COLUMN` for any
+  missing column; SCHEMA re-applied after migration when an old table lacks an indexed
+  column), `Store.migrated_columns`, `schema_version()`.
+- **Backup / restore / checkpoint** — `Store.backup(dest)` (checkpoint + SQLite online
+  backup + atomic `os.replace`), `Store.restore(src)` (validates a roost backup, copies
+  into the live connection), `Store.checkpoint()` (WAL truncate) + call on
+  `Roost.stop()`. CLI `roost backup [--out]`, `roost restore PATH [--yes]` (pre-restore
+  safety copy), `roost maintenance [--json]`. Smoke-tested on the box's deployed store.
+- **Usage accounting / observability** — `usage` table + `Store.add_usage`,
+  `usage_summary(since)`, `usage_recent(limit)`; runner records one row per activation;
+  `GET /api/metrics` and `GET /api/usage`; `roost doctor --json` additions (store
+  schema_version/backup_dir/retention, migrations expected).
+- **Rate limits** — `_RateLimiter` sliding window; HTTP middleware on mutating `/api/*`
+  (`server.rate_limit_per_minute`, default 120; operator key exempt, `/api/logout`
+  exempt) → 429 + `Retry-After` + `error.code: rate_limited`; separate login limiter
+  (`server.login_rate_per_minute`, 20/min). Lenient `/api/whoami` dependency so a
+  logged-out session sees viewer instead of 401 (strict `current_identity` unchanged).
+- **Concurrency / performance** — multi-session identity + rate-bucket independence,
+  concurrent posts (24 clients) and concurrent task notes (16) all stored once, prompt
+  size bounded for 1500 messages within budget with a byte-identical static prefix
+  (prefix-cache stability), prompt builds < 1 s.
+- **Docs** — `docs/deploy.md`, `docs/api.md`, `docs/architecture.md`,
+  `docs/requirements-status.md`, `CHANGELOG.md` 0.8.0.
+
+**Evidence:** `pytest tests/ -m "not live"` → 329 passed (20 new in
+`tests/test_sprint6_persistence.py`, 10 new in `tests/test_sprint6_resilience.py`);
+ruff clean; smoke: `roost backup`, `roost maintenance`, `roost doctor --json` on the
+box's store (schema_version 2). Live suite 12/12 from Sprint 4 (no provider-facing
+change in this sprint).
+
+**Deferred:** structured (JSON) log format was not changed — logs remain the
+existing stderr format; metrics now cover the fields that matter.
+
+**Reassessment:** no requirement moved (all were DONE at v0.7.0); test count updated.
+Next: Sprint 7 — v0.9.0 — Feature-complete verification.

@@ -123,10 +123,28 @@ aged_out.
 
 `tasks` — id, title, description, status, priority, channel, assignee,
 created_by, created_at, updated_at, done_at, due_at, labels (JSON array; the
-last two added in v0.6.0 by the additive migration in `Store._migrate_locked`,
-which `ALTER TABLE … ADD COLUMN`s any missing column on an older store).
-`task_notes` — task_id, ts, author_id, author_name, text. (The shared task
-board; see `Roost.add_task` etc.)
+last two added in v0.6.0). `task_notes` — task_id, ts, author_id, author_name,
+text. (The shared task board; see `Roost.add_task` etc.)
+
+`usage` (v0.8.0) — one row per activation: ts, bird_id, model, prompt_tokens,
+completion_tokens, cached_tokens, duration_ms, outcome, trigger. Aggregated by
+`Store.usage_summary(since)` (totals / by_bird / by_model / by_outcome with
+`cache_hit_ratio`) for `GET /api/metrics` and `GET /api/usage`.
+
+**Schema migrations** — `SCHEMA_VERSION = 2` (stored in `kv schema_version`).
+`Store._migrate_locked()` holds an explicit column map (`_COLUMNS`) for every table;
+on open any missing column is added with `ALTER TABLE … ADD COLUMN` (additive only,
+never destructive) and `Store.migrated_columns` records what was added. If the
+initial `SCHEMA` script fails because an index/trigger references a column an old
+table lacks, the store migrates first and re-applies the script. New tables come
+from `CREATE TABLE IF NOT EXISTS`.
+
+**Backup / restore** — `Store.backup(dest)` checkpoints the WAL then copies the
+database with SQLite's online backup API to a temp file and `os.replace`s it
+(atomic, safe while running); `Store.restore(src)` validates the source (SQLite
+with a `messages` table) and copies it back into the live connection with the
+backup API; `Store.checkpoint()` runs `PRAGMA wal_checkpoint(TRUNCATE)` (also
+called on `Roost.stop()`).
 
 `users` — name, password_hash (`scrypt$salt$hash`), role, source, created_at.
 `ssh_approvals` — id, host, command, bird_id, status, timestamps, seconds,

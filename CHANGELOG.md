@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.8.0] — 2026-12-17
+
+### Added — resilience & operations
+
+- **Schema migrations** — `SCHEMA_VERSION = 2` (`kv schema_version`); on open,
+  `Store._migrate_locked()` adds any missing column to an older store (additive
+  `ALTER TABLE … ADD COLUMN` only) and records what it added in
+  `Store.migrated_columns`. A pre-v0.6 tasks/birds/kv store upgrades in place.
+- **Backup / restore / checkpoint** — `Store.backup(dest)` (online backup API,
+  atomic `os.replace`), `Store.restore(src)` (validates a roost backup, copies into
+  the live connection), `Store.checkpoint()` (WAL truncate; also on `Roost.stop()`).
+  CLI: `roost backup [--out PATH]`, `roost restore PATH [--yes]` (saves a
+  pre-restore copy), `roost maintenance [--json]`.
+- **Token / cost accounting** — `usage` table, one row per activation
+  (`Store.add_usage`), aggregated by `Store.usage_summary(since)` (totals, by bird,
+  by model, by outcome, cache hit ratio) and `Store.usage_recent(limit)`.
+- **Observability** — `GET /api/metrics` (room health, bird states, scheduler,
+  usage, average activation duration, store size/schema, rate limit, bridge) and
+  `GET /api/usage?since=&recent=`. `roost doctor --json` adds store schema version,
+  backup dir, retention status and expected migrations.
+- **Rate limiting** — mutating `/api/*` requests limited per caller
+  (`server.rate_limit_per_minute`, default 120/min; `0` disables) with `429` +
+  `Retry-After`; the operator key is exempt and `/api/logout` is exempt; password
+  attempts have a separate `server.login_rate_per_minute` (default 20/min).
+- **Tests** — `tests/test_sprint6_persistence.py` (migrations, backup/restore,
+  usage, CLI) and `tests/test_sprint6_resilience.py` (rate limits, metrics, usage
+  accounting, multi-session concurrency, prompt-size/prefix-stability regression).
+
+### Docs
+
+- `docs/deploy.md` — backup/restore, migrations, maintenance, metrics, rate limits.
+- `docs/api.md` — `/api/metrics`, `/api/usage`, rate-limit rules.
+- `docs/architecture.md` — `usage` table, `SCHEMA_VERSION`, migration and
+  backup/restore mechanics.
+
 ## [0.7.0] — 2026-12-17
 
 ### Added — extensibility & ecosystems

@@ -65,6 +65,17 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("doctor", help="print the effective configuration and environment checks")
     sp.add_argument("--json", action="store_true")
 
+    sp = sub.add_parser("backup", help="write a consistent snapshot of the store (server may be running)")
+    sp.add_argument("--out", default=None,
+                    help="destination file (default: <store dir>/backups/<stem>-<UTC timestamp>.db)")
+
+    sp = sub.add_parser("restore", help="replace the store's contents from a backup file")
+    sp.add_argument("path", help="backup file to restore from")
+    sp.add_argument("--yes", action="store_true", help="skip the confirmation prompt")
+
+    sp = sub.add_parser("maintenance", help="run summary/memory/retention maintenance now and exit")
+    sp.add_argument("--json", action="store_true")
+
     sp = sub.add_parser("install-service",
                         help="install the systemd --user unit for this roost (no root needed)")
     sp.add_argument("--name", default="roost", help="unit name (default: roost)")
@@ -128,26 +139,49 @@ def _human_bytes(n: int) -> str:
     return f"{n} B"
 
 
-def _store_checks(store_path: str) -> dict[str, object]:
-    """Existence, writability and size of the configured store file."""
+def _backup_dir(store_path: str) -> str:
+    """The directory `roost backup` writes to by default (sibling of the store file)."""
     if store_path == ":memory:":
-        return {"path": store_path, "exists": False, "writable": True, "size_bytes": 0}
-    p = Path(store_path).expanduser()
-    exists = p.exists()
-    size = 0
-    if exists:
-        try:
-            size = p.stat().st_size
-        except OSError:
-            size = 0
-        writable = os.access(p, os.W_OK)
+        return ""
+    return str(Path(store_path).expanduser().resolve().parent / "backups")
+
+
+def _store_checks(store_path: str, retention: object | None = None) -> dict[str, object]:
+    """Existence, writability, size, schema and backup location of the store file."""
+    from .store import SCHEMA_VERSION
+    max_log_bytes = int(getattr(retention, "max_log_bytes", 0) or 0)
+    retention_days = getattr(retention, "retention_days", None)
+    if store_path == ":memory:":
+        size = 0
+        exists = False
+        writable = True
     else:
-        # parent may not exist yet: walk up to the nearest existing directory
-        parent = p.parent
-        while not parent.exists() and parent != parent.parent:
-            parent = parent.parent
-        writable = parent.is_dir() and os.access(parent, os.W_OK | os.X_OK)
-    return {"path": store_path, "exists": exists, "writable": bool(writable), "size_bytes": size}
+        p = Path(store_path).expanduser()
+        exists = p.exists()
+        size = 0
+        if exists:
+            try:
+                size = p.stat().st_size
+            except OSError:
+                size = 0
+            writable = os.access(p, os.W_OK)
+        else:
+            # parent may not exist yet: walk up to the nearest existing directory
+            parent = p.parent
+            while not parent.exists() and parent != parent.parent:
+                parent = parent.parent
+            writable = parent.is_dir() and os.access(parent, os.W_OK | os.X_OK)
+    return {
+        "path": store_path, "exists": exists, "writable": bool(writable), "size_bytes": size,
+        # doctor does not open the store (no side effects), so this is the expected version
+        "schema_version": SCHEMA_VERSION,
+        "backup_dir": _backup_dir(store_path),
+        "retention": {
+            "max_log_bytes": max_log_bytes,
+            "retention_days": retention_days,
+            "over_cap": bool(max_log_bytes and size > max_log_bytes),
+        },
+    }
 
 
 def format_status(info: dict) -> str:
@@ -508,6 +542,17 @@ def format_doctor(checks: dict) -> str:
     else:
         store_line = f"{st.get('path')} (missing, will be created) [{store_state}]"
     lines.append(f"  store: {store_line}")
+    if st.get("schema_version") is not None:
+        lines.append(f"  store schema: v{st.get('schema_version')}  "
+                     f"backup dir: {st.get('backup_dir') or '(n/a)'}")
+    ret = st.get("retention") or {}
+    if ret:
+        cap = _human_bytes(int(ret.get("max_log_bytes") or 0))
+        days = ret.get("retention_days")
+        days_s = f"{days}d" if days else "off"
+        over = " OVER CAP" if ret.get("over_cap") else ""
+        lines.append(f"  retention: max_log_bytes={cap} ({ret.get('max_log_bytes')})  "
+                     f"retention_days={days_s}{over}")
     lines.append(f"  default_model: {checks.get('default_model')}  "
                  f"default_provider: {checks.get('default_provider')}")
     lines.append(f"  context_size: {checks.get('context_size')}  "
@@ -548,6 +593,148 @@ def format_doctor(checks: dict) -> str:
     return "\n".join(lines)
 
 
+def _utc_stamp() -> str:
+    """UTC timestamp used in backup file names: YYYYmmdd-HHMMSS."""
+    from datetime import UTC, datetime
+    return datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+
+
+def _default_backup_path(store_path: str) -> Path:
+    p = Path(store_path).expanduser()
+    return p.parent / "backups" / f"{p.stem}-{_utc_stamp()}.db"
+
+
+def cmd_backup(args: argparse.Namespace) -> int:
+    """`roost backup [--out PATH]`: snapshot the store without needing the server."""
+    from .store import Store
+    cfg = load_config(args.config)
+    store_path = cfg.store_path
+    if store_path == ":memory:":
+        print("ERROR: the configured store is :memory: — nothing to back up", file=sys.stderr)
+        return 1
+    if not Path(store_path).expanduser().is_file():
+        print(f"ERROR: store file not found: {store_path}", file=sys.stderr)
+        return 1
+    dest = Path(args.out).expanduser() if args.out else _default_backup_path(store_path)
+    store = Store(store_path)
+    try:
+        out = store.backup(dest)
+    finally:
+        store.close()
+    size = out.stat().st_size if out.exists() else 0
+    print(f"backed up {store_path} -> {out} ({_human_bytes(size)})")
+    return 0
+
+
+def _inspect_backup(path: Path) -> dict[str, int] | None:
+    """Open a candidate backup read-only and count its core rows; None if not a roost DB."""
+    import sqlite3
+    if not path.is_file():
+        return None
+    from urllib.parse import quote
+    try:
+        conn = sqlite3.connect("file:" + quote(str(path.resolve())) + "?mode=ro", uri=True)
+    except sqlite3.Error:
+        return None
+    try:
+        try:
+            tables = {r[0] for r in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'")}
+        except sqlite3.Error:
+            return None
+        if "messages" not in tables:
+            return None
+        counts: dict[str, int] = {}
+        for table in ("messages", "tasks", "memories"):
+            if table in tables:
+                counts[table] = int(conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
+            else:
+                counts[table] = 0
+        return counts
+    finally:
+        conn.close()
+
+
+def cmd_restore(args: argparse.Namespace) -> int:
+    """`roost restore PATH [--yes]`: validate, save a safety copy, then restore."""
+    from .store import Store
+    cfg = load_config(args.config)
+    store_path = cfg.store_path
+    if store_path == ":memory:":
+        print("ERROR: the configured store is :memory: — nothing to restore into", file=sys.stderr)
+        return 1
+    src = Path(args.path).expanduser()
+    if not src.is_file():
+        print(f"ERROR: backup file not found: {src}", file=sys.stderr)
+        return 1
+    counts = _inspect_backup(src)
+    if counts is None:
+        print(f"ERROR: not a roost backup: {src}", file=sys.stderr)
+        return 1
+    current = Path(store_path).expanduser()
+    if current.is_file():
+        print(f"backup: {src} (messages={counts['messages']}, tasks={counts['tasks']}, "
+              f"memories={counts['memories']})")
+        print(f"store:  {current}")
+        if not args.yes:
+            if not sys.stdin.isatty():
+                print("ERROR: refusing to restore without --yes when stdin is not a terminal",
+                      file=sys.stderr)
+                return 1
+            print("Replace the current store with this backup? [y/N] ", end="", flush=True)
+            ans = sys.stdin.readline().strip().lower()
+            if ans not in ("y", "yes"):
+                print("restore cancelled")
+                return 1
+    store = Store(store_path)
+    try:
+        safety: Path | None = None
+        if current.is_file():
+            safety = current.with_name(f"{current.name}.pre-restore.{_utc_stamp()}.bak")
+            store.backup(safety)
+        store.restore(src)
+    except (ValueError, FileNotFoundError, OSError) as exc:
+        print(f"ERROR: restore failed: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        store.close()
+    if safety is not None:
+        print(f"safety copy: {safety}")
+    print(f"restored {src} -> {current}")
+    return 0
+
+
+def cmd_maintenance(args: argparse.Namespace) -> int:
+    """`roost maintenance [--json]`: run summaries, memory aging and retention now."""
+    roost = make_roost(args.config)
+    try:
+        result = asyncio.run(_run_maintenance(roost))
+    finally:
+        try:
+            roost.store.close()
+        except Exception:
+            pass
+    if args.json:
+        print(json.dumps(result, indent=2, default=str))
+    else:
+        print(f"summaries rebuilt: {result.get('summaries', 0)}")
+        print(f"memories aged: {result.get('aged_memories', 0)}")
+        print(f"messages pruned: {result.get('pruned_messages', 0)}")
+        print(f"store size: {_human_bytes(int(result.get('store_bytes') or 0))} "
+              f"({result.get('store_bytes', 0)} bytes)")
+    return 0
+
+
+async def _run_maintenance(roost: Roost) -> dict:
+    try:
+        return await roost.maintenance(force_summaries=True, force_prune=True)
+    finally:
+        try:
+            await roost.stop()
+        except Exception as exc:  # cleanup must not mask the maintenance result
+            log.debug("roost.stop() during maintenance: %s", exc)
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     from . import __version__
     cfg = load_config(args.config)
@@ -562,12 +749,16 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         "x11vnc": bool(shutil.which("x11vnc")),
         "systemctl": bool(shutil.which("systemctl")),
     }
+    from .store import SCHEMA_VERSION
     checks = {
         "version": __version__,
         "python": sys.version.split()[0],
         "config_path": str(Path(args.config).resolve()),
         "store_path": cfg.store_path,
-        "store": _store_checks(cfg.store_path),
+        "store": _store_checks(cfg.store_path, cfg.retention),
+        # doctor never opens the store (no migration side effects); report what an open
+        # would migrate to instead of live migrated_columns
+        "migrations": {"schema_version_expected": SCHEMA_VERSION},
         "default_model": cfg.default_model,
         "default_provider": cfg.default_provider,
         "provider_base_url": cfg.get_provider().base_url,
@@ -714,6 +905,7 @@ def main(argv: list[str] | None = None) -> int:
         "init": cmd_init, "serve": cmd_serve, "acp": cmd_acp, "status": cmd_status,
         "send": cmd_send, "run": cmd_run, "repl": cmd_repl, "doctor": cmd_doctor,
         "setup": cmd_setup, "install-service": cmd_install_service,
+        "backup": cmd_backup, "restore": cmd_restore, "maintenance": cmd_maintenance,
     }.get(args.command)
     if fn is None:
         parser.print_help()

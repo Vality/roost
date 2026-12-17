@@ -316,3 +316,38 @@ def test_cli_setup_interview_with_fake_provider(tmp_path, monkeypatch, capsys):
     assert md.is_file() and load_config(md).name == "studio"
     out = capsys.readouterr().out
     assert "wrote" in out and "steward:" in out
+
+
+@pytest.mark.asyncio
+async def test_setup_http_endpoints(tmp_path):
+    import httpx
+
+    r, fake = make_roost(default=lambda req: ModelTurn(text=draft_block()))
+    r.cfg.setup.output_path = str(tmp_path / "http.yaml")
+    r.cfg.server.token = "k"
+    from roost.api import create_app
+    app = create_app(r, manage_lifecycle=False)
+    H = {"Authorization": "Bearer k"}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://roost",
+                                 headers=H) as c:
+        st = (await c.get("/api/setup")).json()
+        assert st["enabled"] and not st["active"]
+        start = (await c.post("/api/setup/start")).json()
+        assert start["ok"] and "Starting a setup interview" in start["reply"]
+        say = (await c.post("/api/setup/say", json={"text": "make a studio team"})).json()
+        assert say["ok"] and "validates" in say["reply"]
+        show = (await c.get("/api/setup")).json()
+        assert show["active"] and "studio" in show["summary"]
+        saved = (await c.post("/api/setup/save", json={})).json()
+        assert saved["ok"] and (tmp_path / "http.yaml").is_file()
+        assert not (await c.get("/api/setup")).json()["active"]
+        # cancel path
+        await c.post("/api/setup/start")
+        assert (await c.post("/api/setup/cancel")).json()["ok"]
+        assert not (await c.get("/api/setup")).json()["active"]
+    # anonymous is refused (a fresh roost without a token still gives only the viewer role)
+    r2, _ = make_roost()
+    from roost.api import create_app as ca
+    app2 = ca(r2, manage_lifecycle=False)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app2), base_url="http://roost") as c3:
+        assert (await c3.get("/api/setup")).status_code == 403

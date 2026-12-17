@@ -101,6 +101,18 @@ board, and the board emits `task` events on the SSE/WebSocket stream
 | POST | `/api/ssh/approve/{request_id}` | body `{"seconds": 0}` (one-off) or `> 0` (a time window for the host); approves and runs the command as a background task → `{"ok", "request", "task_id"}` |
 | POST | `/api/ssh/deny/{request_id}` | deny (`?reason=`) → `{"ok", "request"}` |
 
+## Team builder (setup)
+
+Operator-level (`control` capability). Drives the same steward interview as `!setup`.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/setup` | `{"enabled", "active", "summary"}` |
+| POST | `/api/setup/start` | start a fresh interview → `{"ok", "reply"}` |
+| POST | `/api/setup/say` | body `{"text"}` → `{"ok", "reply"}` |
+| POST | `/api/setup/save` | body `{"path"?}` → `{"ok", "message"}` (validated, atomic, backs up) |
+| POST | `/api/setup/cancel` | discard the interview → `{"ok": true}` |
+
 ## Blog
 
 | Method | Path | Notes |

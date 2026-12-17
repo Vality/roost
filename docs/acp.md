@@ -24,8 +24,8 @@ Each ACP session carries an identity (default `viewer`, read-only):
 
 ### OS-user identity over a unix socket
 
-`roost.acp_agent.run_acp_unix_socket(roost, path)` serves ACP on a **unix-domain
-socket**. On each connection the server reads the peer's uid via `SO_PEERCRED`
+`roost acp --socket /path/to/roost.sock` (or `roost.acp_agent.run_acp_unix_socket(roost, path)`)
+serves ACP on a **unix-domain socket**. On each connection the server reads the peer's uid via `SO_PEERCRED`
 (`struct.unpack("3i", creds[:12])`), maps it to a local account with `pwd.getpwuid`,
 and uses that as the session identity. Because the server runs in the agents'
 account, the OS's own socket permissions identify the user — no password needed.

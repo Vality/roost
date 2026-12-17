@@ -1,0 +1,171 @@
+# Requirements status — round 1 + round 2
+
+An honest, code-verified trace of the two verbatim requirement documents
+(`.claude/jam/REQUIREMENTS-VERBATIM.md`, `.claude/jam/REQUIREMENTS-v2-VERBATIM.md`)
+against `src/roost/`, `tests/` and `docs/` at `6f0ec44` (v0.2.0).
+
+Statuses: **DONE** (implemented, tested, documented) · **PARTIAL** (implemented but a
+clause is missing, the test coverage is thin, or the knob is not wired) · **MISSING**
+(not found). "Flesh-out" notes say what a hardened, finished version would add.
+
+## Headline
+
+| Round | Items traced | Done | Partial | Missing |
+|---|---|---|---|---|
+| Round 1 (opening brief) | 46 | 41 | 4 | 1 (stretch chat-client bridge) |
+| Round 2 (v0.2 list) | 8 (+ sub-clauses) | 8 | 0 | 0 |
+
+Round 2 is functionally complete; the gaps are hardening and QOL rather than missing
+features. Round 1 is complete for the core product; the four partial items are
+sandbox/desktop variants, the systemd install, the per-tool permission model (the config
+knob is dead), and "reuse an existing harness". The one missing item is the stretch
+"bots in a literal chatroom" adapter.
+
+## Round 1 — opening brief
+
+| # | Requirement | Status | Evidence / what is missing |
+|---|---|---|---|
+| 1 | Model harness, ACP-compatible | DONE | `acp_agent.py` `RoostAcpAgent`; SDK `agent-client-protocol`; stdio + unix socket; `tests/test_e005_frontdoors.py:207` |
+| 2 | Multi-modal | DONE | `providers.py` image/audio blocks on both shapes; ACP `_block_from_acp`; `tests/test_e005_frontdoors.py:192`, `test_e002.py:224` |
+| 3 | Persistent agents, unique roles + prompts | DONE | `config.py` `BirdConfigModel`; `context.py` `static_system` embeds prompt + role |
+| 4 | Per-agent thinking level | DONE | `config.py` `thinking`; `providers.py` reasoning_effort / thinking budget; `test_foundation.py:329` |
+| 5 | Shared model or one per agent | DONE | `config.default_model` + per-bird `model`; `runner.py` `_model_for` |
+| 6 | OpenAI / Anthropic endpoints | DONE | `providers.py` `OpenAIProvider`, `AnthropicProvider`, `ProviderRouter`; live-tested |
+| 7 | Skills + common conventions | DONE | `skills.py` scans `SKILL.md` dirs; per-bird allowlist; `test_e003_runner.py:140` |
+| 8 | Async nudging on a timer | DONE | per-bird `nudge.interval`; `scheduler.py`; `test_e003_runner.py:429` |
+| 9 | "As quickly as possible" mode | DONE | `run.mode: fast`; `scheduler.py`; `min_interval_seconds` floor |
+| 10 | Pause individually or all via chat command | DONE | `core.py pause_all/pause_bird/resume_*`; `commands.py cmd_pause/cmd_resume`; tested |
+| 11 | Other common chat commands | DONE | 30+ commands (`commands.py`); docs↔code parity test `test_docs_deploy.py:51` |
+| 12 | Base CLI mode | DONE | `cli.py` (`init/serve/acp/status/send/run/repl/doctor/setup`); `test_e005_frontdoors.py:286,309` |
+| 13 | HTTP API / server for clients like Paseo | DONE | `api.py` REST+SSE+WS+status page; 13 front-door tests |
+| 14 | Paseo extension | DONE | `paseo-plugin/` — 5 RPCs, panel, settings; typechecks. **QOL gap:** only v0.1 surfaces (no tasks/shifts/ssh/blog) |
+| 15 | See all agents + info + health + what they're doing | DONE | `core.bird_info` (role/model/thinking/state/intent/health); status page; `!status` |
+| 16 | Human messages → feed → fed to every model at each trigger | DONE | `core.post_message`; `context.local_context` in every build |
+| 17 | @mention triggers immediately, regardless of activation status | DONE | `core._resolve_mentions`; `runner.py` force bypasses pause; `test_e003_runner.py:584` |
+| 18 | Tools; multi-modality / omni if supported | DONE | 40 tools in `tools.py`; multimodal per #2 |
+| 19 | Agents reminded to message each other | DONE | preamble + `say(to=…)`; anti-ping-pong guard `core._mention_guard` |
+| 20 | Rolling context; summary of last N hours; ad-hoc older log request | DONE | `summaries.py` hour/day/week/month/year; `summary` + `search_log` tools |
+| 21 | History saved long; rotate at configurable size | DONE | `RetentionConfig.max_log_bytes` (4 GiB default) + `retention_days`; `core.maintenance` |
+| 22 | Mission/topic periodically reminded, not forced | DONE | `context.mission_text` in the static prefix every activation |
+| 23 | MCP configurable, progressive discovery | DONE | catalogue → `mcp_list_tools` → `mcp_describe_tool` → `mcp_call`; per-bird allowlist; tested against a real MCP server |
+| 24 | Roster of agents + humans + names | DONE | `context.roster_text` |
+| 25 | See chat log + summary tools | DONE | `local_context`; `feed_read`; `search_log` |
+| 26 | Post to general channel; @agent triggers with special prompt | DONE | `core.post_bird_message`; special mention prompt in `core.trigger_prompt` |
+| 27 | CLI usable; sandbox (own/joint user, container); virtual desktop | PARTIAL | profiles `none|bwrap|nspawn|host` exist (`sandbox.py`). **Missing:** a per-agent OS account (`user`) and a virtual-desktop profile (`desktop`: Xvfb + x11vnc). The owner said "stick with containers", so the chosen path is covered |
+| 28 | Web search / web access | DONE | `web.py` Bing → DuckDuckGo chain; `web_search`/`web_fetch`; live-verified |
+| 29 | Per-agent notes + shared memory, embeddings, aging out | DONE | `notes` per bird; `memory.py` hybrid recall, decay, `sweep`; `test_e002.py` |
+| 30 | Summary of last hour/day/week/month/year each activation + ask-more | DONE | `context.summaries_zone` (exact five buckets); `summary`/`search_log` |
+| 31 | Backend server with a systemd service | PARTIAL | `deploy/roost.service` is a validated template; **not installed or running on this box** (`~/.config/systemd/user/roost.service` absent, unit inactive). Docs describe the install |
+| 32 | Live testing via LiteLLM DeepSeek-Flash | DONE | 12 live tests including autonomous room, classifier, shifts, ssh, blog, setup; transcript in `docs/live-validation.md` |
+| 33 | Rich automated tests | DONE | 178 non-live tests in 13 files + 12 live |
+| 34 | Agents encouraged to message each other, opinions, notes | DONE | `DEFAULT_PREAMBLE`; degeneracy detector + cooldown |
+| 35 | Never destructive; never silently drop objective | DONE | fail-closed classifier on shell/write/bgtask/ssh; preamble commitment |
+| 36 | Prefix-cache-friendly prompt | DONE | `context.py` static zone first; cache-reporting verified live |
+| 37 | Dynamic prompt ≤ user-set budget, default % of context | DONE | `prompt_budget_pct=0.70`; `context.build` enforces strictly |
+| 38 | Local context second part; tiered compression buckets aging out | DONE | verbatim/short/medium/long/ancient buckets; `test_e002.py:147,158,187` |
+| 39 | Multiple channels; per-channel cwd; skills per-agent or all | DONE | `ChannelConfigModel.cwd`; `ToolContext.cwd`; per-bird skills allowlist |
+| 40 | Docs: user + technical | DONE | `docs/user.md`, `architecture.md`, `api.md`, `acp.md`, `deploy.md`, `live-validation.md` |
+| 41 | Reuse/credit properly | DONE | `CREDITS.md`, `LICENSE` MIT; credit test |
+| 42 | Per-agent capabilities + permissions in config | DONE | `tools`/`skills`/`mcp`/`permissions` in `BirdConfigModel`; enforced |
+| 43 | Anti-degeneration | DONE | `health.py` score + cooldown; tested |
+| 44 | Per-agent permissions per tool category | PARTIAL | only `shell`, `write`, `write_outside_cwd` are honoured. **`classifier.gate_tools` and `Tool.gated` are dead config** — never read; gating is hardcoded in four tool bodies. `docs/user.md:107` documents `gate_tools` as if it works |
+| 45 | Reuse an existing OSS harness (opencode etc.) | PARTIAL | nothing vendored; `CREDITS.md` credits protocols/libs only. Design note explaining the choice is missing |
+| 46 | Stretch: bots in a literal chatroom (chat-client bridge) | MISSING | no IRC/Discord/Matrix/Slack adapter exists; the channel abstraction allows one later (declared a non-goal in `BRD.md`) |
+
+## Round 2 — v0.2 list
+
+| # | Requirement | Status | Evidence |
+|---|---|---|---|
+| R1 | Multi-user identity + permissions | DONE | `auth.py` roles `viewer<member<operator<admin`; `core.identity_from_request`; 13 auth tests |
+| R1a | ACP client passes a key / identifier | DONE | `acp_agent.initialize` meta `key|token|roost_key` → admin, `osUser|user` → OS identity; `tests/test_auth.py:351` |
+| R1b | Password command, never stored | DONE | scrypt hash, verified then discarded; `!login`/`!users` args redacted from the event log; leak regression test dumps the DB |
+| R1c | Read-only until signed in | DONE | anonymous = viewer; posting needs `post` capability; `test_auth.py:161` |
+| R2 | Shifts: sets, one active at a time, inputs queued | DONE | `shifts.py`; `core` queues mention/command/human for off-shift birds; scheduler delivers on rotation; `test_shifts.py:92,102` |
+| R2a | Rotation: fixed-length | DONE | `policy: rotate`, per-shift `length_seconds`, `rotate_seconds` |
+| R2b | Vote; self-election only once in a row | DONE | `cast_vote`/`close_vote`; self-election blocked twice in a row; tested |
+| R2c | Vote triggered by command or critical mass via tool | DONE | `shift_vote` tool opens/closes at `vote_critical_mass`; `!shift vote` |
+| R2d | Election: every agent on its own model, long span, sequential loading | DONE | `run_election` sequential; `election_plan` groups by shift; scheduler auto-starts at block end; `election_span_seconds` deadline |
+| R2e | Scheduled time-of-day windows (bonus) | DONE | `start_hour` + `utc_offset_hours`; `test_shifts.py:336,372,390` |
+| R3 | Interactive one-off interview agent building a config | DONE | `setup.py` `StewardSession`; `roost setup`; `!setup`; `/api/setup`; validates + repair loop; 14 setup tests |
+| R3a | Manual files also work | DONE | `roost init`; `load_config`; save takes `.bak.<ts>` backup |
+| R4 | Classifier checks attempts + occasional tool hint next prompt | DONE | `Classification.hint` stored per bird; shown once on the next activation; 6 tests + live |
+| R5 | SSH key borrowing via tool, timeout, async delivery | DONE | `ssh.py` 0600 temp copy, `ssh -i`, detached background task, timeout; `ssh_run`; output via `bgtask_list` |
+| R5a | User approval one-off or for a time period | DONE | `approve(seconds=0)` one-off; `>0` host window; `!ssh approve <id> [15m]`; `/api/ssh/*` |
+| R6 | Identify user by Unix user connecting to ACP server | DONE | unix socket `SO_PEERCRED` → `pwd.getpwuid`; `roost acp --socket`; `test_auth.py:281` |
+| R7 | Stretch: blog (interval, prompt, static generator, approve + annotate) | DONE | `blog.py`; `blog_draft`; `!blog approve/note/reject/export`; exported markdown with front matter; generator runs; live-verified |
+| R8 | If shifts enabled, agents know time to next shift | DONE | `shifts.describe()` appended to every trigger reason (nudge/mentioned/command/human/start) + `shift_status`; tested |
+
+## Fleshed-outness, QOL and hardening notes by feature
+
+- **Identity / auth** — Core flow is solid. Hardening gaps: no login throttling/lockout or
+  backoff on `/api/login` or `!login`; sessions live only in memory (lost on restart, no
+  expiry/TTL, unbounded map); the "first password login on an empty users table becomes
+  admin" bootstrap is convenient but is an escalation risk if the HTTP endpoint is exposed
+  before the operator claims it; `!users add` accepts any role name from admin. See the
+  security scan for the verified list.
+- **Shifts** — Policies all exist and are tested, incl. scheduled windows and
+  scheduler-driven elections. QOL: `!shift` output is terse; no status-page vote panel
+  beyond a line; queued input depth bounded by `shift_queue_max`.
+- **SSH borrowing** — Works end to end. Hardening/QOL: a time window is host-wide (any
+  command on that host), which is intentional but should be stated in the approval prompt;
+  `can_run()` is unused; the approval text names the command but approval is by request
+  id, so a later command on the same host runs without a fresh request during a window;
+  no allow/deny confirmation of the exact argv at approval time.
+- **Setup steward** — Interview, validation, repair loop, normalization and backups are
+  done. QOL: terminal interview is line-based (no re-prompt of a single field); draft
+  history is capped at 60 messages; `roost setup --check <file>` (validate-only) would be
+  handy.
+- **Classifier** — Gating on shell/write/bgtask/ssh is fail-closed and tested. Gaps:
+  `mcp_call` is not gated (an MCP server tool can do anything unclassified); `gate_tools`
+  config and `Tool.gated` are dead (hardcoded gating); `edit_file` is in the default
+  `gate_tools` list but the tool does not exist.
+- **Context builder** — Budgeting, tiers and prefix caching are solid. Dead knobs:
+  `budget.recent_pct`, `budget.short_chunk`, `budget.medium_chunk`,
+  `run.history_verbatim_messages` are never read; `docs/user.md` advertises them.
+- **Tasks** — Complete (tools, commands, API, prompt zone, status panel, events). QOL:
+  no per-task due date or label; assignment is advisory.
+- **Blog** — Complete for the stretch goal. QOL: markdown export only (no HTML preview);
+  slug collisions handled; annotation is not keyword-highlighted; the prompt reminder is
+  one nudge per activation while due.
+- **Sandbox** — bwrap/nspawn/host/none work; `nspawn` silently falls back to bwrap
+  without root (documented in `docs/user.md`, not in README). Missing: per-agent `user`
+  profile and a `desktop` (Xvfb/x11vnc) profile.
+- **Deploy / service** — Unit template exists and the path is clear, but the unit is not
+  installed/running on this box. QOL: an install helper (`roost install-service`) and a
+  `doctor` check for the unit.
+- **Paseo plugin** — Typechecks and talks to the API, but only exposes v0.1 surfaces
+  (status/feed/say/trigger/control); no task board, shifts, SSH requests or blog panels.
+- **Docs** — Comprehensive and match code except the `gate_tools` note and the dead
+  budget knobs. CHANGELOG 0.1.0 test counts are stale (superseded by 0.2.0).
+- **Tests** — 178 non-live + 12 live, all green at 0.2.0. Thin spots: no two-session
+  concurrency test for auth; no test that every registered gated tool is actually gated;
+  no migration/upgrade test from a 0.1.x store.
+
+## Gaps ranked (what a next sprint would take)
+
+1. **Security hardening of auth** — throttling/lockout, session TTL, bootstrap lock,
+   ACP `osUser` spoofing review (details in the security scan).
+2. **Wire or remove dead config** — `gate_tools`, `Tool.gated`, `recent_pct`,
+   `short_chunk`, `medium_chunk`, `history_verbatim_messages`; fix the `gate_tools` docs.
+3. **Gate `mcp_call`** through the classifier (or an explicit trusted-server allowlist).
+4. **Per-tool permissions** — honour `permissions` per `Tool.category` (`read`, `write`,
+   `shell`, `net`, `ssh`, `comm`) centrally in `ToolRegistry.execute`.
+5. **Sandbox `user` + `desktop` profiles** so the brief's "own account / virtual desktop"
+   option exists behind a config key.
+6. **Install/enable the systemd unit** (or make it a documented one-step install) and
+   add a `doctor` check.
+7. **Paseo plugin round-2 panels** (tasks, shifts, SSH approvals, blog).
+8. **SSH approval clarity** — state host-wide window in the prompt; optionally record the
+   approved command and require a fresh request outside a window.
+9. **Test gaps** — multi-session concurrency, "every gated tool is gated", store upgrade.
+10. **Chat-client bridge** (stretch, explicitly a non-goal in the BRD) and a short design
+    note on the "reuse an existing harness" decision.
+
+## Recommendation
+
+`v0.2.0` is a fair tag for the feature set as delivered — round 2 is complete, round 1
+is complete for the core product, and all tests are green. Before calling it a release
+worth showing off, do a short hardening sprint covering items 1–4 (auth hardening, wire
+dead config, MCP gating, per-tool permissions) plus 5–6 if time allows; tag the result
+`v0.2.1` (or `v0.3.0`). The stretch chat bridge is a separate decision — it is the only
+missing item and was declared out of scope in the BRD.

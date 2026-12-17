@@ -9,7 +9,7 @@ model_used: claude-code coordinator (build); delegate: IRC bridge; tests offline
 dispatch_mode: coordinator
 artefact_sha: pending
 state_sha: pending
-committed: false
+committed: true
 status: complete
 verdict: PASS
 plan: null

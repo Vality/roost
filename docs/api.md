@@ -8,14 +8,18 @@ Every request has an identity: `viewer` (read-only default) < `member` (post) <
 `operator` (control/approve) < `admin` (users/config).
 
 - **Operator key** — `server.token` / `ROOST_TOKEN` / `server.operator_key_env`
-  presented as `Authorization: Bearer <key>`, `X-Roost-Token`, or `?token=` →
-  `admin`. When a key is configured, unauthenticated requests get `401` on
-  protected routes.
+  presented as `Authorization: Bearer <key>` or `X-Roost-Token` (headers only —
+  the query string is refused) → `admin`. When a key is configured,
+  unauthenticated requests get `401` on protected routes, and `/api/login` itself
+  requires the key.
 - **Password login** — `POST /api/login` body `{"password": "…", "name"?: "…"}`
   returns `{"session": "<id>", "identity": {…}}`; send the session back as
-  `X-Roost-Session`. The password is verified then forgotten (never stored).
-  `POST /api/logout` clears the in-memory session. `GET /api/whoami` returns your
-  identity. `ROLES`: `viewer|member|operator|admin`.
+  `X-Roost-Session`. The password is verified then forgotten (never stored). On a
+  token-protected roost the request must carry the operator key header; unknown
+  names do not self-enrol when a key is configured. Repeated failures return `429`
+  with `Retry-After`. Sessions expire after `auth.session_ttl_seconds`;
+  `POST /api/logout` deletes the session. `GET /api/whoami` returns your identity.
+  `ROLES`: `viewer|member|operator|admin`.
 - Capability checks return `403` with the required role when a caller lacks it.
 
 With no credential at all a caller is a `viewer`: reads work (when no token is
@@ -48,7 +52,7 @@ mcp, tools`.
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/api/messages` | body `{"text", "channel"?, "author"?, "author_type"?, "content"?}`. Text starting with `!` runs a command; `@bird` mentions trigger immediately. Returns `{"message", "command", "triggered", "reply"}` |
+| POST | `/api/messages` | body `{"text", "channel"?, "author"?, "content"?}` (always a `human` message; clients cannot claim `system`). Text starting with `!` runs a command; `@bird` mentions trigger immediately. Returns `{"message", "command", "triggered", "reply"}` |
 | GET | `/api/messages` | query `channel`, `since` (ISO ts), `since_id`, `limit` (≤1000, default 100) |
 | POST | `/api/command` | body `{"text": "!pause wren", "channel"?, "author"?}` → `{"reply"}` |
 | GET/POST | `/api/mission` | get / set (`{"text"}`) |

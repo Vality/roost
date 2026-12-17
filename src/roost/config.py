@@ -49,11 +49,8 @@ class BudgetConfig(BaseModel):
     summaries_pct: float = 0.12
     # share reserved for the bird's own notes
     notes_pct: float = 0.08
-    # max tokens the last-hour verbatim zone may take
+    # max share of the local-context budget the verbatim (recent) zone may take
     recent_pct: float = 0.30
-    # tiered compression bucket sizes (messages)
-    short_chunk: int = 12
-    medium_chunk: int = 40
     # when the verbatim zone overflows, how many recent messages stay verbatim
     keep_verbatim: int = 20
 
@@ -98,8 +95,10 @@ class ClassifierConfig(BaseModel):
     model: str | None = None  # None -> room's classifier_model or default model
     # if the classifier cannot be reached, deny (fail closed)
     fail_closed: bool = True
-    # tools/actions that are always gated
-    gate_tools: list[str] = Field(default_factory=lambda: ["shell", "write_file", "edit_file"])
+    # tool names or categories that must pass the classifier before they run
+    # (defaults: the shell/write tools and any MCP call)
+    gate_tools: list[str] = Field(default_factory=lambda: ["shell", "write_file", "bgtask_start",
+                                                            "ssh_run", "mcp_call"])
     max_context_chars: int = 2000
     # when true the classifier may add a "discovery hint" about a tool the agent
     # overlooked; it is delivered on the agent's next activation (max one per turn)
@@ -203,7 +202,6 @@ class RunConfig(BaseModel):
     cooldown_seconds: int = 300
     degenerate_threshold: float = 0.8
     degenerate_window: int = 4
-    history_verbatim_messages: int = 30
 
 
 class AuthConfig(BaseModel):
@@ -219,6 +217,18 @@ class AuthConfig(BaseModel):
     default_role: str = "viewer"
     # whether `!login` is available over chat/ACP
     allow_login_command: bool = True
+    # login throttling: failures before a name is locked out, and the lockout
+    # window in seconds (exponential: lockout_seconds * 2^(failures - max_attempts))
+    max_login_attempts: int = 5
+    lockout_seconds: int = 30
+    # session lifetime in seconds; 0 = no expiry (not recommended). Sessions are
+    # also capped at `max_sessions` (oldest evicted).
+    session_ttl_seconds: int = 12 * 3600
+    max_sessions: int = 500
+    # env var holding a bootstrap secret for the FIRST password enrolment on a
+    # roost with a configured server token; empty = first login on an empty users
+    # table is only promoted to admin when no server token is configured.
+    bootstrap_secret_env: str = "ROOST_BOOTSTRAP_SECRET"
 
 
 class ShiftConfig(BaseModel):
@@ -334,6 +344,9 @@ class RoostConfig(BaseModel):
     setup: SetupConfig = Field(default_factory=SetupConfig)
     # per-activation queue depth for inputs addressed to birds not on shift
     shift_queue_max: int = 200
+    # allow web_fetch to reach loopback / private / link-local addresses (SSRF guard
+    # blocks them by default; set true only for trusted local setups)
+    web_allow_private: bool = False
     skills_dirs: list[str] = Field(default_factory=lambda: ["./skills"])
     store_path: str = "roost.db"
     human_name: str = "operator"

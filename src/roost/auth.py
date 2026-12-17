@@ -72,7 +72,7 @@ MEMBER_COMMANDS = {
 }
 # commands that need operator+
 OPERATOR_COMMANDS = {"pause", "resume", "trigger", "mission", "mode", "remember", "note",
-                     "clear", "start", "stop", "blog", "ssh", "shift", "setup", "config"}
+                     "clear", "start", "stop", "blog", "ssh", "shift", "setup"}
 # commands that only admin may run
 ADMIN_COMMANDS = {"users", "config"}
 # read-only commands anyone (even viewer) may run; `login`/`logout` are the way a
@@ -131,6 +131,15 @@ def verify_password(password: str, stored: str) -> bool:
     return hmac.compare_digest(dk, expected)
 
 
+def _dummy_verify(password: str) -> None:
+    """Do the same scrypt work as a real verification (timing equaliser)."""
+    try:
+        hashlib.scrypt((password or "x").encode("utf-8"), salt=b"roost-timing-salt", n=2 ** 14,
+                       r=8, p=1, dklen=32)
+    except Exception:
+        pass
+
+
 # --- users in the store ----------------------------------------------------------------
 
 
@@ -140,6 +149,7 @@ class AuthManager:
     def __init__(self, store: Store, cfg: Any = None):
         self.store = store
         self.cfg = cfg
+        self._failures: dict[str, list[float]] = {}  # name -> [count, locked_until_monotonic]
         self._ensure_tables()
         self._bootstrap()
 
@@ -246,43 +256,114 @@ class AuthManager:
                             authenticated=True)
         return None
 
-    def login_password(self, name: str, password: str) -> Identity | None:
-        """Verify a name+password. Unknown name with a non-empty password creates a
-        `member` user whose password is stored only as a salted hash.
+    def bootstrap_secret(self) -> str | None:
+        """The optional ROOST_BOOTSTRAP_SECRET (or `auth.bootstrap_secret_env`) value."""
+        env = "ROOST_BOOTSTRAP_SECRET"
+        if self.cfg is not None:
+            auth_cfg = getattr(self.cfg, "auth", None)
+            env = getattr(auth_cfg, "bootstrap_secret_env", None) or env
+        val = os.environ.get(env)
+        return val or None
+
+    def lockout_remaining(self, name: str) -> float:
+        """Seconds until `name` may try logging in again (0 when not locked)."""
+        import time as _time
+        rec = self._failures.get(name)
+        if not rec:
+            return 0.0
+        return max(0.0, rec[1] - _time.monotonic())
+
+    def _record_failure(self, name: str) -> None:
+        import time as _time
+        auth_cfg = getattr(self.cfg, "auth", None) if self.cfg is not None else None
+        max_attempts = int(getattr(auth_cfg, "max_login_attempts", 5) or 5)
+        base = float(getattr(auth_cfg, "lockout_seconds", 30) or 30)
+        rec = self._failures.get(name, [0.0, 0.0])
+        rec[0] += 1
+        if rec[0] >= max_attempts:
+            # exponential: base * 2^(failures - max_attempts), capped at 1 hour
+            secs = min(3600.0, base * (2 ** min(10, rec[0] - max_attempts)))
+            rec[1] = _time.monotonic() + secs
+        self._failures[name] = rec
+
+    def login_password(self, name: str, password: str, *,
+                       allow_bootstrap: bool | None = None) -> Identity | None:
+        """Verify a name+password. Unknown names enrol only when self-enrolment is
+        allowed (the default when no operator key is configured).
+
+        Bootstrap rule: the FIRST password enrolment on a roost with an empty users
+        table becomes `admin` only when no operator key is configured (the local dev
+        convenience), or when the supplied password matches the configured bootstrap
+        secret (ROOST_BOOTSTRAP_SECRET / `auth.bootstrap_secret_env`). With an
+        operator key configured and no bootstrap secret, a first enrolment is a
+        plain `member`; an admin is granted with the key or `!users role`.
+
+        Throttling: repeated failures lock the name out with exponential backoff
+        (`auth.max_login_attempts`, `auth.lockout_seconds`). Unknown names do the
+        same scrypt work as known ones (no timing oracle).
 
         Returns an Identity on success (never the password), None on failure.
         """
         name = (name or "").strip().lower()[:64]
         if not name or not password:
             return None
+        if self.lockout_remaining(name) > 0:
+            # do the scrypt work anyway so a locked name looks the same as a wrong one
+            _dummy_verify(password)
+            return None
         u = self.get_user(name)
+        secret = self.bootstrap_secret()
+        has_key = bool(self.operator_key())
         if u is None:
-            # bootstrap rule: the very first password login on a roost with no users
-            # becomes `admin` (the operator claiming the room); later first logins are
-            # `member`s. This is what makes a fresh server usable without a pre-shared key.
-            bootstrap = len(self.list_users()) == 0
-            u = self._insert_user(name, role="admin" if bootstrap else "member",
-                                   password_hash=hash_password(password), source="password")
+            # unknown name: enrol (self-enrolment) or refuse
+            if allow_bootstrap is None:
+                allow_bootstrap = not has_key
+            is_first = len(self.list_users()) == 0
+            if not allow_bootstrap and not (secret and is_first):
+                # an operator key is configured: unknown names cannot self-enrol
+                self._record_failure(name)
+                return None
+            if secret and is_first:
+                # a bootstrap secret is configured: the first enrolment must match it
+                if not hmac.compare_digest(password, secret):
+                    self._record_failure(name)
+                    return None
+                role = "admin"
+            elif is_first:
+                role = "admin"
+            else:
+                role = "member"
+            u = self._insert_user(name, role=role, password_hash=hash_password(password),
+                                   source="password")
         else:
             stored = u.get("password_hash")
             if not stored:
                 # an OS-provided / pre-existing account without a password: the first
-                # password login sets it (only for non-admin accounts)
-                self.store._exec("UPDATE users SET password_hash=? WHERE id=?",
-                                 (hash_password(password), u["id"]))
+                # password login sets it (only when no bootstrap secret guards it)
+                if secret and hmac.compare_digest(password, secret):
+                    self.store._exec("UPDATE users SET password_hash=?, role='admin' WHERE id=?",
+                                     (hash_password(password), u["id"]))
+                    u = self.get_user(name) or u
+                else:
+                    self.store._exec("UPDATE users SET password_hash=? WHERE id=?",
+                                     (hash_password(password), u["id"]))
             elif not verify_password(password, stored):
+                self._record_failure(name)
                 return None
+        self._failures.pop(name, None)
         self.store._exec("UPDATE users SET last_login_at=? WHERE id=?", (utcnow(), u["id"]))
         return Identity(user_id=str(u["id"]), name=u["name"], role=u["role"], source="password",
                         authenticated=True)
 
     def register_with_password(self, name: str, password: str, role: str = "member") -> Identity | None:
-        """Admin-driven user creation with a password (hashed; never plaintext)."""
+        """Admin-driven user creation with a password (hashed; never plaintext).
+
+        Raises ValueError for an unknown role (the caller shows the message)."""
         name = (name or "").strip().lower()[:64]
         if not name or not password:
             return None
         if role not in ROLES:
-            role = "member"
+            raise ValueError(f"unknown role {role!r}; valid: {', '.join(ROLES)}")
         u = self.get_user(name)
         if u is not None:
             self.store._exec("UPDATE users SET password_hash=?, role=? WHERE id=?",
@@ -322,8 +403,12 @@ class AuthManager:
         if identity.role == "member":
             return cmd in MEMBER_COMMANDS
         if identity.role == "operator":
-            # operators may list users; mutating users is gated inside cmd_users to admin
-            return cmd in MEMBER_COMMANDS or cmd in OPERATOR_COMMANDS or cmd == "users"
+            # operators may list users; mutating users and admin-only commands are gated
+            # inside their handlers (and ADMIN_COMMANDS is excluded here so a future
+            # admin-only command cannot fail open through the operator ladder)
+            return (cmd in MEMBER_COMMANDS
+                    or (cmd in OPERATOR_COMMANDS and cmd not in ADMIN_COMMANDS)
+                    or cmd == "users")
         if identity.role == "admin":
             return True
         return False

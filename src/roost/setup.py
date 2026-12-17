@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import shlex
 import shutil
 from datetime import UTC, datetime
 from pathlib import Path
@@ -232,6 +233,16 @@ def validate_config_dict(data: dict[str, Any]) -> list[str]:
                     problems.append(f"shift `{s['id']}` references unknown bird `{bid}`")
         if shifts.get("policy") not in (None, "rotate", "vote", "election", "scheduled"):
             problems.append(f"shifts.policy `{shifts.get('policy')}` is not one of rotate/vote/election/scheduled")
+    blog = data.get("blog")
+    if isinstance(blog, dict) and blog.get("generator_command"):
+        gen = str(blog["generator_command"])
+        # M7: no shell operators / redirects / subshells; a simple argv command only
+        bad = [ch for ch in (";", "|", "&", "`", "$", ">", "<", "\n") if ch in gen]
+        if bad:
+            problems.append("blog.generator_command must be a simple command (no shell "
+                            f"operators {', '.join(repr(c) for c in bad)}); got {gen!r}")
+        elif len(shlex.split(gen)) > 12:
+            problems.append("blog.generator_command is too long (max 12 argv elements)")
     ssh = data.get("ssh")
     if isinstance(ssh, dict) and ssh.get("enabled"):
         hosts = ssh.get("hosts") or []

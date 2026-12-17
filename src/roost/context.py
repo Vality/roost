@@ -207,11 +207,13 @@ class ContextBuilder:
     # --- zone 3: local context -------------------------------------------------------------
 
     def local_context(self, channel: str, now: datetime, max_tokens: int,
-                      keep_verbatim: int) -> tuple[str, dict[str, int]]:
+                      keep_verbatim: int, recent_pct: float = 0.6) -> tuple[str, dict[str, int]]:
         """Messages the bird sees: verbatim recent, then compressed buckets.
 
         Returns (text, tokens_by_bucket). Older content is demoted bucket by
-        bucket until the text fits in `max_tokens`.
+        bucket until the text fits in `max_tokens`. `recent_pct` is the share of
+        the local budget the verbatim zone may use (from `budget.recent_pct`,
+        floored at 0.6 for backwards compatibility when a caller does not pass it).
         """
         rows = self.store.list_messages(channel=channel)
         # exclude the current trigger message (it is presented in zone 4)
@@ -228,8 +230,9 @@ class ContextBuilder:
             age = now_aware - parse_ts(m.ts)
             tiers[bucket_of(age)].append(m)
 
-        # budget split: verbatim first (up to 60% of the local budget), then buckets
-        verbatim_budget = int(max_tokens * 0.6)
+        # budget split: verbatim first (up to recent_pct of the local budget), then buckets
+        share = max(0.05, min(1.0, float(recent_pct or 0.6)))
+        verbatim_budget = int(max_tokens * share)
         used = 0
         verbatim_lines: list[str] = []
         # fill verbatim newest-first, keep chronological order
@@ -427,7 +430,7 @@ class ContextBuilder:
         # recent_pct is a floor-share guide: the verbatim zone is capped inside
         # local_context; the rest of the budget can be used by compressed tiers.
         local_text, bucket_tokens = self.local_context(
-            channel, now, local_budget, b.keep_verbatim)
+            channel, now, local_budget, b.keep_verbatim, recent_pct=getattr(b, "recent_pct", 0.6))
 
         # assemble the context bundle (zone 2 + 3 + notes + memory) as one user message
         bundle_parts = []

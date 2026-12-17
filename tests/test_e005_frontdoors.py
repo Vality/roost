@@ -133,7 +133,8 @@ async def test_http_auth_token_enforced():
         assert (await c.get("/api/roost", headers={"Authorization": "Bearer sekret"})).status_code == 200
         assert (await c.get("/api/roost", headers={"X-Roost-Token": "sekret"})).status_code == 200
         assert (await c.get("/api/health")).status_code == 200  # health stays open
-        assert (await c.get("/api/roost", params={"token": "sekret"})).status_code == 200
+        # C2: the operator key is never accepted from the query string (it leaks to logs)
+        assert (await c.get("/api/roost", params={"token": "sekret"})).status_code == 401
 
 
 @pytest.mark.asyncio
@@ -188,7 +189,9 @@ async def test_http_websocket_roundtrip(app_client):
     from starlette.testclient import TestClient
     # use Starlette's sync TestClient for websockets (it runs the app in a thread)
     with TestClient(app) as tc:
-        with tc.websocket_connect(f"/ws?token={OP_KEY}") as ws:
+        # a token-protected roost authenticates the websocket with a first auth message
+        with tc.websocket_connect("/ws") as ws:
+            ws.send_json({"type": "auth", "key": OP_KEY})
             ws.send_json({"type": "message", "text": "via websocket"})
             ack = ws.receive_json()
             assert ack["kind"] == "ack" or "message" in ack

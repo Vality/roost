@@ -266,10 +266,13 @@ class WebClient:
     """Search + fetch facade used by the tools."""
 
     def __init__(self, provider: WebSearchProvider | None = None,
-                 client: httpx.AsyncClient | None = None):
+                 client: httpx.AsyncClient | None = None,
+                 allow_private: bool = False):
         self.provider = provider or ChainProvider([BingProvider(client), DuckDuckGoProvider(client)])
         self._client = client
         self._own = client is None
+        # L7: block loopback / private / link-local targets by default (SSRF guard)
+        self.allow_private = allow_private
 
     def _http(self) -> httpx.AsyncClient:
         if self._client is None:
@@ -287,11 +290,61 @@ class WebClient:
     async def search(self, query: str, count: int = 5) -> list[SearchResult]:
         return await self.provider.search(query, count)
 
+    def _url_blocked(self, url: str) -> str | None:
+        """Return a reason when `url` targets a loopback/private/link-local address."""
+        if self.allow_private:
+            return None
+        import ipaddress
+        import socket
+        from urllib.parse import urlparse
+
+        try:
+            host = urlparse(url).hostname
+        except Exception:
+            return "unparseable URL"
+        if not host:
+            return "no host in URL"
+        if host.lower() in ("localhost", "localhost.localdomain"):
+            return f"refusing to fetch {host} (loopback host)"
+        # resolve hostnames to addresses; block any private range
+        try:
+            infos = socket.getaddrinfo(host, None)
+        except socket.gaierror:
+            return None  # let the fetch fail naturally
+        for info in infos:
+            try:
+                addr = ipaddress.ip_address(info[4][0])
+            except ValueError:
+                continue
+            if (addr.is_private or addr.is_loopback or addr.is_link_local
+                    or addr.is_multicast or addr.is_reserved or addr.is_unspecified):
+                return f"refusing to fetch {host} (private/loopback address {addr})"
+        return None
+
     async def fetch(self, url: str, max_chars: int = 8000) -> str:
-        """Fetch a URL and return readable text (truncated)."""
+        """Fetch a URL and return readable text (truncated). Blocks private targets."""
         if not re.match(r"^https?://", url):
             url = "https://" + url
-        resp = await self._http().get(url)
+        # check the initial URL and every redirect target (redirects are followed by httpx)
+        client = self._http()
+        if not getattr(client, "follow_redirects", False):
+            reason = self._url_blocked(url)
+            if reason:
+                raise ValueError(reason)
+        # follow redirects manually so each hop is checked
+        current = url
+        for _hop in range(6):
+            reason = self._url_blocked(current)
+            if reason:
+                raise ValueError(reason)
+            resp = await client.get(current, follow_redirects=False)
+            if resp.status_code in (301, 302, 303, 307, 308):
+                loc = resp.headers.get("location")
+                if not loc:
+                    break
+                current = str(resp.url.join(loc))
+                continue
+            break
         ctype = resp.headers.get("content-type", "")
         body = resp.text
         if "html" in ctype or body.lstrip().startswith("<"):

@@ -72,7 +72,9 @@ class Roost:
         self.classifier = Classifier(self.cfg.classifier, self.cfg, self.router)
         from .auth import AuthManager
         self.auth = AuthManager(self.store, self.cfg)
-        self._identities: dict[str, Identity] = {}  # session token -> identity (in-memory)
+        # session token -> (identity, created_monotonic); bounded + TTL (see bind_identity)
+        self._identities: dict[str, tuple[Identity, float]] = {}
+        self._identities_lock = asyncio.Lock()
         from .shifts import ShiftManager
         self.shifts = ShiftManager(self.store, self.cfg.shifts)
         from .ssh import SshManager
@@ -81,7 +83,7 @@ class Roost:
         self.setup = SetupManager(self.store, self.cfg, self.router)
         from .blog import BlogManager
         self.blog = BlogManager(self.store, self.cfg.blog)
-        self.web = WebClient()
+        self.web = WebClient(allow_private=bool(getattr(self.cfg, "web_allow_private", False)))
         self.tools: ToolRegistry = default_tools()
         self.detector = DegeneracyDetector(window=self.cfg.run.degenerate_window,
                                            threshold=self.cfg.run.degenerate_threshold)
@@ -176,36 +178,92 @@ class Roost:
 
     # --- feed ---------------------------------------------------------------------------
 
+    def _session_ttl(self) -> float:
+        auth_cfg = getattr(self.cfg, "auth", None)
+        return float(getattr(auth_cfg, "session_ttl_seconds", 0) or 0)
+
+    def _max_sessions(self) -> int:
+        auth_cfg = getattr(self.cfg, "auth", None)
+        return int(getattr(auth_cfg, "max_sessions", 500) or 500)
+
     def identity_for(self, session_key: str) -> Identity:
-        """The identity bound to a connection/session key (anonymous viewer if none)."""
+        """The identity bound to a connection/session key (anonymous viewer if none).
+
+        Sessions expire after `auth.session_ttl_seconds` (0 = never)."""
         from .auth import ANONYMOUS
-        return self._identities.get(session_key, ANONYMOUS)
+        if not session_key:
+            return ANONYMOUS
+        rec = self._identities.get(session_key)
+        if rec is None:
+            return ANONYMOUS
+        ident, created = rec
+        ttl = self._session_ttl()
+        if ttl > 0 and (__import__("time").monotonic() - created) > ttl:
+            self._identities.pop(session_key, None)
+            return ANONYMOUS
+        return ident
 
     def bind_identity(self, session_key: str, identity: Identity) -> None:
-        """Pin an identity to a connection/session key (in memory only)."""
-        self._identities[session_key] = identity
+        """Pin an identity to a connection/session key (in memory only).
+
+        The map is bounded (`auth.max_sessions`, oldest entries evicted) and each
+        entry carries a creation time for `auth.session_ttl_seconds`."""
+        if not session_key:
+            return
+        self._identities[session_key] = (identity, __import__("time").monotonic())
+        try:
+            self._prune_sessions()
+        except Exception:
+            pass
+
+    def unbind_identity(self, session_key: str) -> None:
+        """Delete a session binding (logout / connection close)."""
+        if session_key:
+            self._identities.pop(session_key, None)
+
+    def _prune_sessions(self) -> None:
+        import time as _time
+        ttl = self._session_ttl()
+        now = _time.monotonic()
+        if ttl > 0:
+            for k, (_, created) in list(self._identities.items()):
+                if now - created > ttl:
+                    self._identities.pop(k, None)
+        cap = self._max_sessions()
+        if len(self._identities) > cap:
+            oldest = sorted(self._identities.items(), key=lambda kv: kv[1][1])
+            for k, _ in oldest[: len(self._identities) - cap]:
+                self._identities.pop(k, None)
+
+    def new_session_key(self) -> str:
+        """A fresh, unguessable session key (used for WebSocket connections)."""
+        import secrets as _secrets
+        return _secrets.token_urlsafe(18)
 
     def identity_from_request(self, *, authorization: str | None = None,
                               x_roost_token: str | None = None,
                               token_q: str | None = None,
-                              session_key: str | None = None,
-                              os_user: str | None = None) -> Identity:
-        """Resolve the caller's Identity from headers/query/session/OS-user.
+                              session_key: str | None = None) -> Identity:
+        """Resolve the caller's Identity from headers and the bound session.
 
-        Priority: operator key -> bound session identity -> OS user -> anonymous viewer.
+        Priority: operator key (header only) -> bound session identity -> anonymous
+        viewer. Query-string tokens are ignored (they leak into access logs); OS
+        identity is resolved only by the ACP transport from the kernel's peer uid.
+        `token_q` is accepted for backwards-compatible call sites but never trusted.
         """
         from .auth import ANONYMOUS
+        _ = token_q  # deliberately unused: query-string keys are not accepted
         supplied = None
         if authorization and authorization.lower().startswith("bearer "):
             supplied = authorization.split(None, 1)[1]
-        supplied = supplied or x_roost_token or token_q
+        supplied = supplied or x_roost_token
         by_key = self.auth.check_key(supplied)
         if by_key is not None:
             return by_key
-        if session_key and session_key in self._identities:
-            return self._identities[session_key]
-        if os_user:
-            return self.auth.login_os_user(os_user)
+        if session_key:
+            ident = self.identity_for(session_key)
+            if ident.authenticated:
+                return ident
         return ANONYMOUS
 
     async def post_message(self, text: str, author: str | None = None, channel: str = "general",

@@ -85,8 +85,13 @@ def _block_from_acp(block: Any) -> ContentBlock | None:
 class RoostAcpAgent:
     """The ACP `Agent` implementation bound to one Roost."""
 
-    def __init__(self, roost: Roost, client_identity: Any = None):
+    def __init__(self, roost: Roost, client_identity: Any = None,
+                 peer_uid_verified: bool = False):
         self.roost = roost
+        # True only when the transport established the peer's uid from the kernel
+        # (SO_PEERCRED on the unix socket). A client-supplied `osUser` meta is only
+        # trusted when the peer uid was verified — never over stdio.
+        self.peer_uid_verified = peer_uid_verified
         self.conn: Any = None
         self.sessions: dict[str, AcpSession] = {}
         self._session_tasks: dict[str, asyncio.Task] = {}
@@ -114,8 +119,10 @@ class RoostAcpAgent:
             by_key = self.roost.auth.check_key(str(key)) if key else None
             if by_key is not None:
                 self._client_identity = by_key
-            elif m.get("osUser") or m.get("user"):
-                self._client_identity = self.roost.auth.login_os_user(str(m.get("osUser") or m.get("user")))
+            elif (m.get("osUser") or m.get("user")) and self.peer_uid_verified:
+                # H2: only a transport-verified peer uid may claim an OS identity
+                self._client_identity = self.roost.auth.login_os_user(
+                    str(m.get("osUser") or m.get("user")))
         if self._client_identity is None:
             from .auth import ANONYMOUS
             self._client_identity = ANONYMOUS
@@ -351,8 +358,10 @@ async def run_acp_stdio(roost: Roost, input_stream: Any = None,
     if acp is None:  # pragma: no cover
         raise RuntimeError("agent-client-protocol is not installed")
     if client_identity is None:
-        # stdio peer: the connecting unix user is this process's real uid (the ACP server
-        # runs in the agents' account; OS security decides who could connect)
+        # stdio: the client is the process that launched us and shares our uid (the
+        # agents' account). That is a real OS identity -- the caller already runs as
+        # this user -- but it must NOT be an admin by default; login_os_user gives
+        # the role configured in auth.os_users (or member).
         import os as _os
         uname = os_identity_for_uid(_os.getuid())
         if uname:
@@ -410,10 +419,26 @@ async def run_acp_unix_socket(roost: Roost, path: str, client_identity: Any = No
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         uid = peer_uid_of_writer(writer)
         ident = client_identity
-        if ident is None and uid is not None:
+        verified = ident is not None
+        if ident is None:
+            if uid is None:
+                # L2: no kernel-established uid -> refuse the connection (do not fall
+                # back to an anonymous viewer with a socket-level privilege)
+                try:
+                    writer.close()
+                except Exception:
+                    pass
+                return
             uname = os_identity_for_uid(uid)
-            ident = roost.auth.login_os_user(uname) if uname else None
-        agent = RoostAcpAgent(roost, client_identity=ident)
+            if not uname:
+                try:
+                    writer.close()
+                except Exception:
+                    pass
+                return
+            ident = roost.auth.login_os_user(uname)
+            verified = True
+        agent = RoostAcpAgent(roost, client_identity=ident, peer_uid_verified=verified)
         conn = AgentSideConnection(agent, writer, reader)
         try:
             await conn.listen()
@@ -425,11 +450,38 @@ async def run_acp_unix_socket(roost: Roost, path: str, client_identity: Any = No
             except Exception:
                 pass
 
+    # L1: refuse to steal a live socket; unlink only a stale one
+    if _os.path.exists(path):
+        import socket as _socket
+        probe = _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM)
+        probe.settimeout(0.5)
+        try:
+            probe.connect(path)
+            probe.close()
+            raise RuntimeError(f"another ACP server is already listening on {path}")
+        except (TimeoutError, ConnectionRefusedError, FileNotFoundError):
+            try:
+                probe.close()
+            except Exception:
+                pass
+            _os.unlink(path)
+        except OSError:
+            # exists but not connectable/owned oddly: try to unlink a stale file
+            try:
+                probe.close()
+            except Exception:
+                pass
+            try:
+                _os.unlink(path)
+            except OSError:
+                pass
+    # socket is created under umask 0o007 so it is never world-connectable even
+    # for the moment before chmod
+    old_umask = _os.umask(0o007)
     try:
-        _os.unlink(path)
-    except FileNotFoundError:
-        pass
-    server = await asyncio.start_unix_server(handle, path=path)
+        server = await asyncio.start_unix_server(handle, path=path)
+    finally:
+        _os.umask(old_umask)
     try:
         _os.chmod(path, 0o660)
     except OSError:

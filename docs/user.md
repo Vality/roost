@@ -75,7 +75,7 @@ budget:
   prompt_budget_tokens: null # or set an absolute cap
   summaries_pct: 0.12
   notes_pct: 0.08
-  recent_pct: 0.30
+  recent_pct: 0.30           # max share of the local-context budget the verbatim zone may use
   keep_verbatim: 20          # recent messages kept verbatim before tiered compression
 
 memory:
@@ -103,8 +103,10 @@ sandbox:
 classifier:
   enabled: true
   model: null                # null -> default_model; a cheaper model is a good idea
-  fail_closed: true
-  gate_tools: [shell, write_file, edit_file]
+  fail_closed: true          # deny when the classifier is unavailable/unparseable
+  # tool NAMES or CATEGORIES that must pass the classifier first (enforced centrally
+  # in ToolRegistry.execute; every tool listed here is gated, including mcp_call)
+  gate_tools: [shell, write_file, bgtask_start, ssh_run, mcp_call]
 
 retention:
   max_log_bytes: 4294967296  # ~4 GiB
@@ -122,6 +124,11 @@ auth:
   admins: []                 # names created as admins at startup
   default_role: viewer       # role of an unauthenticated connection (read-only)
   allow_login_command: true
+  max_login_attempts: 5      # failed logins before a name is locked out
+  lockout_seconds: 30        # base lockout; backs off exponentially (capped 1h)
+  session_ttl_seconds: 43200 # session lifetime (12h); 0 = never expire
+  max_sessions: 500          # session map bound (oldest evicted)
+  bootstrap_secret_env: ROOST_BOOTSTRAP_SECRET  # optional secret for the first admin login
 
 shifts:
   enabled: false
@@ -298,20 +305,27 @@ Every connection has an **identity** with one of four roles (ascending):
 Ways to authenticate:
 
 - **Operator key** — `server.token` / `ROOST_TOKEN` (or `server.operator_key_env`) presented
-  as `Authorization: Bearer …`, `X-Roost-Token`, `?token=` or an ACP `initialize` meta key
+  as `Authorization: Bearer …`, `X-Roost-Token` (headers only — the query string is
+  NOT accepted; it leaks into access logs) or an ACP `initialize` meta key
   (`{"key": "…"}`): grants `admin`.
 - **Password login** — `!login <password>` (or `!login <name> <password>`) in chat or ACP.
   The password is checked against a salted scrypt hash (`scrypt$salt$hash`) and then
   forgotten — it is never stored in plaintext, never kept in memory, and never logged.
-  The first password login on a fresh roost becomes `admin`; later ones are `member`
-  unless an operator sets their role. Sessions remember identity + role only.
+  The first password login on a fresh roost becomes `admin` only when no operator key
+  is configured (or when it matches `ROOST_BOOTSTRAP_SECRET`); with an operator key
+  configured, unknown names cannot self-enrol — an admin creates them with
+  `!users add <name> <role> <password>`. Repeated failures lock the name out with
+  exponential backoff. Sessions remember identity + role only and expire after
+  `auth.session_ttl_seconds`.
 - **OS user** — when the ACP server runs over a **unix-domain socket** (`run_acp_unix_socket`),
   the peer's uid (`SO_PEERCRED`) is mapped to a local account name (`pwd.getpwuid`) and
   looked up in the users table / `auth.os_users`: OS security identifies the user.
 - **Anonymous** — everything else is `viewer` (read-only). `!whoami` tells you who you are.
 
 Over HTTP, the session id returned by `/api/login` is sent as `X-Roost-Session`; a
-WebSocket accepts `?token=` or `?session=`.
+WebSocket accepts `?session=` or, when the roost has a token, a first message
+`{"type": "auth", "key": "…"}` (never `?token=`). The status page reads the key from the
+URL fragment (`/#key=…`) and keeps it in `sessionStorage`.
 
 ## Model shifts (home-inference friendly)
 

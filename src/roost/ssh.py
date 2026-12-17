@@ -213,13 +213,17 @@ class SshManager:
         h = self.hosts[host]
         timeout = int(timeout or self.cfg.timeout_seconds)
         key_copy: str | None = None
+        key_dir: str | None = None
         if h.key_path:
             if not os.path.exists(h.key_path):
                 raise FileNotFoundError(f"the ssh key for {host} is not readable by the roost")
-            # copy the key to a private temp file for ssh; the original is never exposed
-            fd, key_copy = tempfile.mkstemp(prefix="roost-ssh-", suffix=".key")
+            # L4: copy the key into a private 0700 temp dir (not world-traversable /tmp
+            # directly), file mode 0600; both are removed in the finally below
+            key_dir = tempfile.mkdtemp(prefix="roost-ssh-")
+            os.chmod(key_dir, 0o700)
+            key_copy = os.path.join(key_dir, "key")
+            fd = os.open(key_copy, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             os.close(fd)
-            os.chmod(key_copy, 0o600)
             with open(h.key_path, "rb") as src, open(key_copy, "wb") as dst:
                 dst.write(src.read())
         argv = self.build_ssh_command(h, command, key_copy)
@@ -243,6 +247,11 @@ class SshManager:
                 if key_copy:
                     try:
                         os.unlink(key_copy)
+                    except OSError:
+                        pass
+                if key_dir:
+                    try:
+                        os.rmdir(key_dir)
                     except OSError:
                         pass
             tail = (out_b or b"").decode("utf-8", "replace")[-self.cfg.max_output_chars:]

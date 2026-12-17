@@ -294,7 +294,8 @@ async def test_ssh_run_from_runner_creates_request(tmp_path):
     """A bird calling ssh_run through the runner leaves a pending approval request."""
     r, fake = make_roost(tmp_path)
     tool = r.tools.get("ssh_run")
-    assert tool is not None and tool.gated is True
+    assert tool is not None
+    assert r.tools.is_gated(tool, r.cfg.classifier.gate_tools)
     fake.script = [
         ModelTurn(tool_calls=[ToolCall(id="s", name="ssh_run",
                                        arguments={"host": "pi", "command": "hostname"})],

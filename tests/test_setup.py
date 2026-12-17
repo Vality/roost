@@ -84,6 +84,22 @@ def test_extract_config_block_json_fence():
 # --- validation ------------------------------------------------------------------------
 
 
+def test_normalize_config_dict_fixes_common_model_slips():
+    from roost.setup import normalize_config_dict
+    d = {"name": "x", "birds": [{"id": "a", "prompt": "p", "permissions": [], "nudge": [],
+                                  "model": ""}],
+         "auth": {"os_users": [], "admins": None},
+         "providers": {"local": {"kind": "openai", "extra_headers": []}}}
+    n = normalize_config_dict(d)
+    b = n["birds"][0]
+    assert b["permissions"] == {} and b["nudge"] == {} and "model" not in b
+    assert n["auth"] == {"os_users": {}, "admins": []}
+    assert n["providers"]["local"]["extra_headers"] == {}
+    # the input is not mutated
+    assert d["birds"][0]["permissions"] == []
+    assert validate_config_dict(d) == []
+
+
 def test_validate_accepts_a_good_draft():
     assert validate_config_dict(DRAFT) == []
 

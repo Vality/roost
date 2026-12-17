@@ -127,11 +127,67 @@ class ShiftManager:
             return float(sh.length_seconds)
         return float(self.cfg.rotate_seconds)
 
+    def scheduled_shift_at(self, now: datetime | None = None) -> str | None:
+        """The shift whose time-of-day window contains `now` (policy `scheduled`).
+
+        Shifts with `start_hour` set are ordered by their hour; the window of each runs
+        from its hour to the next one's (wrapping past midnight). Shifts without an hour
+        are ignored. A tz offset can be given per-shift as `utc_offset_hours`.
+        """
+        timed = [(s.start_hour, s) for s in self.cfg.shifts
+                 if s.start_hour is not None and 0 <= int(s.start_hour) <= 23]
+        if not timed:
+            return None
+        timed.sort(key=lambda t: t[0])
+        now = (now or datetime.now(UTC)).astimezone(UTC)
+        ids = [x for _, x in timed]
+        cur = now.hour * 60 + now.minute + now.second / 60.0
+        for i, (_, s) in enumerate(timed):
+            s_off = float(s.utc_offset_hours or 0.0)
+            start_min = (int(s.start_hour) * 60 - s_off * 60) % (24 * 60)
+            nxt = ids[(i + 1) % len(ids)]
+            n_off = float(nxt.utc_offset_hours or 0.0)
+            end_min = (int(nxt.start_hour) * 60 - n_off * 60) % (24 * 60)
+            span = (end_min - start_min) % (24 * 60) or 24 * 60
+            since = (cur - start_min) % (24 * 60)
+            if since < span:
+                return s.id
+        return None
+
+    def _scheduled_seconds_left(self, now: datetime) -> float | None:
+        """Seconds until the scheduled window of the active shift ends (or None)."""
+        timed = [(s.start_hour, s) for s in self.cfg.shifts
+                 if s.start_hour is not None and 0 <= int(s.start_hour) <= 23]
+        if not timed:
+            return None
+        timed.sort(key=lambda t: t[0])
+        sh = self.active_shift()
+        if sh is None or sh.start_hour is None:
+            return None
+        ids = [x for _, x in timed]
+        if sh not in ids:
+            return None
+        idx = ids.index(sh)
+        nxt = ids[(idx + 1) % len(ids)]
+        off = float(sh.utc_offset_hours or 0.0)
+        nxt_off = float(nxt.utc_offset_hours or 0.0)
+        start_min = (int(sh.start_hour) * 60 - off * 60) % (24 * 60)
+        end_min = (int(nxt.start_hour) * 60 - nxt_off * 60) % (24 * 60)
+        span_min = (end_min - start_min) % (24 * 60) or 24 * 60
+        now_utc = now.astimezone(UTC)
+        cur = now_utc.hour * 60 + now_utc.minute + now_utc.second / 60.0 + now_utc.microsecond / 6e7
+        since = (cur - start_min) % (24 * 60)
+        return max(0.0, span_min * 60 - since * 60)
+
     def time_to_next_shift(self, now: datetime | None = None) -> float | None:
         """Seconds until the next shift change (None when shifts are disabled)."""
         if not self.enabled:
             return None
         now = now or datetime.now(UTC)
+        if (self.cfg.policy or "").lower() == "scheduled":
+            sched = self._scheduled_seconds_left(now)
+            if sched is not None:
+                return sched
         sh = self.active_shift()
         if sh is None:
             return None
@@ -197,7 +253,17 @@ class ShiftManager:
         now = now or datetime.now(UTC)
         policy = (self.cfg.policy or "rotate").lower()
         remaining = self.time_to_next_shift(now)
-        if policy in ("rotate", "scheduled"):
+        if policy == "scheduled":
+            # time-of-day: activate the shift whose window contains `now` when it differs
+            target = self.scheduled_shift_at(now)
+            if target and target != self.active_id():
+                self._activate(target, now=now, self_elected=False, reason="scheduled")
+                return target
+            # when no shift declares an hour, fall back to fixed-length rotation
+            if target is None and remaining is not None and remaining <= 0:
+                return self.rotate(now)
+            return None
+        if policy == "rotate":
             if remaining is not None and remaining <= 0:
                 return self.rotate(now)
             return None

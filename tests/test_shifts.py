@@ -328,3 +328,77 @@ async def test_shift_tools_vote_through_runner():
     await r.trigger_bird("wren", reason="nudge")
     vs = r.shifts.vote_state()
     assert vs.open and vs.votes.get("wren") == "night"
+
+
+# --- scheduled (time-of-day) policy ----------------------------------------------------
+
+
+def test_scheduled_policy_activates_by_time_of_day():
+    from datetime import UTC, datetime
+
+    cfg = default_config()
+    cfg.store_path = ":memory:"
+    cfg.classifier = ClassifierConfig(enabled=False)
+    cfg.shifts = ShiftsConfig(enabled=True, policy="scheduled", shifts=[
+        ShiftConfig(id="day", name="Day", birds=["wren", "sparrow"], start_hour=8),
+        ShiftConfig(id="night", name="Night", birds=["magpie"], start_hour=20),
+    ])
+    r = Roost(cfg, fake=FakeProvider(default=lambda req: ModelTurn(text="ok")))
+    s = r.shifts
+    # 03:30 UTC -> night window (20:00-08:00), 4.5h left
+    at3 = datetime(2026, 1, 1, 3, 30, tzinfo=UTC)
+    assert s.scheduled_shift_at(at3) == "night"
+    assert s.maybe_rotate(at3) == "night"
+    assert s.active_id() == "night"
+    assert 4.4 * 3600 < s.time_to_next_shift(at3) < 4.6 * 3600
+    # 09:30 -> day window
+    at9 = datetime(2026, 1, 1, 9, 30, tzinfo=UTC)
+    assert s.scheduled_shift_at(at9) == "day"
+    assert s.maybe_rotate(at9) == "day"
+    assert s.active_id() == "day"
+    # 12:30 -> still day, no change
+    at12 = datetime(2026, 1, 1, 12, 30, tzinfo=UTC)
+    assert s.maybe_rotate(at12) is None
+    assert s.active_id() == "day"
+    # 19:30 -> 30 minutes left in the day shift
+    at19 = datetime(2026, 1, 1, 19, 30, tzinfo=UTC)
+    assert 1700 < s.time_to_next_shift(at19) < 1900
+    # 20:00 exactly -> night
+    at20 = datetime(2026, 1, 1, 20, 0, tzinfo=UTC)
+    assert s.scheduled_shift_at(at20) == "night"
+    assert s.maybe_rotate(at20) == "night"
+
+
+def test_scheduled_utc_offset_moves_the_window():
+    from datetime import UTC, datetime
+
+    cfg = default_config()
+    cfg.store_path = ":memory:"
+    cfg.classifier = ClassifierConfig(enabled=False)
+    cfg.shifts = ShiftsConfig(enabled=True, policy="scheduled", shifts=[
+        ShiftConfig(id="day", name="Day", birds=["wren"], start_hour=8, utc_offset_hours=1.0),
+        ShiftConfig(id="night", name="Night", birds=["magpie"], start_hour=20, utc_offset_hours=1.0),
+    ])
+    r = Roost(cfg, fake=FakeProvider(default=lambda req: ModelTurn(text="ok")))
+    s = r.shifts
+    # 06:30 UTC is 07:30 at UTC+1 -> night
+    assert s.scheduled_shift_at(datetime(2026, 1, 1, 6, 30, tzinfo=UTC)) == "night"
+    # 07:30 UTC is 08:30 at UTC+1 -> day
+    assert s.scheduled_shift_at(datetime(2026, 1, 1, 7, 30, tzinfo=UTC)) == "day"
+
+
+def test_scheduled_without_hours_falls_back_to_rotation():
+    from datetime import UTC, datetime, timedelta
+
+    cfg = default_config()
+    cfg.store_path = ":memory:"
+    cfg.classifier = ClassifierConfig(enabled=False)
+    cfg.shifts = ShiftsConfig(enabled=True, policy="scheduled", rotate_seconds=100, shifts=[
+        ShiftConfig(id="day", birds=["wren"]),
+        ShiftConfig(id="night", birds=["magpie"]),
+    ])
+    r = Roost(cfg, fake=FakeProvider(default=lambda req: ModelTurn(text="ok")))
+    s = r.shifts
+    assert s.scheduled_shift_at(datetime.now(UTC)) is None
+    s._activate("day", now=datetime.now(UTC) - timedelta(seconds=200))
+    assert s.maybe_rotate(datetime.now(UTC)) == "night"

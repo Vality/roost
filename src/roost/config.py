@@ -231,6 +231,11 @@ class ShiftConfig(BaseModel):
     length_seconds: int = 0
     # human-readable description / intent of this shift
     description: str = ""
+    # for policy `scheduled`: the local hour (0-23) at which this shift begins
+    # (its end is the next shift's start_hour; a single shift covers the day)
+    start_hour: int | None = None
+    # the UTC offset (hours, e.g. 1.0 for CET, -5.0 for EST) used for start_hour
+    utc_offset_hours: float = 0.0
 
     def display_name(self) -> str:
         return self.name or self.id

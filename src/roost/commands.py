@@ -28,6 +28,11 @@ HELP_TEXT = """Roost commands:
 - `!task assign <id> <bird|none>` — assign / unassign
 - `!task rm <id>` — remove a task from the board
 - `!task` — alias for `!task list`
+- `!shift` — show the active shift and time until the next one
+- `!shift next` — advance to the next shift now (delivers that shift's queued inputs)
+- `!shift <id>` — switch to a named shift now
+- `!shift vote [shift-id]` — open/close a vote on which shift goes next (operator) or cast your vote
+- `!shift election` — run a full election across every bird on its own model (operator; sequential)
 - `!remember <text>` — add a shared long-term memory
 - `!note <bird> <text>` — add a note to a bird's notebook
 - `!clear <bird>` — reset a bird's local history and degeneration score
@@ -307,6 +312,71 @@ class CommandHandler:
     async def cmd_stop(self, rest: str, **kw) -> str:
         await self.roost.scheduler.stop()
         return "Scheduler stopped."
+
+    async def cmd_shift(self, rest: str, **kw) -> str:
+        """`!shift` — inspect or drive shifts (see help)."""
+        r = self.roost
+        ident = kw.get("identity")
+        rest = (rest or "").strip()
+        parts = rest.split(None, 1)
+        sub = parts[0].lower() if parts else ""
+        arg = parts[1].strip() if len(parts) > 1 else ""
+        # `!shift vote` is a member-level action (a vote); the rest is operator-level.
+        # The coarse ladder puts `shift` in OPERATOR_COMMANDS, so re-check the subcommand here.
+        member_ok = sub in ("", "status", "vote")
+        if ident is not None and ident.role == "member" and not member_ok:
+            return "🔒 that `!shift` subcommand needs the operator role."
+        if not r.shifts.enabled:
+            return "Shifts are not enabled on this roost (set `shifts.enabled: true` and define `shifts.shifts`)."
+        if not sub or sub == "status":
+            st = r.shifts.status()
+            rem = st["time_to_next_shift"]
+            mins = int(rem // 60) if rem is not None else 0
+            secs = int(rem % 60) if rem is not None else 0
+            lines = [f"Active shift: `{st['active']}` (policy {st['policy']}); next shift in {mins}m{secs:02d}s.",
+                     "Shifts: " + "; ".join(f"{x['id']} [{', '.join(x['birds'])}]" for x in st["shifts"])]
+            if st["vote"].get("open"):
+                lines.append(f"Vote open (closes {st['vote'].get('closes_at')}): tally {st['tally']}")
+            if st["queued"]:
+                lines.append(f"{st['queued']} queued input(s) waiting.")
+            return "\n".join(lines)
+        if sub == "next":
+            if ident is None or not ident.can("control"):
+                return "🔒 `!shift next` needs the operator role."
+            new = await r.scheduler.change_shift(None)
+            return f"Shift changed to `{new}`. Queued inputs for its birds were delivered."
+        if sub == "election":
+            if ident is None or not ident.can("control"):
+                return "🔒 `!shift election` needs the operator role."
+            res = await r.run_election()
+            return (f"Election finished: `{res.get('winner')}` wins {res.get('tally')} "
+                    f"({res.get('votes')} votes).")
+        if sub == "vote":
+            if arg:
+                res = r.shifts.cast_vote(ident.name if ident else "operator", arg)
+                if res.get("ok"):
+                    msg = f"Vote recorded for `{arg}`. Tally: {res['tally']}."
+                    if res.get("closed"):
+                        msg += f" Vote closed; next shift `{res.get('winner')}`."
+                    return msg
+                return res.get("error", "vote failed")
+            vs = r.shifts.vote_state()
+            if vs.open:
+                winner = r.shifts.close_vote()
+                if winner:
+                    await r.scheduler.deliver_shift_queue()
+                return f"Vote closed; next shift is `{winner}`."
+            vs = r.shifts.start_vote("command")
+            return (f"Vote opened until {vs.closes_at}. Birds can call `shift_vote` (or say `!shift vote <id>`); "
+                    f"tally so far: {r.shifts.tally(vs)}.")
+        # `!shift <id>` — switch directly
+        if r.shifts.shift(sub) is not None:
+            if ident is None or not ident.can("control"):
+                return "🔒 Switching shift needs the operator role."
+            new = await r.scheduler.change_shift(sub)
+            return f"Shift changed to `{new}`. Queued inputs for its birds were delivered."
+        return ("Unknown `!shift` subcommand. Try `!shift`, `!shift next`, `!shift <id>`, "
+                "`!shift vote [<id>]`, `!shift election`.")
 
     async def cmd_task(self, rest: str, **kw) -> str:
         """`!task <subcommand>` — the shared task board (add/list/show/note/assign/rm/<id> <status>)."""

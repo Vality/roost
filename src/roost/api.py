@@ -74,6 +74,10 @@ class TaskNoteIn(BaseModel):
     author: str | None = None
 
 
+class ShiftVoteIn(BaseModel):
+    shift: str | None = None
+
+
 class LoginIn(BaseModel):
     name: str | None = None
     password: str
@@ -482,6 +486,52 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
     async def classify(body: ClassifyIn) -> dict[str, Any]:
         v = await roost.classifier.classify(body.action, body.action_kind, body.context)
         return {"allowed": v.allowed, "verdict": v.verdict, "reason": v.reason, "model": v.model}
+
+    # --- shifts ---------------------------------------------------------------------------
+
+    @app.get("/api/shifts")
+    async def get_shifts() -> dict[str, Any]:
+        return roost.shifts.status()
+
+    @app.post("/api/shifts/next", dependencies=[Depends(need("control"))])
+    async def next_shift() -> dict[str, Any]:
+        new = await roost.scheduler.change_shift(None)
+        return {"ok": True, "active": new, **roost.shifts.status()}
+
+    @app.post("/api/shifts/vote/open", dependencies=[Depends(need("control"))])
+    async def open_vote() -> dict[str, Any]:
+        if not roost.shifts.enabled:
+            raise HTTPException(400, "shifts are not enabled")
+        vs = roost.shifts.start_vote("command")
+        return {"ok": True, "vote": vs.to_dict()}
+
+    @app.post("/api/shifts/vote/cast")
+    async def cast_vote(body: ShiftVoteIn, identity: Any = Depends(need("post"))) -> dict[str, Any]:
+        res = roost.shifts.cast_vote(identity.name, body.shift)
+        if not res.get("ok"):
+            raise HTTPException(400, res.get("error", "vote failed"))
+        if res.get("closed"):
+            await roost.scheduler.deliver_shift_queue()
+        return res
+
+    @app.post("/api/shifts/vote/close", dependencies=[Depends(need("control"))])
+    async def close_vote() -> dict[str, Any]:
+        winner = roost.shifts.close_vote()
+        if winner:
+            await roost.scheduler.deliver_shift_queue()
+        return {"ok": True, "winner": winner, **roost.shifts.status()}
+
+    @app.post("/api/shifts/election", dependencies=[Depends(need("control"))])
+    async def run_election() -> dict[str, Any]:
+        return await roost.run_election()
+
+    @app.post("/api/shifts/{shift_id}", dependencies=[Depends(need("control"))])
+    async def set_shift(shift_id: str) -> dict[str, Any]:
+        try:
+            new = await roost.scheduler.change_shift(shift_id)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"ok": True, "active": new, **roost.shifts.status()}
 
     # --- streaming -----------------------------------------------------------------------
 

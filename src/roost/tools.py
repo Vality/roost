@@ -786,6 +786,42 @@ def _as_int(v: Any) -> int | None:
         return None
 
 
+# --- shift tools -----------------------------------------------------------------------
+
+
+async def _tool_shift_status(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    if ctx.roost is None:
+        return ToolResult(ok=False, error="shifts are only available inside a running roost")
+    st = ctx.roost.shifts.status()
+    if not st["enabled"]:
+        return ToolResult(ok=True, content="Shifts are not enabled on this roost.",
+                          data={"enabled": False})
+    act = st["active"]
+    rem = st["time_to_next_shift"]
+    mins = int(rem // 60) if rem is not None else 0
+    secs = int(rem % 60) if rem is not None else 0
+    lines = [f"Active shift: {act} (policy {st['policy']}) — next shift in {mins}m{secs:02d}s.",
+             "Shifts: " + "; ".join(f"{s['id']} [{', '.join(s['birds'])}]" for s in st["shifts"])]
+    if st["vote"].get("open"):
+        lines.append(f"A vote is open until {st['vote'].get('closes_at')}: tally {st['tally']}")
+    if st["queued"]:
+        lines.append(f"{st['queued']} queued inputs waiting for their shift.")
+    return ToolResult(ok=True, content="\n".join(lines), data=st)
+
+
+async def _tool_shift_vote(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    if ctx.roost is None:
+        return ToolResult(ok=False, error="shifts are only available inside a running roost")
+    target = args.get("shift")
+    res = ctx.roost.shifts.cast_vote(ctx.bird_id, str(target) if target else None)
+    if not res.get("ok"):
+        return ToolResult(ok=False, error=res.get("error", "vote failed"))
+    msg = f"Voted for `{res['vote']}`. Tally: {res['tally']}."
+    if res.get("closed"):
+        msg += f" Vote closed; the next shift is `{res.get('winner')}`."
+    return ToolResult(ok=True, content=msg, data=res)
+
+
 def default_tools() -> ToolRegistry:
     """The built-in tool set."""
     r = ToolRegistry()
@@ -889,6 +925,13 @@ def default_tools() -> ToolRegistry:
     r.register(Tool("task_delete", "Remove a task from the board (use for duplicates or mistakes; prefer "
                   "status 'cancelled' for a task that was deliberately dropped).",
                   _obj({"id": {"type": "integer"}}, ["id"]), _tool_task_delete, category="tasks"))
+    r.register(Tool("shift_status", "Check the current shift: who is on it, and how long until the next "
+                  "shift (when shifts are enabled).",
+                  _obj({}), _tool_shift_status, category="shifts"))
+    r.register(Tool("shift_vote", "Vote for which shift should go next (optionally `shift` = a shift id; "
+                  "default is your own shift). A call can start a vote once enough birds have called it, "
+                  "or you can vote while a vote is open (e.g. at the end of a shift).",
+                  _obj({"shift": {"type": "string"}}), _tool_shift_vote, category="shifts"))
     r.register(Tool("yield", "End your activation now, optionally with a short reason. Use this when "
                   "you have nothing further to say or do this turn.",
                   _obj({"reason": {"type": "string"}}), _tool_yield, category="control"))

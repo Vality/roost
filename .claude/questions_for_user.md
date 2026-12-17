@@ -133,3 +133,20 @@ Source: `.claude/jam/REQUIREMENTS-v2-VERBATIM.md`.
   ("vote for sparrow" in chat during a vote). — reversible: yes
 - [2026-12-16T13:36:00Z] Concurrency: work alone in waves; if needing a
   specialist at most 2 at once; not expected to need any.
+
+## 2026-12-17 — roadmap 0.2 → 0.9 (autonomous sprints)
+
+**Decision.** Created `.claude/jam/ROADMAP.md` (7 sprints to v0.9.0 + buffer) and
+`.claude/jam/SPRINT-LOG.md` (ledger), with a per-sprint protocol: implement → test →
+docs → reassess against the roadmap → record state → tag `v0.X.0` → push → quota check.
+Sprint 1 is the hardening pass (all security findings, dead-config wiring, MCP gating,
+per-tool permissions). Sprint 2 sandbox/deployment, sprint 3 client surfaces/QOL, sprint
+4 agent effectiveness, sprint 5 extensibility/chat bridge, sprint 6 resilience/ops,
+sprint 7 feature-complete verification; sprints 8–11 buffer.
+**Window check.** Added `scripts/window-check.sh` (reads `mmx quota show`, prints
+remaining % and reset time, `--wait` sleeps until the interval resets). Decision rule:
+interval remaining < 25% or weekly < 10% → sleep until reset, else continue.
+**Rationale.** The audit reports (`docs/security-scan-auth.md`,
+`docs/requirements-status.md`) already contain the verified gap list, so the roadmap
+orders that list by risk and completeness toward "feature complete per all specified
+requirements" at 0.9.

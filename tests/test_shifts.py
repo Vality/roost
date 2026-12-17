@@ -441,3 +441,26 @@ async def test_election_policy_is_driven_by_the_scheduler_when_the_block_ends():
     assert r.shifts.active_id() == "night"
     # no election loops forever: once the new block is fresh, election_due is false
     assert not r.shifts.election_due()
+
+
+@pytest.mark.asyncio
+async def test_queue_is_delivered_when_a_shift_vote_closes_out_of_band():
+    """A critical-mass vote closes and switches shift between ticks; the next scheduler
+    tick notices the change and delivers the queued inputs for the new shift."""
+    r, fake = make_roost(policy="vote", vote_critical_mass=2)
+    # queue an input for magpie (off shift on `day`)
+    await r.post_message("@magpie are you there?", identity=admin())
+    await r.wait_background()
+    assert len(r.shifts.pending("magpie")) == 1
+    r.scheduler._manual = True
+    await r.scheduler.tick()
+    assert r.scheduler._last_delivered_shift == "day"
+    # two birds vote for night -> closes at critical mass, active becomes night
+    r.shifts.cast_vote("wren", "night")
+    r.shifts.cast_vote("sparrow", "night")
+    assert r.shifts.active_id() == "night"
+    # the tick notices and delivers magpie's queued input
+    await r.scheduler.tick()
+    await r.wait_background()
+    assert r.shifts.pending("magpie") == []
+    assert any(m.author_id == "magpie" for m in r.store.list_messages())

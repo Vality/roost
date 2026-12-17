@@ -205,41 +205,43 @@ async def test_context_many_tasks_trimmed_within_budget():
 @pytest.mark.asyncio
 async def test_task_commands():
     r, _ = make_roost()
-    rep = await r.commands.handle("!task list")
+    from roost.auth import Identity
+    op = Identity(user_id="operator", name="operator", role="admin", source="key", authenticated=True)
+    rep = await r.commands.handle("!task list", identity=op)
     assert "empty" in rep.lower()
-    rep = await r.commands.handle("!task add Fix the bug | it crashes on empty input @wren p1")
+    rep = await r.commands.handle("!task add Fix the bug | it crashes on empty input @wren p1", identity=op)
     assert "Added task #1" in rep and "wren" in rep and "p1" in rep
     t = r.store.get_task(1)
     assert t.assignee == "wren" and t.priority == 1 and t.description == "it crashes on empty input"
     assert "Fix the bug" == t.title
-    rep = await r.commands.handle("!task list")
+    rep = await r.commands.handle("!task list", identity=op)
     assert "#1" in rep and "Fix the bug" in rep
-    rep = await r.commands.handle("!task 1 in_progress | started looking")
+    rep = await r.commands.handle("!task 1 in_progress | started looking", identity=op)
     assert "in_progress" in rep
     t = r.store.get_task(1)
     assert t.status == "in_progress" and any("started looking" in n["text"] for n in t.notes)
-    rep = await r.commands.handle("!task note 1 found the cause")
+    rep = await r.commands.handle("!task note 1 found the cause", identity=op)
     assert "Note added" in rep
-    rep = await r.commands.handle("!task show 1")
+    rep = await r.commands.handle("!task show 1", identity=op)
     assert "found the cause" in rep and "it crashes on empty input" in rep
-    rep = await r.commands.handle("!task assign 1 sparrow")
+    rep = await r.commands.handle("!task assign 1 sparrow", identity=op)
     assert r.store.get_task(1).assignee == "sparrow"
-    rep = await r.commands.handle("!task assign 1 nobody")
+    rep = await r.commands.handle("!task assign 1 nobody", identity=op)
     assert "No bird named" in rep
-    rep = await r.commands.handle("!task 1 done")
+    rep = await r.commands.handle("!task 1 done", identity=op)
     assert r.store.get_task(1).status == "done" and r.store.get_task(1).done_at
-    rep = await r.commands.handle("!tasks")
+    rep = await r.commands.handle("!tasks", identity=op)
     assert "Done / cancelled" in rep
-    rep = await r.commands.handle("!task rm 1")
+    rep = await r.commands.handle("!task rm 1", identity=op)
     assert "Removed task #1" in rep and r.store.get_task(1) is None
-    rep = await r.commands.handle("!task 99 done")
+    rep = await r.commands.handle("!task 99 done", identity=op)
     assert "No task #99" in rep
-    rep = await r.commands.handle("!task 1 nonsense")
+    rep = await r.commands.handle("!task 1 nonsense", identity=op)
     assert "Unknown status" in rep or "No task #1" in rep
-    rep = await r.commands.handle("!task helpme")
+    rep = await r.commands.handle("!task helpme", identity=op)
     assert "Unknown `!task` subcommand" in rep
     # !help mentions the board
-    assert "!task" in (await r.commands.handle("!help"))
+    assert "!task" in (await r.commands.handle("!help", identity=op))
 
 
 # --- HTTP ------------------------------------------------------------------------------
@@ -248,9 +250,11 @@ async def test_task_commands():
 @pytest.mark.asyncio
 async def test_http_task_endpoints():
     r, _ = make_roost()
+    r.cfg.server.token = "task-key"
     from roost.api import create_app
     app = create_app(r, manage_lifecycle=False)
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://roost") as c:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://roost",
+                                 headers={"Authorization": "Bearer task-key"}) as c:
         # empty
         assert (await c.get("/api/tasks")).json()["tasks"] == []
         # add

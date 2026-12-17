@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from roost.auth import Identity as _Identity
 from roost.classifier import Classifier
 from roost.config import ClassifierConfig, McpServerConfig, SandboxConfig, default_config
 from roost.core import Roost
@@ -18,6 +19,9 @@ from roost.providers import FakeProvider, ProviderRouter
 from roost.sandbox import Sandbox
 from roost.skills import SkillManager
 from roost.tools import ToolContext
+
+#: the operator identity the command/mention tests use (anonymous is read-only now)
+OP = _Identity(user_id="operator", name="operator", role="admin", source="key", authenticated=True)
 
 
 def make_roost(script=None, default=None, **cfg_kw) -> tuple[Roost, FakeProvider]:
@@ -369,7 +373,7 @@ async def test_runner_override_mention_ignores_pause_state():
     r.pause_bird("wren")
     # fake: wren's activation on mention
     fake.script = [ModelTurn(text="awake now")]
-    out = await r.post_message("@wren are you there?")
+    out = await r.post_message("@wren are you there?", identity=OP)
     assert "wren" in out["triggered"]
     await r.wait_background()
     msgs = r.store.list_messages()
@@ -528,31 +532,31 @@ def test_degeneracy_detector_math():
 @pytest.mark.asyncio
 async def test_commands_pause_resume_mission_mode_status():
     r, _ = make_roost(default=lambda req: ModelTurn(text="ok"))
-    rep = await r.commands.handle("!pause")
+    rep = await r.commands.handle("!pause", identity=OP)
     assert "Paused all" in rep and r.is_paused_all()
-    rep = await r.commands.handle("!resume")
+    rep = await r.commands.handle("!resume", identity=OP)
     assert "Resumed all" in rep and not r.is_paused_all()
-    rep = await r.commands.handle("!pause wren")
+    rep = await r.commands.handle("!pause wren", identity=OP)
     assert r.store.get_bird_state("wren").paused
-    rep = await r.commands.handle("!resume wren")
+    rep = await r.commands.handle("!resume wren", identity=OP)
     assert not r.store.get_bird_state("wren").paused
-    rep = await r.commands.handle("!mission build a widget")
+    rep = await r.commands.handle("!mission build a widget", identity=OP)
     assert r.cfg.mission == "build a widget"
-    rep = await r.commands.handle("!mode fast")
+    rep = await r.commands.handle("!mode fast", identity=OP)
     assert r.mode == "fast"
-    rep = await r.commands.handle("!mode nope")
+    rep = await r.commands.handle("!mode nope", identity=OP)
     assert "unknown mode" in rep.lower()
-    rep = await r.commands.handle("!status")
+    rep = await r.commands.handle("!status", identity=OP)
     assert "Wren" in rep and "mode" in rep.lower()
-    rep = await r.commands.handle("!birds")
+    rep = await r.commands.handle("!birds", identity=OP)
     assert "wren" in rep
-    rep = await r.commands.handle("!remember the mission matters")
+    rep = await r.commands.handle("!remember the mission matters", identity=OP)
     assert r.store.list_memories()[-1].text == "the mission matters"
-    rep = await r.commands.handle("!note wren check the tests")
+    rep = await r.commands.handle("!note wren check the tests", identity=OP)
     assert "check the tests" in r.store.list_notes("wren")[-1].text
-    rep = await r.commands.handle("!help")
+    rep = await r.commands.handle("!help", identity=OP)
     assert "!pause" in rep
-    rep = await r.commands.handle("!bogus")
+    rep = await r.commands.handle("!bogus", identity=OP)
     assert "Unknown command" in rep
     # commands post a system acknowledgement to the feed
     assert any(m.author_type == "system" for m in r.store.list_messages())
@@ -561,7 +565,7 @@ async def test_commands_pause_resume_mission_mode_status():
 @pytest.mark.asyncio
 async def test_command_via_feed_message():
     r, _ = make_roost(default=lambda req: ModelTurn(text="ok"))
-    out = await r.post_message("!mission ship the thing")
+    out = await r.post_message("!mission ship the thing", identity=OP)
     assert out["command"] == "!mission" and "Mission set" in out["reply"]
     assert r.cfg.mission == "ship the thing"
 
@@ -569,7 +573,7 @@ async def test_command_via_feed_message():
 @pytest.mark.asyncio
 async def test_command_trigger_spawns_activation():
     r, fake = make_roost(default=lambda req: ModelTurn(text="on it"))
-    rep = await r.commands.handle("!trigger sparrow do the thing")
+    rep = await r.commands.handle("!trigger sparrow do the thing", identity=OP)
     await r.wait_background()
     assert "Triggered sparrow" in rep
     msgs = r.store.list_messages()
@@ -579,7 +583,7 @@ async def test_command_trigger_spawns_activation():
 @pytest.mark.asyncio
 async def test_human_message_with_mention_triggers_and_enters_feed():
     r, fake = make_roost(default=lambda req: ModelTurn(text="hi human"))
-    out = await r.post_message("hello room, @wren please look")
+    out = await r.post_message("hello room, @wren please look", identity=OP)
     assert out["message"]["text"].startswith("hello room")
     assert "wren" in out["triggered"]
     await r.wait_background()
@@ -592,7 +596,7 @@ async def test_human_message_with_mention_triggers_and_enters_feed():
 @pytest.mark.asyncio
 async def test_non_command_message_not_triggering_without_mention():
     r, fake = make_roost(default=lambda req: ModelTurn(text="x"))
-    out = await r.post_message("just chatting, no mentions here")
+    out = await r.post_message("just chatting, no mentions here", identity=OP)
     assert out["triggered"] == [] and not fake.calls
 
 

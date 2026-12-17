@@ -33,6 +33,10 @@ HELP_TEXT = """Roost commands:
 - `!clear <bird>` — reset a bird's local history and degeneration score
 - `!birds` — list the birds and their roles
 - `!about` — what the roost is
+- `!whoami` — who you are in this session and what role you have
+- `!login <password>` (or `!login <name> <password>`) — sign in; the password is verified and forgotten (never stored). Until then a session is read-only
+- `!logout` — back to read-only
+- `!users [list|add <name> <role> <password>|role <name> <role>]` — user management (operator/admin)
 - `!start` / `!stop` — start / stop the scheduler loop
 - `@bird <text>` — (no `!`) mention a bird to trigger it immediately"""
 
@@ -41,7 +45,12 @@ class CommandHandler:
     def __init__(self, roost: Any):
         self.roost = roost
 
-    async def handle(self, text: str, author: str = "operator", channel: str = "general") -> str:
+    async def handle(self, text: str, author: str = "operator", channel: str = "general",
+                     identity: Any = None, session_key: str | None = None) -> str:
+        """Parse and run a `!command`. `identity` (roost.auth.Identity) gates what is allowed;
+        with no identity the caller is anonymous (viewer: read-only)."""
+        from .auth import ANONYMOUS
+        ident = identity or ANONYMOUS
         text = (text or "").strip()
         if not text.startswith("!"):
             return ""
@@ -51,20 +60,129 @@ class CommandHandler:
         handler = getattr(self, f"cmd_{cmd}", None)
         if handler is None:
             reply = f"Unknown command `!{cmd}`. Try `!help`."
+        elif not self.roost.auth.can_run_command(ident, cmd):
+            need = self._min_role_for(cmd)
+            reply = (f"🔒 `!{cmd}` needs the {need} role; you are `{ident.name}` ({ident.role}). "
+                     f"Sign in with `!login <password>` (or connect with a key).")
         else:
             try:
-                reply = await handler(rest, author=author, channel=channel)
+                reply = await handler(rest, author=ident.name, channel=channel, identity=ident,
+                                      session_key=session_key)
             except Exception as exc:
                 log.exception("command !%s failed", cmd)
                 reply = f"Command `!{cmd}` failed: {exc}"
         await self.roost.post_system_message(reply, channel=channel)
-        self.roost.store.add_event("command", None, cmd=cmd, rest=rest, reply=reply[:300])
+        self.roost.store.add_event("command", None, cmd=cmd, rest=rest, reply=reply[:300],
+                                   user=ident.name, role=ident.role)
         return reply
+
+    def _min_role_for(self, cmd: str) -> str:
+        from .auth import ADMIN_COMMANDS, MEMBER_COMMANDS, OPERATOR_COMMANDS, VIEWER_COMMANDS
+        if cmd in ADMIN_COMMANDS:
+            return "admin"
+        if cmd in OPERATOR_COMMANDS:
+            return "operator"
+        if cmd in MEMBER_COMMANDS:
+            return "member"
+        if cmd in VIEWER_COMMANDS:
+            return "viewer"
+        return "operator"
 
     # --- commands ---------------------------------------------------------------------
 
     async def cmd_help(self, rest: str, **kw) -> str:
         return HELP_TEXT
+
+    async def cmd_whoami(self, rest: str, **kw) -> str:
+        ident = kw.get("identity")
+        if ident is None:
+            return "anonymous (viewer)"
+        return (f"You are `{ident.name}` — role `{ident.role}` via {ident.source}"
+                + ("" if ident.authenticated else " (not signed in: read-only)"))
+
+    async def cmd_login(self, rest: str, **kw) -> str:
+        """`!login <password>` (or `!login <name> <password>`): verify, then forget the password.
+
+        The password is never stored in plaintext and is not echoed back or logged.
+        On first login the name is enrolled as a member; an existing user's hash is checked.
+        """
+        ident = kw.get("identity")
+        session = kw.get("session")  # optional session object the transport can pin the identity on
+        rest = (rest or "").strip()
+        if not rest:
+            return ("Usage: `!login <password>` or `!login <name> <password>`. "
+                    "The password is verified and not stored.")
+        parts = rest.split(None, 1)
+        if len(parts) == 2 and " " in rest:
+            name, password = parts[0], parts[1]
+        else:
+            # single token: keep the current name if we have one, else 'operator'
+            name = (ident.name if ident and ident.name not in ("", "anonymous") else
+                    (self.roost.cfg.human_name or "operator"))
+            password = rest
+        # Never log the password: only the name and the outcome go into the event log.
+        new_ident = self.roost.auth.login_password(name, password)
+        if new_ident is None:
+            self.roost.store.add_event("login_failed", None, user=name[:64])
+            return "Login failed (wrong name or password)."
+        self.roost.store.add_event("login_ok", None, user=new_ident.name, role=new_ident.role)
+        if session is not None:
+            try:
+                session.identity = new_ident
+            except Exception:
+                pass
+        sk = kw.get("session_key")
+        if sk and hasattr(self.roost, "bind_identity"):
+            self.roost.bind_identity(sk, new_ident)
+        return (f"Signed in as `{new_ident.name}` ({new_ident.role}). "
+                "The password was verified and discarded — it is not stored or echoed.")
+
+    async def cmd_logout(self, rest: str, **kw) -> str:
+        from .auth import ANONYMOUS
+        ident = kw.get("identity")
+        session = kw.get("session")
+        name = ident.name if ident else "anonymous"
+        if session is not None:
+            try:
+                session.identity = ANONYMOUS
+            except Exception:
+                pass
+        sk = kw.get("session_key")
+        if sk and hasattr(self.roost, "bind_identity"):
+            self.roost.bind_identity(sk, ANONYMOUS)
+        return f"Signed out `{name}`; this session is read-only again."
+
+    async def cmd_users(self, rest: str, **kw) -> str:
+        """`!users` (operator+: list) / `!users add <name> <role> <password>` (admin) /
+        `!users role <name> <role>` (admin)."""
+        ident = kw.get("identity")
+        rest = (rest or "").strip()
+        if not rest or rest.lower() == "list":
+            if ident is None or not ident.can("control"):
+                return "You may only list your own identity (`!whoami`)."
+            users = self.roost.auth.list_users()
+            if not users:
+                return "No users yet. The first `!login <password>` enrols a member."
+            lines = [f"- {u['name']}: {u['role']} ({u['source']})" for u in users]
+            return "Users:\n" + "\n".join(lines)
+        parts = rest.split()
+        if parts[0] == "add" and len(parts) >= 4:
+            if ident is None or ident.role != "admin":
+                return "🔒 `!users add` needs the admin role."
+            name, role, password = parts[1], parts[2], " ".join(parts[3:])
+            new_ident = self.roost.auth.register_with_password(name, password, role)
+            if new_ident is None:
+                return "Could not create the user."
+            return f"User `{new_ident.name}` created with role `{new_ident.role}` (password hashed)."
+        if parts[0] == "role" and len(parts) >= 3:
+            if ident is None or ident.role != "admin":
+                return "🔒 `!users role` needs the admin role."
+            try:
+                ok = self.roost.auth.set_role(parts[1], parts[2])
+            except ValueError as exc:
+                return str(exc)
+            return f"Role updated for `{parts[1]}`." if ok else f"No user `{parts[1]}`."
+        return "Usage: `!users [list]` | `!users add <name> <role> <password>` | `!users role <name> <role>`"
 
     async def cmd_about(self, rest: str, **kw) -> str:
         return ("Roost is a persistent team of autonomous LLM agents (birds) sharing a chat room. "

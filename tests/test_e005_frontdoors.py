@@ -27,9 +27,15 @@ def make_roost(script=None, default=None):
     return Roost(cfg, fake=fake), fake
 
 
+#: operator key used by the HTTP tests (a fresh roost starts with no credential, so
+#: anonymous callers are read-only viewers; tests present this key to act as operator)
+OP_KEY = "test-operator-key"
+
+
 @pytest.fixture
 def app_client():
     r, fake = make_roost()
+    r.cfg.server.token = OP_KEY
     from roost.api import create_app
     app = create_app(r)
     transport = httpx.ASGITransport(app=app)
@@ -39,7 +45,7 @@ def app_client():
 @pytest.mark.asyncio
 async def test_http_rest_health_roost_birds(app_client):
     r, fake, transport = app_client
-    async with httpx.AsyncClient(transport=transport, base_url="http://roost") as c:
+    async with httpx.AsyncClient(transport=transport, base_url="http://roost", headers={"Authorization": f"Bearer {OP_KEY}"}) as c:
         h = (await c.get("/api/health")).json()
         assert h["ok"] is True and len(h["birds"]) == 3
         info = (await c.get("/api/roost")).json()
@@ -57,7 +63,7 @@ async def test_http_rest_health_roost_birds(app_client):
 @pytest.mark.asyncio
 async def test_http_post_message_and_feed_and_trigger(app_client):
     r, fake, transport = app_client
-    async with httpx.AsyncClient(transport=transport, base_url="http://roost") as c:
+    async with httpx.AsyncClient(transport=transport, base_url="http://roost", headers={"Authorization": f"Bearer {OP_KEY}"}) as c:
         out = (await c.post("/api/messages", json={"text": "@wren hello there"})).json()
         assert out["message"]["text"] == "@wren hello there"
         assert "wren" in out["triggered"]
@@ -75,7 +81,7 @@ async def test_http_post_message_and_feed_and_trigger(app_client):
 @pytest.mark.asyncio
 async def test_http_commands_pause_resume_mission_mode(app_client):
     r, fake, transport = app_client
-    async with httpx.AsyncClient(transport=transport, base_url="http://roost") as c:
+    async with httpx.AsyncClient(transport=transport, base_url="http://roost", headers={"Authorization": f"Bearer {OP_KEY}"}) as c:
         rep = (await c.post("/api/command", json={"text": "!pause"})).json()["reply"]
         assert "Paused all" in rep
         assert (await c.get("/api/roost")).json()["paused_all"] is True
@@ -98,7 +104,7 @@ async def test_http_commands_pause_resume_mission_mode(app_client):
 @pytest.mark.asyncio
 async def test_http_memory_summaries_notes_classify(app_client):
     r, fake, transport = app_client
-    async with httpx.AsyncClient(transport=transport, base_url="http://roost") as c:
+    async with httpx.AsyncClient(transport=transport, base_url="http://roost", headers={"Authorization": f"Bearer {OP_KEY}"}) as c:
         await c.post("/api/memory", json={"text": "the mission is to build a roost for birds"})
         hits = (await c.get("/api/memory/search", params={"q": "build a roost"})).json()["hits"]
         assert hits and "roost" in hits[0]["text"]
@@ -139,7 +145,7 @@ async def test_http_sse_stream_pushes_message(app_client):
         got.append(ev)
 
     r.subscribe(cb)
-    async with httpx.AsyncClient(transport=transport, base_url="http://roost") as c:
+    async with httpx.AsyncClient(transport=transport, base_url="http://roost", headers={"Authorization": f"Bearer {OP_KEY}"}) as c:
         await c.post("/api/messages", json={"text": "stream me"})
         # wait for the api's own event dispatch (synchronous through subscribers)
         await asyncio.sleep(0.05)
@@ -155,13 +161,17 @@ async def test_http_sse_stream_pushes_message(app_client):
     class FakeRequest:
         async def is_disconnected(self):
             return False
-    resp = await route.endpoint(FakeRequest())
+    from roost.auth import Identity
+    resp = await route.endpoint(FakeRequest(), identity=Identity(user_id="operator", name="operator",
+                                                                  role="admin", source="key", authenticated=True))
     assert resp.media_type == "text/event-stream"
     it = resp.body_iterator
     first = await asyncio.wait_for(it.__anext__(), timeout=5)
     assert first.startswith("event: hello")
-    # a message posted now arrives as a "message" SSE frame
-    await r.post_message("sse test message")
+    # a message posted now arrives as a "message" SSE frame (post as operator)
+    from roost.auth import Identity
+    await r.post_message("sse test message", identity=Identity(user_id="operator", name="operator",
+                                                                role="admin", source="key", authenticated=True))
     frame = await asyncio.wait_for(it.__anext__(), timeout=5)
     assert "event: message" in frame or "message" in frame
     await it.aclose()
@@ -178,7 +188,7 @@ async def test_http_websocket_roundtrip(app_client):
     from starlette.testclient import TestClient
     # use Starlette's sync TestClient for websockets (it runs the app in a thread)
     with TestClient(app) as tc:
-        with tc.websocket_connect("/ws") as ws:
+        with tc.websocket_connect(f"/ws?token={OP_KEY}") as ws:
             ws.send_json({"type": "message", "text": "via websocket"})
             ack = ws.receive_json()
             assert ack["kind"] == "ack" or "message" in ack
@@ -339,7 +349,7 @@ async def test_cli_send_to_running_server(app_client):
     httpx.post = fake_post
     try:
         args = types.SimpleNamespace(config="nonexistent.yaml", text=["@sparrow", "hello", "cli"],
-                                     url="http://roost", token=None, channel="general")
+                                     url="http://roost", token=OP_KEY, channel="general")
         rc = cmd_send(args)
         assert rc == 0
     finally:

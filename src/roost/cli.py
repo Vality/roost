@@ -181,7 +181,11 @@ async def _run_oneshot(roost: Roost, text: str | None, bird: str | None, seconds
     started = False
     try:
         if text:
-            out = await roost.post_message(text)
+            # the local CLI runs as the operator (it is the user's own process)
+            from .auth import Identity
+            operator = Identity(user_id="operator", name="operator", role="admin", source="key",
+                                authenticated=True)
+            out = await roost.post_message(text, identity=operator)
             if out.get("reply"):
                 print(out["reply"])
             triggered = out.get("triggered") or []

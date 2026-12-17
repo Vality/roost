@@ -1,0 +1,19 @@
+/* Small additions on top of MkDocs Material; the theme does the heavy lifting. */
+:root {
+  --roost-amber: #e6a93c;
+}
+.md-typeset h1 {
+  font-weight: 700;
+}
+.md-typeset .grid.cards > ul > li {
+  border: 1px solid var(--md-default-fg-color--lightest);
+}
+/* landing page: no side padding jump on wide screens */
+.md-typeset .roost-lead {
+  font-size: 1.1rem;
+  color: var(--md-default-fg-color--light);
+  max-width: 52rem;
+}
+.md-typeset .roost-tagline {
+  color: var(--md-default-fg-color--light);
+}

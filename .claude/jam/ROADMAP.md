@@ -187,3 +187,11 @@ service actually deployed), `docs/requirements-status.md` gaps 5–6.
 
 Reserved for spillover, reassessment-driven additions, joint-testing fixes, and the
 final text/quality pass toward 1.0.
+
+### Done in the buffer (pre-joint-testing, 2026-12-17)
+
+- **Documentation website** — MkDocs Material site from `docs/` (`mkdocs.yml`, strict
+  build, landing/getting-started/guide/paseo-plugin/website pages, SVG logo,
+  `CHANGELOG.md`/`CREDITS.md` includes), GitHub Pages workflow
+  (`.github/workflows/docs.yml`), `docs` extra, `tests/test_docs_site.py` (8 tests,
+  incl. a strict build). Untagged (working state after v0.9.0).

@@ -58,7 +58,19 @@ Quick start (after `uv pip install -e ".[dev]"` or `uv sync`):
 
 ## Documentation
 
+The docs are also a static website (MkDocs Material — see [docs/website.md](docs/website.md),
+config in `mkdocs.yml`, Pages workflow in `.github/workflows/docs.yml`):
+
+```bash
+uv pip install --python .venv/bin/python -e ".[docs]"
+.venv/bin/python -m mkdocs serve            # http://127.0.0.1:8000
+.venv/bin/python -m mkdocs build --strict   # output: site/
+```
+
+- [docs/getting-started.md](docs/getting-started.md) — install, configure, run in five minutes
 - [docs/user.md](docs/user.md) — configuration, commands, run modes, tools, memory, sandbox, MCP, skills
+- [docs/paseo-plugin.md](docs/paseo-plugin.md) — the Paseo workspace panel and its RPCs
+- [docs/website.md](docs/website.md) — the docs site: build, structure, GitHub Pages deploy
 - [docs/architecture.md](docs/architecture.md) — how it works (store, context, runner, scheduler, safety)
 - [docs/api.md](docs/api.md) — HTTP API, SSE, WebSocket
 - [docs/acp.md](docs/acp.md) — the ACP endpoint

@@ -534,7 +534,7 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
 
     # --- shifts ---------------------------------------------------------------------------
 
-    @app.get("/api/shifts")
+    @app.get("/api/shifts", dependencies=[Depends(check_token)])
     async def get_shifts() -> dict[str, Any]:
         return roost.shifts.status()
 
@@ -580,7 +580,7 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
 
     # --- ssh borrowing --------------------------------------------------------------------
 
-    @app.get("/api/ssh")
+    @app.get("/api/ssh", dependencies=[Depends(check_token)])
     async def ssh_status() -> dict[str, Any]:
         return roost.ssh.status()
 
@@ -644,11 +644,11 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
 
     # --- blog ----------------------------------------------------------------------------
 
-    @app.get("/api/blog")
+    @app.get("/api/blog", dependencies=[Depends(check_token)])
     async def blog_status() -> dict[str, Any]:
         return roost.blog.status()
 
-    @app.get("/api/blog/entries")
+    @app.get("/api/blog/entries", dependencies=[Depends(check_token)])
     async def blog_entries(status: str | None = None) -> dict[str, Any]:
         return {"entries": [e.to_dict() for e in roost.blog.list(status)]}
 

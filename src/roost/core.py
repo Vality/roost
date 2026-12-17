@@ -77,6 +77,8 @@ class Roost:
         self.shifts = ShiftManager(self.store, self.cfg.shifts)
         from .ssh import SshManager
         self.ssh = SshManager(self.store, self.cfg.ssh)
+        from .setup import SetupManager
+        self.setup = SetupManager(self.store, self.cfg, self.router)
         self.web = WebClient()
         self.tools: ToolRegistry = default_tools()
         self.detector = DegeneracyDetector(window=self.cfg.run.degenerate_window,
@@ -576,6 +578,7 @@ class Roost:
             "scheduler": self.scheduler.status(),
             "shifts": self.shifts.status(),
             "ssh": self.ssh.status(),
+            "setup_active": self.setup.active(),
             "default_model": self.cfg.default_model,
             "humans": self.cfg.humans,
             "channels": [{"id": c.id, "name": c.display_name(), "cwd": c.cwd,

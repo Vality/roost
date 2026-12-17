@@ -1,5 +1,53 @@
 # Changelog
 
+## [0.3.0] — 2026-12-17
+
+### Security (hardening pass)
+
+- **C1** `/api/login` requires the operator key when `server.token` is configured; unknown
+  names no longer self-enrol when a key is set; the first login becomes admin only with
+  an empty users table and no key, or when matching `ROOST_BOOTSTRAP_SECRET`.
+- **C2** the operator key is no longer accepted from the query string (HTTP/SSE/WS/status
+  page); WS authenticates with a first `{"type":"auth","key":…}` message; the status page
+  reads `#key=` into `sessionStorage` and sends `Referrer-Policy: no-referrer`.
+- **H1** sessions are bounded (`auth.max_sessions`) and expire (`auth.session_ttl_seconds`);
+  logout deletes the mapping; the WS session key is random and removed on disconnect.
+- **H2** ACP `initialize` meta `osUser`/`user` is only honoured when the peer uid was
+  verified from the socket (`SO_PEERCRED`); stdio ignores it.
+- **H3** `/api/setup/save` and `!setup save <path>` only honour a caller-chosen path for
+  `admin`; operators write the configured output path.
+- **M1** login throttling: per-name failure counter, exponential lockout, constant-time
+  dummy scrypt on unknown/locked names, HTTP `429` + `Retry-After`.
+- **M2** invalid roles are rejected with an error (not silently coerced).
+- **M3** closing an open shift vote requires `control` (members may cast a vote).
+- **M4** the operator command ladder excludes `ADMIN_COMMANDS`.
+- **M7** `blog.generator_command` is validated (no shell operators).
+- **L1/L2** ACP unix socket created under `umask 007`; a live socket is not unlinked; a
+  connection with no kernel uid is closed.
+- **L4** SSH borrowed key lives in a private `0700` temp dir and is removed after the run.
+- **L5** `classifier.gate_tools` and `fail_closed` are honoured centrally;
+  `Tool.gated` removed; `mcp_call` is gated by default.
+- **L6** `read_file`/`list_dir` are confined to the working directory unless
+  `permissions.read_outside_cwd`.
+- **L7** `web_fetch` blocks loopback/private/link-local targets (per redirect hop);
+  `web_allow_private: true` is the escape hatch.
+- **L8/L9/L10** session map bounded; `identity_from_request(os_user=)` removed;
+  `/api/messages` can no longer claim `author_type: "system"`.
+
+### Config wiring
+
+- Per-bird `permissions` honoured per tool category (`read`, `write`, `shell`, `web`,
+  `mcp`, …) centrally in `ToolRegistry.execute`, alongside the legacy `shell`/`write` keys.
+- `budget.recent_pct` is honoured as the verbatim-zone share; dead knobs
+  `budget.short_chunk`, `budget.medium_chunk`, `run.history_verbatim_messages` removed.
+- New config: `auth.max_login_attempts`, `lockout_seconds`, `session_ttl_seconds`,
+  `max_sessions`, `bootstrap_secret_env`; `web_allow_private`.
+
+### Tests
+
+- 25 new regression tests in `tests/test_hardening.py` (one per finding, plus multi-session
+  concurrency and "every default gated tool is actually gated"); suite now 203 non-live.
+
 ## [0.2.0] — 2026-12-16
 
 ### Added

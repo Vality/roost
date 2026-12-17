@@ -68,7 +68,7 @@ knob is dead), and "reuse an existing harness". The one missing item is the stre
 | 41 | Reuse/credit properly | DONE | `CREDITS.md`, `LICENSE` MIT; credit test |
 | 42 | Per-agent capabilities + permissions in config | DONE | `tools`/`skills`/`mcp`/`permissions` in `BirdConfigModel`; enforced |
 | 43 | Anti-degeneration | DONE | `health.py` score + cooldown; tested |
-| 44 | Per-agent permissions per tool category | PARTIAL | only `shell`, `write`, `write_outside_cwd` are honoured. **`classifier.gate_tools` and `Tool.gated` are dead config** — never read; gating is hardcoded in four tool bodies. `docs/user.md:107` documents `gate_tools` as if it works |
+| 44 | Per-agent permissions per tool category | DONE (v0.3.0) | `permissions` is now honoured per `Tool.category` centrally in `ToolRegistry.execute` (`tools.py`), plus legacy `shell`/`write` keys; `classifier.gate_tools` is wired and `mcp_call` gated; `Tool.gated` removed |
 | 45 | Reuse an existing OSS harness (opencode etc.) | PARTIAL | nothing vendored; `CREDITS.md` credits protocols/libs only. Design note explaining the choice is missing |
 | 46 | Stretch: bots in a literal chatroom (chat-client bridge) | MISSING | no IRC/Discord/Matrix/Slack adapter exists; the channel abstraction allows one later (declared a non-goal in `BRD.md`) |
 
@@ -115,13 +115,12 @@ knob is dead), and "reuse an existing harness". The one missing item is the stre
   done. QOL: terminal interview is line-based (no re-prompt of a single field); draft
   history is capped at 60 messages; `roost setup --check <file>` (validate-only) would be
   handy.
-- **Classifier** — Gating on shell/write/bgtask/ssh is fail-closed and tested. Gaps:
-  `mcp_call` is not gated (an MCP server tool can do anything unclassified); `gate_tools`
-  config and `Tool.gated` are dead (hardcoded gating); `edit_file` is in the default
-  `gate_tools` list but the tool does not exist.
-- **Context builder** — Budgeting, tiers and prefix caching are solid. Dead knobs:
-  `budget.recent_pct`, `budget.short_chunk`, `budget.medium_chunk`,
-  `run.history_verbatim_messages` are never read; `docs/user.md` advertises them.
+- **Classifier** (v0.3.0) — Gating is central in `ToolRegistry.execute` via
+  `classifier.gate_tools` (names or categories, default includes `mcp_call`), fail-closed
+  by default with `fail_closed` honoured; `Tool.gated` removed.
+- **Context builder** (v0.3.0) — Budgeting, tiers and prefix caching are solid;
+  `budget.recent_pct` is honoured; the dead `short_chunk`/`medium_chunk`/
+  `history_verbatim_messages` knobs were removed.
 - **Tasks** — Complete (tools, commands, API, prompt zone, status panel, events). QOL:
   no per-task due date or label; assignment is advisory.
 - **Blog** — Complete for the stretch goal. QOL: markdown export only (no HTML preview);

@@ -5,7 +5,7 @@ items, reassessment notes) are appended below the table after each sprint.
 
 | Sprint | Version | Tag | Date | Theme | Status | Tests | Live |
 |---|---|---|---|---|---|---|---|
-| 1 | v0.3.0 | `v0.3.0` | | Hardening pass | planned | | |
+| 1 | v0.3.0 | `v0.3.0` | 2026-12-17 | Hardening pass | done | 203 passed | pending |
 | 2 | v0.4.0 | `v0.4.0` | | Sandbox & deployment | planned | | |
 | 3 | v0.5.0 | `v0.5.0` | | Client surfaces & QOL | planned | | |
 | 4 | v0.6.0 | `v0.6.0` | | Agent effectiveness | planned | | |
@@ -31,5 +31,19 @@ ms epoch); the weekly window resets Monday 00:00 UTC.
 
 ## Sprint 1 — v0.3.0 — Hardening pass
 
-_started: 2026-12-17T08:40Z — status: in progress_
+_started: 2026-12-17T08:40Z — status: done — tag: v0.3.0_
+
+**Items completed:** all of ROADMAP Sprint 1 — C1, C2, H1, H2, H3, M1, M2, M3, M4, M7,
+L1, L2, L4, L5, L6, L7, L8, L9, L10; central `gate_tools` wiring + `mcp_call` gating;
+`fail_closed` honoured; `recent_pct` honoured + dead budget knobs removed; per-category
+`permissions`; docs updated; 25 new regression tests (`tests/test_hardening.py`).
+
+**Evidence:** `pytest tests/ -m "not live"` → 203 passed; `ruff` clean; security scan
+resolution table added to `docs/security-scan-auth.md`.
+
+**Deferred:** none from Sprint 1.
+
+**Reassessment:** all Sprint 1 boxes ticked; round-1 item 44 (per-tool permissions) and
+the classifier/context-builder notes in `docs/requirements-status.md` moved to DONE.
+Next sprint per roadmap: Sprint 2 — v0.4.0 — Sandbox & deployment.
 

@@ -22,7 +22,8 @@ class MessageIn(BaseModel):
     text: str = ""
     channel: str = "general"
     author: str | None = None
-    author_type: str = "human"
+    # `author_type` was client-settable; a client could impersonate `system` and
+    # skip the read-only gate. Public messages are always `human` now.
     content: list[dict[str, Any]] | None = None
 
 
@@ -161,7 +162,15 @@ button{background:#22303f;color:#d8e0e8;border:1px solid #2c3e52;border-radius:6
 <h2 style="margin-top:16px">Blog</h2><div id="blogbox" class="muted"></div></aside>
 <form id="form"><input id="text" autocomplete="off" placeholder="Message the room, @mention a bird, or type !help"><button>Send</button></form>
 <script>
-const TOKEN = new URLSearchParams(location.search).get("token") || "";
+// The operator key is read from the URL fragment (#key=...), which browsers never
+// send to servers and which never lands in the access log; it is kept in sessionStorage.
+let TOKEN = "";
+try {
+  const frag = new URLSearchParams(location.hash.slice(1));
+  if (frag.get("key")) { TOKEN = frag.get("key"); sessionStorage.setItem("roost_key", TOKEN); }
+  else { TOKEN = sessionStorage.getItem("roost_key") || ""; }
+  if (location.hash) history.replaceState(null, "", location.pathname);
+} catch (e) {}
 const H = TOKEN ? {Authorization: "Bearer " + TOKEN} : {};
 async function jget(u){const r=await fetch(u,{headers:H}); if(!r.ok) throw new Error(r.status); return r.json();}
 function esc(s){return (s||"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));}
@@ -263,12 +272,14 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
 
     def current_identity(authorization: str | None = Header(default=None),
                          x_roost_token: str | None = Header(default=None),
-                         token_q: str | None = Query(default=None, alias="token"),
                          x_roost_session: str | None = Header(default=None, alias="X-Roost-Session"),
                          ) -> Any:
-        """Resolve the caller's Identity: operator key -> session -> anonymous viewer."""
+        """Resolve the caller's Identity: operator key (header only) -> session -> viewer.
+
+        The operator key is NOT accepted from the query string (it would leak into
+        access logs, browser history and Referer headers)."""
         ident = roost.identity_from_request(authorization=authorization, x_roost_token=x_roost_token,
-                                            token_q=token_q, session_key=x_roost_session)
+                                            session_key=x_roost_session)
         if require_token and not ident.authenticated:
             raise HTTPException(status_code=401, detail="invalid or missing token")
         return ident
@@ -287,11 +298,16 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
 
     def check_token(authorization: str | None = Header(default=None),
                     x_roost_token: str | None = Header(default=None),
-                    token_q: str | None = Query(default=None, alias="token")) -> None:
-        """Read access dependency (legacy name kept): token required only when configured."""
+                    x_roost_session: str | None = Header(default=None, alias="X-Roost-Session")
+                    ) -> None:
+        """Read access dependency: token/session required only when a token is configured."""
         if not require_token:
             return
-        current_identity(authorization, x_roost_token, token_q)
+        ident = roost.identity_from_request(authorization=authorization,
+                                            x_roost_token=x_roost_token,
+                                            session_key=x_roost_session)
+        if not ident.authenticated:
+            raise HTTPException(status_code=401, detail="invalid or missing token")
 
     # --- health & info ------------------------------------------------------------------
 
@@ -300,14 +316,28 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
         return {"identity": identity.to_dict()}
 
     @app.post("/api/login")
-    async def api_login(body: LoginIn) -> dict[str, Any]:
+    async def api_login(body: LoginIn,
+                        authorization: str | None = Header(default=None),
+                        x_roost_token: str | None = Header(default=None)) -> dict[str, Any]:
         """Verify a name+password, discard it, and return a session id + the identity.
 
-        The password is not logged, not stored, and not echoed. A first login enrols
-        the name as a `member` (or checks the existing salted hash).
+        The password is not logged, not stored, and not echoed. When a server token is
+        configured, the caller must present it (header) to log in — the endpoint is
+        not an open door on a token-protected roost. Throttled: repeated failures
+        lock the name out with exponential backoff (429 + Retry-After).
         """
         import secrets as _secrets
+        # C1: on a token-protected roost, /api/login requires the operator key
+        if require_token:
+            caller = roost.identity_from_request(authorization=authorization,
+                                                 x_roost_token=x_roost_token)
+            if not caller.authenticated:
+                raise HTTPException(status_code=401, detail="login requires the operator key")
         name = body.name or "operator"
+        wait = roost.auth.lockout_remaining(name)
+        if wait > 0:
+            raise HTTPException(status_code=429, detail="too many failed logins; try again later",
+                                headers={"Retry-After": str(int(wait) + 1)})
         ident = roost.auth.login_password(name, body.password)
         if ident is None:
             roost.store.add_event("login_failed", None, user=name[:64])
@@ -323,7 +353,7 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
                          ) -> dict[str, Any]:
         from .auth import ANONYMOUS
         if x_roost_session:
-            roost.bind_identity(x_roost_session, ANONYMOUS)
+            roost.unbind_identity(x_roost_session)
         return {"ok": True, "identity": ANONYMOUS.to_dict()}
 
     @app.get("/api/health")
@@ -335,8 +365,8 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
         return roost.room_info()
 
     @app.get("/", response_class=HTMLResponse)
-    async def index() -> str:
-        return STATUS_PAGE
+    async def index() -> HTMLResponse:
+        return HTMLResponse(STATUS_PAGE, headers={"Referrer-Policy": "no-referrer"})
 
     # --- birds -------------------------------------------------------------------------
 
@@ -394,7 +424,7 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
         else:
             text = body.text
         out = await roost.post_message(text, author=body.author, channel=body.channel,
-                                       content=content, author_type=body.author_type,
+                                       content=content, author_type="human",
                                        identity=identity, session_key=x_roost_session)
         return out
 
@@ -634,7 +664,12 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
     @app.post("/api/setup/save", dependencies=[Depends(need("control"))])
     async def setup_save(body: SetupSaveIn | None = None,
                          identity: Any = Depends(need("control"))) -> dict[str, Any]:
-        ok, msg = roost.setup.save(body.path if body else None)
+        # H3: a caller-supplied path is only honoured for admin; an operator writes
+        # to the configured setup output/config path.
+        requested = body.path if body else None
+        if requested and not identity.can("admin"):
+            raise HTTPException(403, "only an admin may choose where the setup config is saved")
+        ok, msg = roost.setup.save(requested)
         return {"ok": ok, "message": msg}
 
     @app.post("/api/setup/cancel", dependencies=[Depends(need("control"))])
@@ -720,17 +755,32 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
 
     @app.websocket("/ws")
     async def ws_endpoint(ws: WebSocket) -> None:
-        # identity: operator key via ?token=, or a session id via ?session=; otherwise viewer
-        tok_q = ws.query_params.get("token")
+        # identity: a session id via ?session= (a session is unguessable and revocable),
+        # or an operator key sent as the first `{"type":"auth","key":...}` message
+        # (headers are not settable from a browser WebSocket, and ?token= leaks into
+        # logs). Otherwise viewer. The session key is random, never id(ws).
         sess_q = ws.query_params.get("session")
-        ident = roost.identity_from_request(token_q=tok_q, session_key=sess_q)
-        if require_token and not ident.authenticated:
-            await ws.close(code=4401)
-            return
-        # a fresh connection gets its own session key so !login inside it persists
-        conn_key = sess_q or f"ws-{id(ws)}"
-        roost.bind_identity(conn_key, ident)
+        ident = roost.identity_from_request(session_key=sess_q)
+        conn_key = sess_q or roost.new_session_key()
         await ws.accept()
+        if require_token and not ident.authenticated:
+            # headers are not settable from a browser WebSocket and ?token= leaks into
+            # logs, so the key arrives as the connection's first message
+            try:
+                first = await asyncio.wait_for(ws.receive_json(), timeout=10.0)
+            except Exception:
+                await ws.close(code=4401)
+                return
+            if isinstance(first, dict) and first.get("type") == "auth" and first.get("key"):
+                by_key = roost.auth.check_key(str(first["key"]))
+                if by_key is None:
+                    await ws.close(code=4401)
+                    return
+                ident = by_key
+            else:
+                await ws.close(code=4401)
+                return
+        roost.bind_identity(conn_key, ident)
         queue: asyncio.Queue = asyncio.Queue(maxsize=500)
 
         def cb(ev: dict[str, Any]):
@@ -767,5 +817,7 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
         finally:
             roost.unsubscribe(cb)
             send_task.cancel()
+            if not sess_q:
+                roost.unbind_identity(conn_key)
 
     return app

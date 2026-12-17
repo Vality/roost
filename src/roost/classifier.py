@@ -117,22 +117,25 @@ class Classifier:
             max_tokens=160,
             temperature=0.0,
         )
+        fail_closed = bool(getattr(self.cfg, "fail_closed", True))
         try:
             turn = await self.router.turn(req)
         except ProviderError as exc:
-            log.warning("classifier provider error; failing closed: %s", exc)
+            log.warning("classifier provider error (%s): %s",
+                        "fail closed" if fail_closed else "fail open", exc)
             if block:
                 raise
-            return Classification(allowed=False, verdict="error",
+            return Classification(allowed=not fail_closed, verdict="error",
                                   reason=f"classifier unavailable: {exc}")
         except Exception as exc:  # never let the gate raise into the runner
-            log.warning("classifier error; failing closed: %s", exc)
-            return Classification(allowed=False, verdict="error",
+            log.warning("classifier error (%s): %s",
+                        "fail closed" if fail_closed else "fail open", exc)
+            return Classification(allowed=not fail_closed, verdict="error",
                                   reason=f"classifier error: {exc}")
         verdict, reason, hint = self._parse(turn.text)
         model_used = self.model_ref() or self.roost_cfg.default_model
         if verdict == "error":
-            return Classification(allowed=False, verdict="error",
+            return Classification(allowed=not fail_closed, verdict="error",
                                   reason=reason, model=model_used, raw=turn.text[:500])
         allowed = verdict == "safe"
         if not allowed:

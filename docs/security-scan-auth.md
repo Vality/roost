@@ -112,6 +112,31 @@ allow-list known generators or require `admin` to save a config that sets it.
 - **M2** `!users add` silently coerces an unknown role to `member` instead of erroring
   (not exploitable; admin-only path).
 
+## Resolution status (Sprint 1, v0.3.0)
+
+| Finding | Status | Where |
+|---|---|---|
+| C1 login bootstrap/admin + unauthenticated `/api/login` | FIXED | `api.py` `/api/login` requires the key when a token is set; `auth.py` unknown names refuse self-enrol with a key; `ROOST_BOOTSTRAP_SECRET` for the first admin |
+| C2 operator key in query string | FIXED | `api.py` `current_identity`/`check_token` headers only; WS auth message; status page reads `#key=` into sessionStorage; `Referrer-Policy: no-referrer` |
+| H1 sessions unbounded/never expire/logout leaves entry; WS `id(ws)` | FIXED | `core.py` bounded TTL map + `unbind_identity`; `api.py` logout deletes; WS random key deleted on disconnect |
+| H2 ACP `osUser` meta spoofing | FIXED | `acp_agent.py` `peer_uid_verified` only from SO_PEERCRED |
+| H3 `/api/setup/save` arbitrary path | FIXED | `api.py` path only for admin; `commands.py` `!setup save <path>` admin-only |
+| M1 login throttling / timing oracle | FIXED | `auth.py` per-name failure counter + exponential lockout, dummy scrypt on unknown/locked; HTTP 429 + Retry-After |
+| M2 invalid role in `!users add` | FIXED | `auth.py register_with_password` raises ValueError; `commands.py` shows it |
+| M3 member closes open shift vote | FIXED | `commands.py cmd_shift` requires `control` to open or close a vote |
+| M4 operator ladder includes `config` | FIXED | `auth.py` operator branch excludes `ADMIN_COMMANDS`; `config` removed from `OPERATOR_COMMANDS` |
+| M7 `generator_command` validation | FIXED | `setup.py` rejects shell operators and over-long argv |
+| L1 unix socket umask/live-socket unlink | FIXED | `acp_agent.py` umask 0o007 + live-socket probe |
+| L2 unknown peer uid → anonymous | FIXED | `acp_agent.py` closes the connection |
+| L4 SSH temp key in world-traversable /tmp | FIXED | `ssh.py` private 0700 temp dir joined with the key file |
+| L5 dead `fail_closed`/`gate_tools`, ungated `mcp_call` | FIXED | `classifier.py` honours fail_closed; `tools.py` central gate, `mcp_call` in the default list |
+| L6 `read_file`/`list_dir` not confined | FIXED | `tools.py` containment unless `permissions.read_outside_cwd` |
+| L7 `web_fetch` SSRF | FIXED | `web.py` blocks loopback/private/link-local, per-hop redirect check; `web_allow_private` escape hatch |
+| L8 session header shape / bound | FIXED | bounded map (max_sessions), TTL |
+| L9 `os_user` param footgun | FIXED | removed from `identity_from_request` |
+| L10 `author_type` spoofing | FIXED | `api.py` `MessageIn` drops `author_type`; always `human` |
+| M2 (note) silently coerced role | FIXED | explicit ValueError |
+
 ## Checked and OK
 
 - Constant-time operator key compare (`auth.py:244`); missing key config returns `None`.

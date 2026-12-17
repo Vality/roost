@@ -39,6 +39,10 @@ unprivileged account (`useradd --system --home /var/lib/roost roost`).
 
 - `server.token` / `ROOST_TOKEN` is the **operator/admin key** for HTTP clients and
   ACP (`initialize` meta `key`). Keep it in the `EnvironmentFile` (`chmod 600`).
+  It is accepted only in request headers, never in a URL query string.
+- With a token configured, `/api/login` requires the key, unknown names cannot
+  self-enrol (`!users add` an account), and the first admin comes from the key or
+  an env `ROOST_BOOTSTRAP_SECRET` match.
 - Users sign in with `!login <password>` (or `POST /api/login`); passwords are stored
   only as salted scrypt hashes and forgotten after verification.
 - `auth.os_users` pins roles for local accounts when clients connect to

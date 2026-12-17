@@ -87,8 +87,6 @@ class Tool:
     fn: ToolFn
     # category used by config permissions/classifier (`read`, `write`, `shell`, `comm`, ...)
     category: str = "general"
-    # whether this tool requires the classifier gate by default
-    gated: bool = False
 
     def spec(self) -> ToolSpec:
         return ToolSpec(name=self.name, description=self.description, parameters=self.parameters)
@@ -108,6 +106,58 @@ class ToolRegistry:
 
     def names(self) -> list[str]:
         return list(self._tools)
+
+    def gated_names(self) -> list[str]:
+        """Tool names that the configured classifier gate covers (names or categories)."""
+        return list(self._tools)
+
+    @staticmethod
+    def is_gated(tool: Tool, gate_tools: list[str] | None) -> bool:
+        """True when `gate_tools` (tool names or categories) covers this tool."""
+        gates = set(gate_tools or [])
+        return tool.name in gates or tool.category in gates
+
+    @staticmethod
+    def permission_allows(ctx: ToolContext, tool: Tool) -> bool:
+        """Per-bird permission check by tool category (and legacy shell/write keys).
+
+        A bird's `permissions` map may set a category (`read`, `write`, `shell`, `net`,
+        `comm`, `skills`, `mcp`, `tasks`, `ssh`, `blog`, `shifts`) to false to disable
+        that whole category, or the legacy `shell`/`write` keys. `read_outside_cwd` and
+        `write_outside_cwd` are handled by the file tools themselves.
+        """
+        b = ctx.bird
+        if b is None:
+            return True
+        perms = b.permissions or {}
+        # explicit category switch
+        if tool.category in perms and perms[tool.category] is False:
+            return False
+        # legacy aliases
+        if tool.category == "shell" and perms.get("shell") is False:
+            return False
+        if tool.category in ("write", "read") and tool.category in perms and perms[tool.category] is False:
+            return False
+        return True
+
+    async def _gate(self, tool: Tool, args: dict[str, Any], ctx: ToolContext) -> ToolResult | None:
+        """Run the classifier gate for `tool` when the config says it is gated.
+
+        Returns a ToolResult (a denial) when blocked, else None (allowed / not gated).
+        """
+        cls = ctx.classifier()
+        if cls is None:
+            return None
+        if not self.is_gated(tool, getattr(ctx.cfg.classifier, "gate_tools", None)):
+            return None
+        action, kind = _gate_action(tool, args)
+        verdict = await cls.classify(action, kind, ctx.recent_context())
+        if ctx.roost is not None:
+            ctx.roost.record_classifier(ctx.bird_id, kind, action[:500], verdict)
+        if not verdict.allowed:
+            return ToolResult(ok=False,
+                              error=f"blocked by the safety classifier ({verdict.verdict}): {verdict.reason}")
+        return None
 
     def specs_for(self, bird_tools: list[str] | None, *, channel_tools: list[str] | None = None,
                   mcp_tools: list[ToolSpec] | None = None) -> list[ToolSpec]:
@@ -129,8 +179,16 @@ class ToolRegistry:
         b = ctx.bird
         if b is not None and not b.allows(name):
             return ToolResult(ok=False, error=f"tool {name!r} is not enabled for {ctx.bird_id}")
+        # per-bird permission by category (and legacy shell/write keys)
+        if not self.permission_allows(ctx, t):
+            return ToolResult(ok=False,
+                              error=f"tool {name!r} ({t.category}) is disabled for {ctx.bird_id} by its permissions")
         if not isinstance(args, dict):
             args = {}
+        # central classifier gate for every tool the config lists in classifier.gate_tools
+        denied = await self._gate(t, args, ctx)
+        if denied is not None:
+            return denied
         try:
             return await t.fn(ctx, args)
         except Exception as exc:  # a tool must never crash the runner
@@ -387,18 +445,7 @@ async def _tool_shell(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     b = ctx.bird
     if b is not None and not b.permissions.get("shell", True):
         return ToolResult(ok=False, error="shell is disabled for this bird by its permissions")
-    # classifier gate
-    cls = ctx.classifier()
-    context = ctx.recent_context()
-    if cls is not None:
-        verdict = await cls.classify(cmd, "shell", context)
-        if not verdict.allowed:
-            if ctx.roost is not None:
-                ctx.roost.record_classifier(ctx.bird_id, "shell", cmd, verdict)
-            return ToolResult(ok=False,
-                              error=f"blocked by the safety classifier ({verdict.verdict}): {verdict.reason}")
-        if ctx.roost is not None:
-            ctx.roost.record_classifier(ctx.bird_id, "shell", cmd, verdict)
+    # (the classifier gate is applied centrally in ToolRegistry.execute via gate_tools)
     res = await sb.run(cmd, cwd=args.get("cwd") or ctx.cwd(), timeout=args.get("timeout"))
     content = ""
     if res.stdout:
@@ -432,15 +479,7 @@ async def _tool_write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult
             return ToolResult(ok=False, error=f"path {resolved} is outside the working directory")
     except OSError as exc:
         return ToolResult(ok=False, error=str(exc))
-    cls = ctx.classifier()
-    if cls is not None:
-        preview = f"write {len(str(content))} bytes to {resolved}\n{str(content)[:800]}"
-        verdict = await cls.classify(preview, f"write:{resolved}", ctx.recent_context())
-        if not verdict.allowed:
-            if ctx.roost is not None:
-                ctx.roost.record_classifier(ctx.bird_id, "write", str(resolved), verdict)
-            return ToolResult(ok=False,
-                              error=f"blocked by the safety classifier ({verdict.verdict}): {verdict.reason}")
+    # (the classifier gate is applied centrally in ToolRegistry.execute via gate_tools)
     try:
         resolved.parent.mkdir(parents=True, exist_ok=True)
         resolved.write_text(str(content), encoding="utf-8")
@@ -458,6 +497,16 @@ async def _tool_read_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     p = Path(path_s)
     if not p.is_absolute():
         p = Path(cwd) / p
+    # L6: confine reads to the working directory unless explicitly permitted
+    b = ctx.bird
+    allow_outside = bool(b and (b.permissions or {}).get("read_outside_cwd", False))
+    try:
+        resolved = p.resolve()
+        base = Path(cwd).resolve()
+        if not allow_outside and base not in resolved.parents and resolved != base:
+            return ToolResult(ok=False, error=f"path {resolved} is outside the working directory")
+    except OSError as exc:
+        return ToolResult(ok=False, error=str(exc))
     try:
         text = p.read_text(encoding="utf-8", errors="replace")
     except OSError as exc:
@@ -473,6 +522,15 @@ async def _tool_list_dir(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     p = Path(args.get("path") or ".")
     if not p.is_absolute():
         p = Path(cwd) / p
+    b = ctx.bird
+    allow_outside = bool(b and (b.permissions or {}).get("read_outside_cwd", False))
+    try:
+        resolved = p.resolve()
+        base = Path(cwd).resolve()
+        if not allow_outside and base not in resolved.parents and resolved != base:
+            return ToolResult(ok=False, error=f"path {resolved} is outside the working directory")
+    except OSError as exc:
+        return ToolResult(ok=False, error=str(exc))
     try:
         entries = sorted(p.iterdir(), key=lambda x: (not x.is_dir(), x.name))
     except OSError as exc:
@@ -589,12 +647,7 @@ async def _tool_bgtask_start(ctx: ToolContext, args: dict[str, Any]) -> ToolResu
     b = ctx.bird
     if b is not None and not b.permissions.get("shell", True):
         return ToolResult(ok=False, error="shell is disabled for this bird")
-    cls = ctx.classifier()
-    if cls is not None:
-        verdict = await cls.classify(cmd, "shell", ctx.recent_context())
-        if not verdict.allowed:
-            return ToolResult(ok=False,
-                              error=f"blocked by the safety classifier ({verdict.verdict}): {verdict.reason}")
+    # (the classifier gate is applied centrally in ToolRegistry.execute via gate_tools)
     sb = ctx.sandbox()
     store = ctx.store
 
@@ -925,6 +978,21 @@ async def _tool_shift_vote(ctx: ToolContext, args: dict[str, Any]) -> ToolResult
     return ToolResult(ok=True, content=msg, data=res)
 
 
+def _gate_action(tool: Tool, args: dict[str, Any]) -> tuple[str, str]:
+    """Build the (action, action_kind) pair shown to the safety classifier."""
+    kind = tool.category or tool.name
+    if isinstance(args.get("command"), str):
+        return args["command"][:4000], kind
+    if "path" in args and "content" in args:
+        content = str(args.get("content", ""))
+        return (f"write {len(content)} bytes to {args.get('path')}\n{content[:800]}", kind)
+    try:
+        body = json.dumps(args, default=str)[:1500]
+    except Exception:
+        body = str(args)[:1500]
+    return f"tool {tool.name}: {body}", kind
+
+
 def default_tools() -> ToolRegistry:
     """The built-in tool set."""
     r = ToolRegistry()
@@ -935,7 +1003,7 @@ def default_tools() -> ToolRegistry:
                         "to": {"type": "string", "description": "bird id or name to address / trigger"},
                         "channel": {"type": "string",
                                     "description": "optional branch id to post to (default: your home channel)"}},
-                       ["text"]), _tool_say, category="comm", gated=False))
+                       ["text"]), _tool_say, category="comm"))
     r.register(Tool("note", "Save a short note to your own notebook, to remember across activations.",
                   _obj({"text": {"type": "string"}, "tags": {"type": "array", "items": {"type": "string"}}},
                        ["text"]), _tool_note, category="memory"))
@@ -971,12 +1039,11 @@ def default_tools() -> ToolRegistry:
     r.register(Tool("shell", "Run a shell command in the roost's sandbox (the channel's working "
                   "directory). Gated by the safety classifier. Returns stdout/stderr/exit code.",
                   _obj({"command": {"type": "string"}, "cwd": {"type": "string"},
-                        "timeout": {"type": "number"}}, ["command"]), _tool_shell, category="shell",
-                  gated=True))
+                        "timeout": {"type": "number"}}, ["command"]), _tool_shell, category="shell"))
     r.register(Tool("write_file", "Write text to a file inside the working directory. Gated by the "
                   "safety classifier.",
                   _obj({"path": {"type": "string"}, "content": {"type": "string"}}, ["path", "content"]),
-                  _tool_write_file, category="write", gated=True))
+                  _tool_write_file, category="write"))
     r.register(Tool("read_file", "Read a text file inside the working directory.",
                   _obj({"path": {"type": "string"}, "max_chars": {"type": "integer"}}, ["path"]),
                   _tool_read_file, category="read"))
@@ -995,11 +1062,11 @@ def default_tools() -> ToolRegistry:
     r.register(Tool("mcp_call", "Call a tool on an MCP server.",
                   _obj({"server": {"type": "string"}, "tool": {"type": "string"},
                         "arguments": {"type": "object"}}, ["server", "tool"]),
-                  _tool_mcp_call, category="mcp", gated=False))
+                  _tool_mcp_call, category="mcp"))
     r.register(Tool("bgtask_start", "Start a long-running shell command in the background. It keeps "
                   "running while you sleep; check on it next activation with bgtask_list.",
                   _obj({"command": {"type": "string"}, "cwd": {"type": "string"}}, ["command"]),
-                  _tool_bgtask_start, category="shell", gated=True))
+                  _tool_bgtask_start, category="shell"))
     r.register(Tool("bgtask_list", "List your background tasks and their status.",
                   _obj({}), _tool_bgtask_list, category="shell"))
     r.register(Tool("task_list", "List the roost's shared task board. Optional filters: status "
@@ -1037,7 +1104,7 @@ def default_tools() -> ToolRegistry:
                   "`bgtask_list` next activation. Give a `timeout` (seconds) for long commands.",
                   _obj({"host": {"type": "string"}, "command": {"type": "string"},
                         "timeout": {"type": "integer"}}, ["host", "command"]),
-                  _tool_ssh_run, category="ssh", gated=True))
+                  _tool_ssh_run, category="ssh"))
     r.register(Tool("shift_status", "Check the current shift: who is on it, and how long until the next "
                   "shift (when shifts are enabled).",
                   _obj({}), _tool_shift_status, category="shifts"))

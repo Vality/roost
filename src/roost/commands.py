@@ -136,6 +136,10 @@ class CommandHandler:
             name = (ident.name if ident and ident.name not in ("", "anonymous") else
                     (self.roost.cfg.human_name or "operator"))
             password = rest
+        # Throttling (M1): a locked-out name is refused before any scrypt work
+        wait = self.roost.auth.lockout_remaining(name)
+        if wait > 0:
+            return f"Too many failed logins for `{name}`; try again in {int(wait) + 1}s."
         # Never log the password: only the name and the outcome go into the event log.
         new_ident = self.roost.auth.login_password(name, password)
         if new_ident is None:
@@ -186,7 +190,10 @@ class CommandHandler:
             if ident is None or ident.role != "admin":
                 return "🔒 `!users add` needs the admin role."
             name, role, password = parts[1], parts[2], " ".join(parts[3:])
-            new_ident = self.roost.auth.register_with_password(name, password, role)
+            try:
+                new_ident = self.roost.auth.register_with_password(name, password, role)
+            except ValueError as exc:
+                return str(exc)
             if new_ident is None:
                 return "Could not create the user."
             return f"User `{new_ident.name}` created with role `{new_ident.role}` (password hashed)."
@@ -366,7 +373,8 @@ class CommandHandler:
             if req is None:
                 return f"No pending request #{rid}."
             return (f"Approved request #{rid} ({req.host}). "
-                    + (f"The host is approved for {seconds}s." if seconds else "One-off approval."))
+                    + (f"The host is approved for {seconds}s (any command on it runs during "
+                       f"that window)." if seconds else "One-off approval (this command only)."))
         if sub == "run":
             if ident is None or not ident.can("approve"):
                 return "🔒 `!ssh run` needs the operator role."
@@ -389,8 +397,8 @@ class CommandHandler:
         parts = rest.split(None, 1)
         sub = parts[0].lower() if parts else ""
         arg = parts[1].strip() if len(parts) > 1 else ""
-        # `!shift vote` is a member-level action (a vote); the rest is operator-level.
-        # The coarse ladder puts `shift` in OPERATOR_COMMANDS, so re-check the subcommand here.
+        # `!shift vote <id>` is a member-level action (cast a vote). Opening or
+        # closing a vote, switching shifts and running an election need control.
         member_ok = sub in ("", "status", "vote")
         if ident is not None and ident.role == "member" and not member_ok:
             return "🔒 that `!shift` subcommand needs the operator role."
@@ -430,10 +438,16 @@ class CommandHandler:
                 return res.get("error", "vote failed")
             vs = r.shifts.vote_state()
             if vs.open:
+                # M3: closing an open vote changes the shift; member may only cast a vote
+                if ident is None or not ident.can("control"):
+                    return ("🔒 closing an open vote needs the operator role "
+                            "(cast a vote with `!shift vote <id>`).")
                 winner = r.shifts.close_vote()
                 if winner:
                     await r.scheduler.deliver_shift_queue()
                 return f"Vote closed; next shift is `{winner}`."
+            if ident is None or not ident.can("control"):
+                return "🔒 opening a vote needs the operator role."
             vs = r.shifts.start_vote("command")
             return (f"Vote opened until {vs.closes_at}. Birds can call `shift_vote` (or say `!shift vote <id>`); "
                     f"tally so far: {r.shifts.tally(vs)}.")
@@ -739,6 +753,9 @@ class CommandHandler:
         if sub == "show":
             return r.setup.show()
         if sub in ("save", "write"):
+            ident = kw.get("identity")
+            if arg and (ident is None or not ident.can("admin")):
+                return "🔒 choosing a save path needs the admin role (omit the path to use the configured one)."
             ok, msg = r.setup.save(arg or None)
             return msg
         if sub == "fix":

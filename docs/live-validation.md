@@ -154,6 +154,6 @@ endpoint:
 
 ```bash
 cd ~/code/roost
-.venv/bin/python -m pytest tests/ -m "not live" -q     # 77 tests, no network
-.venv/bin/python -m pytest tests/test_live.py -s -q    # needs LiteLLM at :4000
+.venv/bin/python -m pytest tests/ -m "not live" -q     # 176 tests, no network
+.venv/bin/python -m pytest tests/test_live.py -s -q    # 12 live tests; needs LiteLLM at :4000
 ```

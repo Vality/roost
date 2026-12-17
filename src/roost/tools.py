@@ -546,12 +546,15 @@ async def _tool_skills_list(ctx: ToolContext, args: dict[str, Any]) -> ToolResul
         return ToolResult(ok=True, content="(no skills available)")
     b = ctx.bird
     names = b.skills if b else []
+    if args.get("rescan"):
+        sm.scan()
     skills = sm.list(names)
     if not skills:
         return ToolResult(ok=True, content="(no skills available to you)")
     lines = [f"- {s.name}: {s.description}" for s in skills]
     return ToolResult(ok=True, content="\n".join(lines),
-                      data={"skills": [{"name": s.name, "description": s.description} for s in skills]})
+                      data={"skills": [{"name": s.name, "description": s.description,
+                                        "tags": list(s.tags)} for s in skills]})
 
 
 async def _tool_skill_load(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
@@ -563,6 +566,9 @@ async def _tool_skill_load(ctx: ToolContext, args: dict[str, Any]) -> ToolResult
         return ToolResult(ok=False, error="no skills manager")
     b = ctx.bird
     sk = sm.load(name, names_allowed=(b.skills if b else None))
+    if sk is None and args.get("rescan"):
+        sm.scan()
+        sk = sm.load(name, names_allowed=(b.skills if b else None))
     if sk is None:
         return ToolResult(ok=False, error=f"no skill named {name!r} available to you")
     return ToolResult(ok=True, content=sk.body, data={"name": sk.name})
@@ -594,8 +600,9 @@ async def _tool_mcp_list_tools(ctx: ToolContext, args: dict[str, Any]) -> ToolRe
         return ToolResult(ok=True, content="MCP servers: " + ", ".join(names), data={"servers": names})
     if not _mcp_allowed(ctx, server):
         return ToolResult(ok=False, error=f"MCP server {server!r} is not enabled for {ctx.bird_id}")
+    refresh = bool(args.get("refresh"))
     try:
-        tools = await mm.list_tools(server)
+        tools = await mm.list_tools(server, refresh=refresh)
     except Exception as exc:
         return ToolResult(ok=False, error=f"mcp list failed: {exc}")
     lines = [f"- {t.name}: {t.summary()}" for t in tools]
@@ -1062,13 +1069,18 @@ def default_tools() -> ToolRegistry:
                   _tool_read_file, category="read"))
     r.register(Tool("list_dir", "List the contents of a directory in the working directory.",
                   _obj({"path": {"type": "string"}}), _tool_list_dir, category="read"))
-    r.register(Tool("skills_list", "List the skills available to you (name + description).",
-                  _obj({}), _tool_skills_list, category="skills"))
-    r.register(Tool("skill_load", "Load the full instructions of a skill by name.",
-                  _obj({"name": {"type": "string"}}, ["name"]), _tool_skill_load, category="skills"))
+    r.register(Tool("skills_list", "List the skills available to you (name + description). Pass "
+                  "rescan=true to re-read the skills directories first.",
+                  _obj({"rescan": {"type": "boolean"}}), _tool_skills_list, category="skills"))
+    r.register(Tool("skill_load", "Load the full instructions of a skill by name. Pass rescan=true "
+                  "to re-read the skills directories first (finds newly added skills).",
+                  _obj({"name": {"type": "string"}, "rescan": {"type": "boolean"}}, ["name"]),
+                  _tool_skill_load, category="skills"))
     r.register(Tool("mcp_list_tools", "List the tools a configured MCP server offers (names + one-line "
-                  "summaries). Call with no server to list servers.",
-                  _obj({"server": {"type": "string"}}), _tool_mcp_list_tools, category="mcp"))
+                  "summaries). Call with no server to list servers. Results are cached for a "
+                  "few minutes; pass refresh=true to fetch an updated list.",
+                  _obj({"server": {"type": "string"}, "refresh": {"type": "boolean"}}),
+                  _tool_mcp_list_tools, category="mcp"))
     r.register(Tool("mcp_describe_tool", "Get the full description and input schema of one MCP tool.",
                   _obj({"server": {"type": "string"}, "tool": {"type": "string"}}, ["server", "tool"]),
                   _tool_mcp_describe, category="mcp"))

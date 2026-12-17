@@ -155,14 +155,14 @@ service actually deployed), `docs/requirements-status.md` gaps 5–6.
 - [x] memory/notes/summaries QOL (recall quality, summary length, aging).
 - [x] live calibration run against DeepSeek-Flash; record transcripts.
 
-## Sprint 5 — v0.7.0 — Extensibility & ecosystems
+## Sprint 5 — v0.7.0 — Extensibility & ecosystems — DONE 2026-12-17 (tag v0.7.0)
 
-- [ ] chat-client bridge (stretch goal): a working adapter (IRC first — local-friendly,
+- [x] chat-client bridge (stretch goal): a working adapter (IRC first — local-friendly,
       no bot registration) mapping birds ↔ bot accounts; config + docs + tests with a
       fake/loopback server; if truly infeasible, document the decision.
-- [ ] MCP/skills refinements (catalogue hints, tool list caching).
-- [ ] reuse decision note (why no harness body vendored; what components were reused).
-- [ ] plugin documentation.
+- [x] MCP/skills refinements (catalogue hints, tool list caching).
+- [x] reuse decision note (why no harness body vendored; what components were reused).
+- [x] plugin documentation.
 
 ## Sprint 6 — v0.8.0 — Resilience & operations
 

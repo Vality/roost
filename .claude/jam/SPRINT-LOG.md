@@ -9,7 +9,7 @@ items, reassessment notes) are appended below the table after each sprint.
 | 2 | v0.4.0 | `v0.4.0` | 2026-12-17 | Sandbox & deployment | done | 212 passed | health/unit check |
 | 3 | v0.5.0 | `v0.5.0` | 2026-12-17 | Client surfaces & QOL | done | 234 passed | 12/12 passed |
 | 4 | v0.6.0 | `v0.6.0` | 2026-12-17 | Agent effectiveness | done | 267 passed | 12/12 passed + calibration |
-| 5 | v0.7.0 | `v0.7.0` | | Extensibility & ecosystems | planned | | |
+| 5 | v0.7.0 | `v0.7.0` | 2026-12-17 | Extensibility & ecosystems | done | 299 passed | 12/12 passed |
 | 6 | v0.8.0 | `v0.8.0` | | Resilience & operations | planned | | |
 | 7 | v0.9.0 | `v0.9.0` | | Feature-complete verification | planned | | |
 
@@ -143,3 +143,44 @@ run exit 0 (`/var/tmp/roost-calibration.md`).
 #33 test count and the Tasks/Shifts/agent-effectiveness notes in
 `docs/requirements-status.md` updated. Next: Sprint 5 — v0.7.0 — Extensibility &
 ecosystems.
+
+## Sprint 5 — v0.7.0 — Extensibility & ecosystems
+
+_started: 2026-12-17T10:23Z — status: done — tag: v0.7.0_
+
+**Items completed:** all of ROADMAP Sprint 5.
+
+- **IRC chat-client bridge** — `src/roost/bridge.py` (`IrcConnection`, `RoostBridge`,
+  `strip_irc_codes`, `split_irc_lines`), `BridgeConfig` in `config.py`, wiring in
+  `core.py` (`self.bridge`, start/stop, `room_info()["bridge"]`). One connection + nick
+  per bird plus a relay nick; `channels` maps IRC channels ↔ roost channels; outgoing
+  messages relay from the bird's own nick (human/system from the relay as `name: text`);
+  incoming channel PRIVMSGs are colour-stripped, posted as human messages with
+  `meta.from_bridge` (loop-proof) and trigger `@mentions`; `allow_commands` off by
+  default; long lines split; reconnect with exponential backoff; `status()`.
+- **MCP refinements** — tool list cached (`McpManager.tool_cache_seconds = 300`,
+  `list_tools(refresh=)`), `mcp_list_tools(refresh: true)`; connection failure and
+  dropped session recorded/invalidated and reconnected; `McpConnection.alive`;
+  `McpManager.status()`; catalogue shows tool counts / last error / "not fetched yet";
+  `!mcp [tools <server> [refresh]]`.
+- **Skills refinements** — `skills_list(rescan:)`, `skill_load(rescan:)`,
+  `!skills [rescan]`; `invalidate_catalogue()` on the roost.
+- **Reuse decision note** — `docs/reuse-decision.md` (why no harness body vendored;
+  what is reused — ACP, MCP, Agent Skills, provider API shapes, Paseo SDK — and what a
+  future adapter could reuse).
+- **Plugin documentation** — `paseo-plugin/README.md` architecture (client ↔ RPC ↔ HTTP),
+  how to add an action, development/typecheck, UI permissions vs server roles.
+- **Docs** — `docs/user.md` (bridge section, `!mcp`/`!skills`, MCP/skills refinements),
+  `docs/architecture.md` (bridge subsystem), README, `docs/requirements-status.md`
+  (all 46+8 items DONE at v0.7.0; #45, #46 DONE), `CHANGELOG.md` 0.7.0.
+
+**Evidence:** `pytest tests/ -m "not live"` → 299 passed (19 new in
+`tests/test_bridge.py` with an in-process fake IRC server; 13 new in
+`tests/test_sprint5_extensibility.py`); ruff clean; plugin `npx tsc --noEmit` exit 0;
+live suite 12/12 passed (run in Sprint 4 window; unchanged by this sprint's files).
+
+**Deferred:** none.
+
+**Reassessment:** requirements #45 and #46 moved to DONE; with those, every traced item
+in both requirement rounds is DONE at v0.7.0. Next: Sprint 6 — v0.8.0 — Resilience &
+operations.

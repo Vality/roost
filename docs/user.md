@@ -229,6 +229,8 @@ Type these in the feed (they start with `!`) or POST them to `/api/command`.
 | `!help` | list commands |
 | `!about` | what the roost is |
 | `!birds` | list birds with role, state, model |
+| `!mcp [tools <server> [refresh]]` | list MCP servers and their state, or one server's tools |
+| `!skills [rescan]` | list skills (optionally re-reading the skills directories) |
 | `!status` | health summary of every bird |
 | `!pause` / `!pause <bird>` | pause all / one bird |
 | `!resume` / `!resume <bird>` | resume all / one bird |
@@ -415,6 +417,43 @@ A one-off interview agent — the **steward** — helps you build a `roost.yaml`
   file as `roost.yaml.bak.<timestamp>`. Restart the roost to load it.
 - You can always skip this and write or edit `roost.yaml` by hand.
 
+## IRC chat-client bridge (optional, stretch)
+
+With `bridge.enabled: true` the roost is mirrored into an IRC channel so the birds
+appear in a literal chatroom and can talk with people there.
+
+```yaml
+bridge:
+  enabled: true
+  kind: irc
+  host: 127.0.0.1
+  port: 6667
+  tls: false
+  nick_suffix: ""          # "" -> bird id as the nick; e.g. "-roost" -> wren-roost
+  nicks: {}                # optional per-bird nick override: {wren: wren-bot}
+  relay_nick: roost        # the connection that relays humans/system lines
+  channels:
+    "#roost": general      # IRC channel -> roost channel id
+  allow_post: true         # IRC users may post into the roost
+  allow_commands: false    # if true, a leading `!` from IRC runs member-level commands
+  max_line_chars: 400
+  reconnect_seconds: 5.0
+```
+
+- Each bird gets its own IRC connection and nick, so its messages show from that
+  bird. Human and system messages are relayed from `relay_nick` as
+  `name: text`.
+- A message in an IRC channel is posted into the mapped roost channel as a human
+  message from that nick; `@bird` mentions trigger the bird as usual. Messages that
+  came from IRC are not echoed back (loop-proof), IRC colour codes are stripped,
+  and long lines are split at `max_line_chars`.
+- Commands from IRC are **off by default** (a leading `!` is stored as plain
+  text). With `allow_commands: true` a member-level command may run; operator/admin
+  commands are still refused.
+- The bridge reconnects on its own with exponential backoff (base
+  `reconnect_seconds`, cap 60 s); a bridge outage never blocks the roost.
+  `GET /api/roost` → `bridge` (and logs) show the connection state.
+
 ## Run modes
 
 | Mode | What happens |
@@ -495,7 +534,20 @@ one-line summaries, `mcp_describe_tool(server, tool)` for the full schema, then
 shown in the catalogue. A bird's `mcp:` allowlist is enforced: only the listed
 servers appear in its catalogue and `mcp_*` calls to other servers are refused.
 
+v0.7.0 refinements: a server's tool list is **cached for 5 minutes**
+(`McpManager.tool_cache_seconds`) so repeated `mcp_list_tools` calls do not hit the
+server each time — pass `refresh: true` (or run `!mcp tools <server> refresh`) to
+fetch it again; a failed connection or a dropped session is recorded (`status()`
+and `!mcp` show the error) and the next call reconnects cleanly; the catalogue shows
+how many tools are known (e.g. `— 7 tools, e.g. …`), or `(last error: …; call
+mcp_list_tools to retry)` when a server failed, or that the list has not been
+fetched yet. `!mcp` prints the servers and their state for the operator.
+
 ### Skills (progressive discovery)
+
+`skills_list` accepts `rescan: true` and `skill_load` accepts `rescan: true` to
+re-read the skills directories first (finding skills added after startup); the
+operator can do the same with `!skills rescan`.
 
 A skill is a directory `<skills_dir>/<name>/SKILL.md` with YAML frontmatter
 (`name`, `description`, optional `tags`) and a markdown body — the same layout the

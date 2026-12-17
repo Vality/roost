@@ -84,6 +84,8 @@ class Roost:
         from .blog import BlogManager
         self.blog = BlogManager(self.store, self.cfg.blog)
         self.web = WebClient(allow_private=bool(getattr(self.cfg, "web_allow_private", False)))
+        from .bridge import RoostBridge
+        self.bridge = RoostBridge(self, self.cfg.bridge)
         self.tools: ToolRegistry = default_tools()
         self.detector = DegeneracyDetector(window=self.cfg.run.degenerate_window,
                                            threshold=self.cfg.run.degenerate_threshold)
@@ -151,6 +153,13 @@ class Roost:
                          "write_file, list_dir, skills_list, skill_load, mcp_list_tools, "
                          "mcp_describe_tool, mcp_call, bgtask_start, bgtask_list, yield, set_intent.")
         return "\n\n".join(parts)
+
+    def invalidate_catalogue(self) -> None:
+        """Refresh the prompt catalogue after MCP tool discovery or a skills rescan."""
+        try:
+            self._refresh_builder()
+        except Exception:
+            pass
 
     # --- events -----------------------------------------------------------------------
 
@@ -670,6 +679,7 @@ class Roost:
             "ssh": self.ssh.status(),
             "setup_active": self.setup.active(),
             "blog": self.blog.status(),
+            "bridge": self.bridge.status(),
             "default_model": self.cfg.default_model,
             "humans": self.cfg.humans,
             "channels": [{"id": c.id, "name": c.display_name(), "cwd": c.cwd,
@@ -695,9 +705,11 @@ class Roost:
 
     async def start(self) -> None:
         await self.scheduler.start()
+        await self.bridge.start()
 
     async def stop(self) -> None:
         await self.scheduler.stop()
+        await self.bridge.stop()
         for t in list(self._bg_tasks):
             t.cancel()
         await self.mcp.close()

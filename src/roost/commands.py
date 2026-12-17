@@ -43,6 +43,8 @@ HELP_TEXT = """Roost commands:
 - `!note <bird> <text>` — add a note to a bird's notebook
 - `!clear <bird>` — reset a bird's local history and degeneration score
 - `!birds` — list the birds and their roles
+- `!mcp [tools <server> [refresh]]` — list MCP servers and their state, or one server's tools
+- `!skills [rescan]` — list the skills available (optionally re-reading the skills dirs)
 - `!about` — what the roost is
 - `!whoami` — who you are in this session and what role you have
 - `!login <password>` (or `!login <name> <password>`) — sign in; the password is verified and forgotten (never stored). Until then a session is read-only
@@ -213,6 +215,51 @@ class CommandHandler:
         return ("Roost is a persistent team of autonomous LLM agents (birds) sharing a chat room. "
                 "Each bird has its own role, prompt, model and thinking level; they act on a timer "
                 "and talk to each other and to you. Use `!help` for commands, `@bird` to wake one.")
+
+    async def cmd_mcp(self, rest: str, **kw) -> str:
+        """`!mcp` — list MCP servers and their state; `!mcp tools <server> [refresh]`."""
+        r = self.roost
+        rest = (rest or "").strip()
+        parts = rest.split()
+        if len(parts) >= 2 and parts[0].lower() in ("tools", "list"):
+            server = parts[1]
+            refresh = len(parts) > 2 and parts[2].lower() in ("refresh", "--refresh")
+            try:
+                tools = await r.mcp.list_tools(server, refresh=refresh)
+            except Exception as exc:
+                return f"MCP server `{server}`: {exc}"
+            if not tools:
+                return f"MCP server `{server}` has no tools."
+            lines = [f"- {t.name}: {t.summary()}" for t in tools]
+            r.invalidate_catalogue()
+            return f"MCP server `{server}` ({len(tools)} tools):\n" + "\n".join(lines)
+        st = r.mcp.status()
+        if not st:
+            return "No MCP servers are configured. Add `mcp_servers:` to roost.yaml."
+        lines = []
+        for name, info in st.items():
+            state = "connected" if info["connected"] else ("disabled" if not info["enabled"] else "not connected")
+            line = f"- {name} ({info['transport']}, {state}): {info['purpose'] or 'external tools'}"
+            if info["discovered"]:
+                line += f" — {info['tool_count']} tools: {', '.join(info['tools'][:8])}"
+            if info.get("error"):
+                line += f" — last error: {info['error'][:120]}"
+            lines.append(line)
+        return "MCP servers:\n" + "\n".join(lines)
+
+    async def cmd_skills(self, rest: str, **kw) -> str:
+        """`!skills [rescan]` — list the skills the roost knows about."""
+        sm = self.roost.skills
+        if (rest or "").strip().lower() in ("rescan", "reload", "scan"):
+            sm.scan()
+            self.roost.invalidate_catalogue()
+        skills = sm.list()
+        if not skills:
+            return (f"No skills found in {', '.join(str(d) for d in sm.dirs) or '(no directories)'}. "
+                    "Add <dir>/<skill>/SKILL.md with `name` and `description` front matter.")
+        lines = [f"- {s.name}: {s.description}" + (f" [{', '.join(s.tags)}]" if s.tags else "")
+                 for s in skills]
+        return f"Skills ({len(skills)}):\n" + "\n".join(lines)
 
     async def cmd_birds(self, rest: str, **kw) -> str:
         rows = self.roost.store.list_bird_rows()

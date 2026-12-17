@@ -70,3 +70,54 @@ and show the 403 error if the token lacks it.
 
 - Paseo 0.13.0 or newer with plugin support.
 - A running Roost server reachable at the configured `baseUrl`.
+
+## How the plugin is built
+
+Roost is a **backend**; the plugin is one of its client surfaces (the others are the
+HTTP API, the status page, the CLI and ACP). The plugin contains no Roost logic of
+its own — every panel action is an HTTP call to the running `roost serve`, so the
+server's role model is the single source of truth for what a token may do.
+
+```
+Paseo host                                   Roost server (127.0.0.1:8787)
+┌───────────────────────────────┐  RPC     ┌──────────────────────────────┐
+│ client tab (React Native)     │─────────▶│ index.server.ts handlers     │
+│  useRpc(roost.tasks, …)       │          │  → server/roost-api.ts fetch │──▶ REST /api/*
+│  TasksTab / ShiftsTab / …     │◀─────────│  (Authorization: Bearer …)   │
+└───────────────────────────────┘  result  └──────────────────────────────┘
+```
+
+- **Client** (`index.client.tsx`, `client/`): registers the workspace panel and a
+  Command Center entry. `RoostPanel.tsx` is a tab shell; each tab is its own
+  component using `@tanstack/react-query` for fetching/invalidating and
+  `react-native` primitives only (no extra dependencies).
+- **Server** (`index.server.ts`, `server/roost-api.ts`): reads the host settings
+  (`baseUrl`, `token`), registers one handler per RPC, and returns the Roost JSON
+  body as `{ result }`. Errors surface as `Roost METHOD path -> HTTP status: body`.
+- **Shared** (`shared/rpc.ts`, `shared/settings.ts`): zod schemas for the RPC
+  input/output contracts and the host-settings schema. Adding a new panel action is
+  three small edits: a client method in `server/roost-api.ts`, an `action` case in
+  the zod input/output in `shared/rpc.ts`, and a branch in the `index.server.ts`
+  handler.
+
+### Development
+
+```bash
+cd paseo-plugin
+npm install            # dev deps: @getpaseo/* 0.13.0, react, react-native types, zod, typescript
+npm run typecheck      # tsc --noEmit; must stay clean
+```
+
+The plugin is validated by `npx tsc --noEmit` plus the documented HTTP contract;
+an end-to-end click test needs a running Paseo host with the panel open. The
+Roost side of the contract is covered by the API tests
+(`tests/test_tasks.py`, `tests/test_shifts.py`, `tests/test_ssh.py`,
+`tests/test_blog.py`, `tests/test_setup.py`, `tests/test_client_surfaces.py`).
+
+### Permissions in the UI
+
+The panel shows read-only data with any token. Mutating actions need the matching
+role on the server (`post` for new tasks/comments/votes/drafts, `control` for
+status/pause/shift/setup, `approve` for SSH/blog approvals); an operator key
+(`server.token`) is `admin`. A 403 from the server is shown inline in the tab
+(the message names the role required), it is not hidden.

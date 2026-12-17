@@ -137,6 +137,19 @@ GET /            -> the HTML status page (Roost) served 200
   one-line system notice with its last intent, and receives a wrap-up notice with
   two turns left.
 
+## Round-2 live checks
+
+Added with the round-2 features and run against the same LiteLLM + DeepSeek-Flash
+endpoint:
+
+| Check | Test | Observed |
+|---|---|---|
+| Setup steward builds a valid config | `test_live_setup_steward_builds_a_valid_config` | interviewed over two turns, the steward emitted a complete `Poem Roost` config (two birds, a channel, nudge numbers) that passed `validate_config_dict` with no problems |
+| Classifier discovery hint | `test_live_classifier_hint_is_produced_for_a_naive_action` | verdict `safe`, hint: "Use the read_file tool to read text files instead of shelling out to cat." — stored per bird and injected into the next prompt |
+| Blog draft → operator approve → export | `test_live_blog_draft_then_operator_approve` | Wren called `blog_draft` ("What the Roost Is For"); the entry stayed pending; operator approved with the note "Nice and concise."; markdown with YAML front matter and editor note written to `posts/what-the-roost-is-for.md` |
+| Shift queue + delivery + clock | `test_live_shift_rotation_queues_and_delivers` | Wren/Sparrow day shift active: a `@magpie` mention was queued (not triggered); after `change_shift("night")` Magpie answered ("They build the future out of whatever the world leaves lying around — and then fly off with it."); queue emptied |
+| SSH request + approval + async run | `test_live_ssh_request_and_approval_window` | Wren called `ssh_run(devbox, uptime)` → pending approval request; approved run copied the key to a 0600 temp file, executed the fake `ssh` on PATH with `-o BatchMode=yes … -i … tester@192.0.2.10 uptime`, and the output landed in background tasks |
+
 ## Reproduce
 
 ```bash

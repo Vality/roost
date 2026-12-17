@@ -89,6 +89,11 @@ class Roost:
                                            threshold=self.cfg.run.degenerate_threshold)
         self.events: list[EventCallback] = []
         self.mode = self.cfg.run.mode
+        # a mode set at runtime with `!mode`/`POST /api/mode` survives a restart
+        saved_mode = self.store.kv_get("mode")
+        if saved_mode in ("timer", "fast", "alternating", "time_blocked", "concurrent"):
+            self.mode = saved_mode
+            self.cfg.run.mode = saved_mode
         self._state_lock = asyncio.Lock()
         self._bg_tasks: set[asyncio.Task] = set()
         self._sync_birds()
@@ -115,6 +120,7 @@ class Roost:
 
     def _make_runner(self) -> AgentRunner:
         hooks = ActivationHooks(post_message=self._post_from_hook,
+                                post_system=self.post_system_message,
                                 emit_event=self._emit_event,
                                 update_state=self._update_state_hook,
                                 tool_context_extra={"roost": self, "sandbox": self.sandbox,
@@ -413,11 +419,12 @@ class Roost:
                     "Read the room above and decide whether there is something useful to do, something to "
                     "say to the other birds, something to note, or a question to ask. You are not obliged "
                     "to chase the mission directly, and you may pursue your own objectives within the "
-                    "project. If there is genuinely nothing worth doing, call `yield` with a one-line "
+                    "project. Prefer one concrete action or finding over a plan or a restatement. "
+                    "If there is genuinely nothing worth doing, call `yield` with a one-line "
                     "reason rather than repeating yourself.")
         # requirement: whenever shifts are enabled, every activation knows the shift clock
         if self.shifts.enabled:
-            d = self.shifts.describe()
+            d = self.shifts.describe(bird_id=bird_id)
             if d:
                 base += f"\n\n{d}"
         return base
@@ -546,6 +553,7 @@ class Roost:
         self.store.update_bird_state(bird_id, paused=False, state="idle", degeneracy_score=0.0,
                                      error_count=0)
         self.store.kv_set(f"cooldown:{bird_id}", "")
+        self.store.kv_set(f"cooldown_trips:{bird_id}", "0")
         self.detector.reset(bird_id)
         return True
 
@@ -558,8 +566,16 @@ class Roost:
         valid = {"timer", "fast", "alternating", "time_blocked", "concurrent"}
         if mode not in valid:
             raise ValueError(f"unknown mode {mode!r}; valid: {', '.join(sorted(valid))}")
+        changed = mode != self.mode
         self.mode = mode
         self.cfg.run.mode = mode
+        self.store.kv_set("mode", mode)
+        if changed:
+            # switching modes starts the new mode's rotation/block state from scratch
+            sched = getattr(self, "scheduler", None)
+            if sched is not None:
+                sched.reset_rotation()
+            self.store.add_event("mode_changed", None, mode=mode)
         return mode
 
     def _refresh_builder(self) -> None:
@@ -806,21 +822,56 @@ class Roost:
                 "status": task.status, "priority": task.priority, "channel": task.channel,
                 "assignee": task.assignee, "created_by": task.created_by,
                 "created_at": task.created_at, "updated_at": task.updated_at,
-                "done_at": task.done_at,
+                "done_at": task.done_at, "due_at": task.due_at,
+                "labels": list(task.labels or []),
                 "notes": [{"id": n["id"], "ts": n["ts"], "author_id": n["author_id"],
                            "author_name": n["author_name"], "text": n["text"]} for n in task.notes]}
 
     def list_tasks(self, status: str | None = None, channel: str | None = None,
-                   assignee: str | None = None) -> list[Task]:
-        return self.store.list_tasks(status=status, channel=channel, assignee=assignee)
+                   assignee: str | None = None, label: str | None = None) -> list[Task]:
+        return self.store.list_tasks(status=status, channel=channel, assignee=assignee, label=label)
 
     def get_task(self, task_id: int) -> Task | None:
         return self.store.get_task(task_id)
 
+    @staticmethod
+    def _normalize_due(due_at: str | None) -> str | None:
+        """Accept an ISO timestamp or a relative offset like `3d`, `12h`, `2w`, `30m`."""
+        if due_at in (None, "", "none", "null", "-"):
+            return None
+        text = str(due_at).strip()
+        # a relative offset like `3d`, `12h`, `90m`, `2w` is resolved against now
+        m = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)\s*([smhdw])", text.lower())
+        if m:
+            mult = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 7 * 86400}[m.group(2)]
+            secs = int(float(m.group(1)) * mult)
+            return (datetime.now(UTC) + timedelta(seconds=secs)).isoformat().replace("+00:00", "Z")
+        try:
+            dt = parse_ts(text)
+            return dt.astimezone(UTC).isoformat().replace("+00:00", "Z")
+        except Exception as exc:
+            raise ValueError(f"could not parse due date {due_at!r} (use ISO time or e.g. 3d, 12h)") from exc
+
+    @staticmethod
+    def _normalize_labels(labels: Any) -> list[str]:
+        if labels in (None, "", []):
+            return []
+        if isinstance(labels, str):
+            parts = re.split(r"[,\s]+", labels)
+        else:
+            parts = [str(x) for x in labels]
+        out: list[str] = []
+        for p in parts:
+            t = p.strip().lstrip("#").lower()[:24]
+            if t and t not in out:
+                out.append(t)
+        return out[:8]
+
     async def add_task(self, title: str, description: str = "", channel: str = "general",
                        priority: int = 2, assignee: str | None = None,
                        author_id: str = "operator", author_name: str | None = None,
-                       status: str = "todo") -> Task:
+                       status: str = "todo", due_at: str | None = None,
+                       labels: Any = None) -> Task:
         title = (title or "").strip()
         if not title:
             raise ValueError("task title is required")
@@ -841,7 +892,9 @@ class Roost:
         task = self.store.add_task(Task(title=title[:200], description=description or "", channel=channel,
                                         priority=priority, assignee=assignee,
                                         created_by=author_id, status=status,
-                                        done_at=utcnow() if status == "done" else None))
+                                        done_at=utcnow() if status == "done" else None,
+                                        due_at=self._normalize_due(due_at),
+                                        labels=self._normalize_labels(labels)))
         self.store.add_event("task_added", None, task_id=task.id, title=task.title,
                              by=author_id, channel=channel)
         await self._emit_event("task", None, action="added", task=self._task_dict(task))
@@ -868,6 +921,10 @@ class Roost:
                 changes["priority"] = min(3, max(1, int(fields["priority"])))
             except (TypeError, ValueError):
                 pass
+        if "due_at" in fields:
+            changes["due_at"] = self._normalize_due(fields["due_at"])
+        if "labels" in fields:
+            changes["labels"] = self._normalize_labels(fields["labels"])
         if "assignee" in fields:
             a = fields["assignee"]
             if a in (None, "", "none", "unassigned"):

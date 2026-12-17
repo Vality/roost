@@ -481,8 +481,11 @@ class ShiftManager:
 
     # --- prompt / status ----------------------------------------------------------------
 
-    def describe(self, now: datetime | None = None) -> str:
-        """A compact line for prompts/status: active shift, members, time to next shift."""
+    def describe(self, now: datetime | None = None, bird_id: str | None = None) -> str:
+        """A compact line for prompts/status: active shift, members, time to next shift.
+
+        With `bird_id` it also says whether that bird is on shift and, if not, that its
+        inputs are queued until its shift starts."""
         if not self.enabled:
             return ""
         now = now or datetime.now(UTC)
@@ -496,8 +499,14 @@ class ShiftManager:
         parts = [f"Current shift: {sh.display_name()} (`{sh.id}`) — birds: {', '.join(sh.birds) or 'none'}"]
         if sh.description:
             parts.append(sh.description)
+        you = bird_id
+        if you:
+            on = "you are on shift" if self.is_active_bird(you) else "you are off shift"
+            parts.append(on)
         if rem is not None:
             parts.append(f"next shift in {mins}m{secs:02d}s" + (f" ({nxt})" if nxt else ""))
+            if you and not self.is_active_bird(you):
+                parts.append("inputs for off-shift birds are queued and delivered when their shift starts")
         parts.append(f"policy: {self.cfg.policy}")
         return "; ".join(parts) + "."
 

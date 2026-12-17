@@ -29,7 +29,28 @@ from .tools import ToolContext, ToolRegistry
 
 log = logging.getLogger("roost.runner")
 
-MUTATING_TOOLS = {"say", "write_file", "shell", "bgtask_start", "note", "remember"}
+MUTATING_TOOLS = {"say", "write_file", "shell", "bgtask_start", "note", "remember",
+                  "task_add", "task_update", "task_note", "task_delete", "shift_vote",
+                  "ssh_run", "blog_draft"}
+#: tools that count as *progress* (real work) for the degeneracy detector — talking
+#: (`say`) is not progress on its own, so a bird that only repeats itself in the room
+#: still trips the detector (v0.6.0).
+PROGRESS_TOOLS = MUTATING_TOOLS - {"say"} | {"web_fetch", "web_search"}
+
+
+def _human_span(seconds: int) -> str:
+    """A short human duration: 45s, 5m, 2h30m, 1d."""
+    secs = max(0, int(seconds))
+    if secs < 60:
+        return f"{secs}s"
+    mins, _ = divmod(secs, 60)
+    if mins < 60:
+        return f"{mins}m"
+    hours, rem_m = divmod(mins, 60)
+    if hours < 24:
+        return f"{hours}h{rem_m:02d}m" if rem_m else f"{hours}h"
+    days, rem_h = divmod(hours, 24)
+    return f"{days}d{rem_h:02d}h" if rem_h else f"{days}d"
 
 
 @dataclass
@@ -37,6 +58,7 @@ class ActivationHooks:
     """Callbacks the runner uses to reach the rest of the roost (keeps the runner decoupled)."""
 
     post_message: Any = None  # async (channel, author_type, author_id, author_name, text, ...) -> Message
+    post_system: Any = None  # async (text, channel) -> Message (a roost notice, not a bird message)
     emit_event: Any = None  # async (kind, bird_id, **data) -> None
     update_state: Any = None  # async (bird_id, **fields) -> None
     tool_context_extra: dict[str, Any] = field(default_factory=dict)
@@ -212,6 +234,7 @@ class AgentRunner:
         warned = False
         posts_this_activation: list[Message] = []
         acted = False
+        progressed = False
         text_acc: list[str] = []
         max_turns = run_cfg.max_turns_per_activation
         total_calls = 0
@@ -300,6 +323,8 @@ class AgentRunner:
                     result = await self.tools.execute(tc.name, tc.arguments, tool_ctx)
                     if result.ok and tc.name in MUTATING_TOOLS:
                         acted = True
+                    if result.ok and tc.name in PROGRESS_TOOLS:
+                        progressed = True
                     if tc.name == "say" and result.ok:
                         mid = result.data.get("message_id")
                         if mid:
@@ -347,7 +372,11 @@ class AgentRunner:
             pass
 
         # --- degeneration + health bookkeeping -------------------------------------
-        self.detector.record(bird_id, res.text, acted)
+        # what the bird "said" this activation: its final text, or — if it only spoke
+        # through the `say` tool — the messages it posted (so a say-only loop is seen)
+        said = res.text.strip() or "\n".join(m.text.strip() for m in posts_this_activation
+                                              if m.text.strip())
+        self.detector.record(bird_id, said, acted, progress=progressed)
         degenerate, reason = self.detector.score(bird_id)
 
         st = self.store.get_bird_state(bird_id)
@@ -361,13 +390,27 @@ class AgentRunner:
         if res.text and len(res.text) < 300:
             updates["intent"] = res.text.replace("\n", " ")[:300]
         if score >= run_cfg.degenerate_threshold:
-            # cooldown: mark unhealthy; the scheduler skips until the cooldown passes
+            # cooldown: mark unhealthy; the scheduler skips until the cooldown passes.
+            # v0.6.0: the cooldown grows with consecutive trips (exponential backoff, capped
+            # at 8x the base) and a one-line notice is posted to the room explaining why
+            # the bird has gone quiet and how to bring it back early.
             from datetime import timedelta
-            until = (datetime.now(UTC) + timedelta(seconds=run_cfg.cooldown_seconds))
+            trips = self._cooldown_trips(bird_id) + 1
+            self.store.kv_set(f"cooldown_trips:{bird_id}", str(trips))
+            base = max(1, int(run_cfg.cooldown_seconds))
+            seconds = min(base * (2 ** (trips - 1)), base * 8)
+            until = (datetime.now(UTC) + timedelta(seconds=seconds))
             self.store.kv_set(f"cooldown:{bird_id}", until.isoformat())
             updates["state"] = "cooldown"
+            why_text = why or reason or "no progress"
             await self._event("degeneration", bird_id, score=round(score, 3),
-                              reason=why or reason, cooldown_until=until.isoformat())
+                              reason=why_text, cooldown_until=until.isoformat(),
+                              cooldown_seconds=seconds, trips=trips)
+            notice = (f"[{bcfg.display_name() if bcfg else bird_id}] is taking a cooldown for "
+                      f"{_human_span(seconds)} (degeneracy {score:.2f}: {why_text}). It will "
+                      f"rejoin automatically at {until.strftime('%H:%M')} UTC, or sooner with "
+                      f"`!resume {bird_id}` / `!clear {bird_id}`.")
+            await self._post_system(channel, notice)
         await self._set_state(bird_id, **updates)
         await self._event("activation", bird_id, outcome=res.outcome, turns=res.turns,
                           tool_calls=res.tool_calls, tokens=res.usage.total(),
@@ -379,13 +422,26 @@ class AgentRunner:
         if self.hooks.post_message and res.messages:
             pass
 
+    def _cooldown_trips(self, bird_id: str) -> int:
+        try:
+            return int(self.store.kv_get(f"cooldown_trips:{bird_id}") or 0)
+        except (TypeError, ValueError):
+            return 0
+
     async def _post_system(self, channel: str, text: str) -> Message | None:
+        """Post a roost notice (author_type `system`) to the room."""
+        if self.hooks.post_system is not None:
+            try:
+                return await self.hooks.post_system(text, channel)
+            except Exception:
+                log.exception("post_system hook failed")
+                return None
         if self.hooks.post_message is None:
             return None
         try:
             return await self.hooks.post_message(channel=channel, author_type="system",
                                                  author_id="system", author_name="roost",
-                                                 text=text, mentions=[], trigger="budget", meta={})
+                                                 text=text, mentions=[], trigger="system", meta={})
         except Exception:
             log.exception("post system hook failed")
             return None

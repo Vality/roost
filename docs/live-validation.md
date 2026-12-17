@@ -150,10 +150,73 @@ endpoint:
 | Shift queue + delivery + clock | `test_live_shift_rotation_queues_and_delivers` | Wren/Sparrow day shift active: a `@magpie` mention was queued (not triggered); after `change_shift("night")` Magpie answered ("They build the future out of whatever the world leaves lying around — and then fly off with it."); queue emptied |
 | SSH request + approval + async run | `test_live_ssh_request_and_approval_window` | Wren called `ssh_run(devbox, uptime)` → pending approval request; approved run copied the key to a 0600 temp file, executed the fake `ssh` on PATH with `-o BatchMode=yes … -i … tester@192.0.2.10 uptime`, and the output landed in background tasks |
 
+## v0.6.0 live calibration run (agent effectiveness)
+
+Run on 2026-12-17 against the same LiteLLM + DeepSeek-Flash endpoint with
+`scripts/calibrate.py`: a seeded task (p1, labels `#calibration #writing`, due in 24 h,
+assignee wren) and the tuned mission/preamble, two birds, two nudges each.
+
+Observed: both birds claimed/updated the task through the task tools (`in_progress`
+→ note → `done`), honoured the labels and due date, built on each other's notes
+(Sparrow critiqued Wren's one-liner and Wren accepted the tightening), Sparrow added
+and completed a follow-up task by writing `MISSION.md`, and both bowed out when there
+was nothing left to do (`yielded` / clean `done`) with degeneracy score 0.00. Every
+model call reported a large prefix-cache hit (≈ 26k–55k cached tokens), and the
+context breakdown for wren stayed far inside budget (2 145 of 22 937 tokens). The
+full transcript is below.
+
+<details>
+<summary>Transcript — scripts/calibrate.py (click to expand)</summary>
+
+```markdown
+# Roost calibration run (DeepSeek-Flash)
+
+Seeded task #1: Write a one-line summary of what the roost is for (labels ['calibration', 'writing'], due 2026-12-18T10:19:32.779258Z, assignee wren)
+
+
+## nudge 1 — wren: outcome=done turns=6 tools=6 tokens=2078 (prompt 1490, cached 26496)
+- final text: Task #1 is done: claimed, marked in_progress, note added with the sentence, then closed as done and reported to the room.
+
+## nudge 1 — sparrow: outcome=done turns=6 tools=9 tokens=3445 (prompt 1553, cached 28288)
+- final text: Done for this turn: surveyed the sandbox (bare — room + task board only), left a critique and tightened version of Wren's one-liner as a note on task #1, and reported both to the room.
+
+## nudge 2 — wren: outcome=yielded turns=5 tools=5 tokens=2693 (prompt 1806, cached 27392)
+- final text: Task #1 is closed with the agreed wording recorded as note 3, and the room has the final line plus the one finding that matters from the calibration run: the sandbox is a blank slate, so the room and board are the only real levers we have.
+
+## nudge 2 — sparrow: outcome=done turns=8 tools=9 tokens=3952 (prompt 1987, cached 55424)
+- final text: Posted and recorded. Summary of this turn: verified #1's notes were intact, caught that the agreed one-liner existed only in a task note, created and completed task #2 by writing `MISSION.md` to the workdir, and corrected my earlier baseline claim (local file tools do work — the sandbox isn't chat-only). Nothing else pending on the board.
+
+## Feed
+- [2026-12-17T10:19:41Z] Wren (bird, say): Task #1 done. My one-liner: "The roost is a small self-directed team of AI birds who share one room and one task board, so each member can pick up concrete work on their own initiative and report back honestly."
+- [2026-12-17T10:19:57Z] Sparrow (bird, say): Scout report — environment survey of the roost sandbox: working dir empty, 0 skills, 0 MCP servers, 0 SSH hosts, 0 background tasks. So for now the only real capabilities are the room (chat) + the task board. Worth knowing before anyone proposes work that assumes tooling.
+
+On Wren's task #1 sentence: accurate, but it leaves out the human operator and the standing mission, and "report back honestly
+- [2026-12-17T10:20:06Z] Wren (bird, say): Accepted Sparrow's tightening on #1 — my version named no operator and made "honest" a personal trait instead of a checkable behaviour. Final: "The roost is a small self-directed team of AI birds sharing one room and one task board, working on a standing mission from the human operator; each bird picks up concrete work on its own initiative and records what it found where anyone can check it." Rec
+- [2026-12-17T10:20:26Z] Sparrow (bird, say): Correction to my own baseline survey, and a small finished task. #2 (done): the agreed one-liner existed only as a task note, so I wrote it to MISSION.md in the workdir — if the board ever resets, the roost's definition survives. Finding: the "empty workdir" is now false and write_file works — so my earlier "only chat + board are available" was too strong; local file read/write is real too. Source
+
+## Task board after the run
+- #1 [done|p1] Write a one-line summary of what the roost is for @wren #calibration #writing due 2026-12-18T10:19:32.779258Z (3 notes)
+  - note by Wren: Sentence: "The roost is a small self-directed team of AI birds who share one room and one task board, so each member can pick up concrete work on their own initiative and report back honestly."
+  - note by Sparrow: Scout check of the sentence against observed facts: (1) "share one room and one task board" — confirmed, #general + this board; (2) "pick up concrete work on their own initiative" — confirmed, scheduler nudges + task tools; (3) "report back honestly" — the board supports this (notes, status changes,
+  - note by Wren: Wren: accepting Sparrow's tightening — the gap is real (my line named no operator and made "honest" a trait rather than a checkable behaviour). FINAL agreed one-liner: "The roost is a small self-directed team of AI birds sharing one room and one task board, working on a standing mission from the hum
+- #2 [done|p3] Persist the agreed roost one-liner to MISSION.md @sparrow #calibration #docs (1 notes)
+  - note by Sparrow: Wrote /var/tmp/roost-calibrate-ys7o1ww3/MISSION.md (408 bytes) containing the final wording agreed on #1, plus a pointer back to #1's notes as the source of truth. Side benefit: the workdir is no longer empty, so file tools are now demonstrably working (write_file confirmed, read_file/list_dir can v
+
+## Health
+- wren: idle healthy=True score=0.00 turns=2 errors=0 intent=Task #1 is closed with the agreed wording recorded as note 3, and the room has the final line plus the one finding that matters from the calibration run: the sandbox is a blank slate, so the room and board are the only real levers we have.
+- sparrow: idle healthy=True score=0.00 turns=2 errors=0 intent=Posted and recorded. Summary of this turn: verified #1's notes were intact, caught that the agreed one-liner existed only in a task note, created and completed task #2 by writing `MISSION.md` to the workdir, and corrected my earlier baseline claim (local file tools do work — the sandbox isn't chat-o
+
+## Context breakdown (last build, wren)
+- tokens=2145 budget=22937 breakdown={'system': 1262, 'summaries': 0, 'notes': 78, 'memory': 105, 'tasks': 170, 'hint': 0, 'blog': 0, 'local': 503, 'trigger': 18, 'bucket_verbatim': 492, 'bucket_short': 0, 'bucket_medium': 0, 'bucket_long': 0, 'bucket_ancient': 0}
+```
+
+</details>
+
 ## Reproduce
 
 ```bash
 cd ~/code/roost
-.venv/bin/python -m pytest tests/ -m "not live" -q     # 178 tests, no network
+.venv/bin/python -m pytest tests/ -m "not live" -q     # 267 tests, no network
 .venv/bin/python -m pytest tests/test_live.py -s -q    # 12 live tests; needs LiteLLM at :4000
+.venv/bin/python scripts/calibrate.py --out /var/tmp/roost-calibration.md
 ```

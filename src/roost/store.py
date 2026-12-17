@@ -148,7 +148,9 @@ CREATE TABLE IF NOT EXISTS tasks (
     created_by TEXT NOT NULL DEFAULT 'operator',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    done_at TEXT
+    done_at TEXT,
+    due_at TEXT,
+    labels TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
 CREATE INDEX IF NOT EXISTS idx_tasks_channel ON tasks(channel);
@@ -179,11 +181,28 @@ class Store:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA synchronous=NORMAL")
             self._conn.executescript(SCHEMA)
+            self._migrate_locked()
             self._conn.commit()
 
     def close(self) -> None:
         with self._lock:
             self._conn.close()
+
+    def _migrate_locked(self) -> None:
+        """Additive column migrations for stores created by an older schema.
+
+        `CREATE TABLE IF NOT EXISTS` does not add new columns to an existing table, so
+        each column added after 0.1.x is listed here and added with ALTER TABLE when
+        missing. Never drops or rewrites data.
+        """
+        wanted = {
+            "tasks": [("due_at", "TEXT"), ("labels", "TEXT NOT NULL DEFAULT '[]'")],
+        }
+        for table, columns in wanted.items():
+            have = {r["name"] for r in self._conn.execute(f"PRAGMA table_info({table})")}
+            for name, decl in columns:
+                if name not in have:
+                    self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
 
     # --- low-level -------------------------------------------------------------------
 
@@ -556,9 +575,10 @@ class Store:
     def add_task(self, task: Task) -> Task:
         cur = self._exec(
             "INSERT INTO tasks(title,description,status,priority,channel,assignee,created_by,"
-            "created_at,updated_at,done_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            "created_at,updated_at,done_at,due_at,labels) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
             (task.title, task.description, task.status, task.priority, task.channel, task.assignee,
-             task.created_by, task.created_at, task.updated_at, task.done_at),
+             task.created_by, task.created_at, task.updated_at, task.done_at,
+             task.due_at, json.dumps(list(task.labels or []))),
         )
         task.id = cur.lastrowid
         return task
@@ -566,17 +586,21 @@ class Store:
     def _row_to_task(self, r: sqlite3.Row, with_notes: bool = True) -> Task:
         from .models import Task as _Task
         notes = self.list_task_notes(r["id"]) if with_notes else []
+        try:
+            labels = json.loads(r["labels"] or "[]")
+        except Exception:
+            labels = []
         return _Task(id=r["id"], title=r["title"], description=r["description"], status=r["status"],
                      priority=r["priority"], channel=r["channel"], assignee=r["assignee"],
                      created_by=r["created_by"], created_at=r["created_at"], updated_at=r["updated_at"],
-                     done_at=r["done_at"], notes=notes)
+                     done_at=r["done_at"], due_at=r["due_at"], labels=labels, notes=notes)
 
     def get_task(self, task_id: int) -> Task | None:
         rows = self._query("SELECT * FROM tasks WHERE id=?", (task_id,))
         return self._row_to_task(rows[0]) if rows else None
 
     def list_tasks(self, status: str | None = None, channel: str | None = None,
-                   assignee: str | None = None) -> list[Task]:
+                   assignee: str | None = None, label: str | None = None) -> list[Task]:
         sql = "SELECT * FROM tasks WHERE 1=1"
         params: list[Any] = []
         if status and status != "all":
@@ -588,18 +612,25 @@ class Store:
         if assignee:
             sql += " AND assignee=?"
             params.append(assignee)
-        # open work first, by priority then id
+        # open work first, by priority, then nearest due date (no due date last), then id
         sql += (" ORDER BY CASE status WHEN 'in_progress' THEN 0 WHEN 'todo' THEN 1 "
-                "WHEN 'blocked' THEN 2 WHEN 'done' THEN 3 ELSE 4 END, priority ASC, id ASC")
-        return [self._row_to_task(r) for r in self._query(sql, params)]
+                "WHEN 'blocked' THEN 2 WHEN 'done' THEN 3 ELSE 4 END, priority ASC, "
+                "CASE WHEN due_at IS NULL OR due_at='' THEN 1 ELSE 0 END, due_at ASC, id ASC")
+        rows = [self._row_to_task(r) for r in self._query(sql, params)]
+        if label:
+            want = label.lower()
+            rows = [t for t in rows if want in {x.lower() for x in t.labels}]
+        return rows
 
     def update_task(self, task_id: int, **fields: Any) -> Task | None:
         allowed = {"title", "description", "status", "priority", "channel", "assignee",
-                   "updated_at", "done_at"}
+                   "updated_at", "done_at", "due_at", "labels"}
         sets, vals = [], []
         for k, v in fields.items():
             if k not in allowed:
                 raise ValueError(f"unknown task field {k}")
+            if k == "labels":
+                v = json.dumps(list(v or []))
             sets.append(f"{k}=?")
             vals.append(v)
         if not sets:

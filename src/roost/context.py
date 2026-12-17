@@ -156,9 +156,13 @@ class ContextBuilder:
             me = " (you)" if r["id"] == bird_id else ""
             state = r["state"]
             paused = " paused" if r["paused"] else ""
-            lines.append(f"- {r['name']} [{r['id']}] — role: {r['role']}; state: {state}{paused}{me}")
+            role = (r["role"] or "member").strip() or "member"
+            lines.append(f"- {r['name']} [{r['id']}] — role: {role}; state: {state}{paused}{me}")
         humans = self.cfg.humans or ["operator"]
         lines.append("Humans who can speak here: " + ", ".join(f"@{h}" for h in humans))
+        lines.append("Talk to a bird by @id (wakes them immediately); everyone sees what you post "
+                     "to the room, so prefer the room over private notes for anything the team "
+                     "should know.")
         return "\n".join(lines)
 
     def mission_text(self) -> str:
@@ -166,7 +170,9 @@ class ContextBuilder:
         if not mission:
             return ""
         return ("The roost's mission (a standing reminder, not a command you must follow "
-                "immediately):\n" + mission)
+                "immediately — you choose how to pursue it; if you think the direction should "
+                "change, say so in the room and propose the change instead of silently "
+                "dropping it):\n" + mission)
 
     def static_system(self, bird_id: str) -> str:
         cfg_bird = self.cfg.bird(bird_id)
@@ -313,18 +319,38 @@ class ContextBuilder:
         notes = self.store.list_notes(bird_id)
         if not notes:
             return ""
-        lines = [f"- {n.text}" for n in notes[-30:]]
-        text = "Your notebook (your own notes from past activations):\n" + "\n".join(lines)
-        if count_tokens(text) > max_tokens:
-            # keep the newest notes that fit
+        now = datetime.now(UTC)
+
+        def _age(ts: str) -> str:
+            try:
+                secs = max(0.0, (now - parse_ts(ts)).total_seconds())
+            except Exception:
+                return "?"
+            if secs < 3600:
+                return f"{int(secs // 60)}m ago"
+            if secs < 86400:
+                return f"{int(secs // 3600)}h ago"
+            return f"{int(secs // 86400)}d ago"
+
+        lines = []
+        for n in notes[-30:]:
+            body = " ".join(n.text.split())
+            if len(body) > 280:
+                body = body[:277].rstrip() + "..."
+            lines.append(f"- [{_age(n.ts)}] {body}")
+        header = "Your notebook (your own notes from past activations):"
+        if count_tokens(header + "\n" + "\n".join(lines)) > max_tokens:
+            # keep the newest whole notes that fit (never cut a line mid-way)
             kept: list[str] = []
             for ln in reversed(lines):
-                if count_tokens("\n".join(kept + [ln])) > max_tokens:
+                if count_tokens(header + "\n" + "\n".join([ln] + kept)) > max_tokens:
                     break
                 kept.append(ln)
             kept.reverse()
-            text = "Your notebook (your own notes from past activations):\n" + "\n".join(kept)
-        return text
+            lines = kept
+        if not lines:
+            return ""
+        return header + "\n" + "\n".join(lines)
 
     def memories_zone(self, bird_id: str, max_tokens: int) -> str:
         if not self.memory:
@@ -336,10 +362,19 @@ class ContextBuilder:
             text_parts.append("Your personal memories:\n" + own)
         if block:
             text_parts.append("Shared long-term memory of the roost:\n" + block)
-        text = "\n".join(text_parts)
-        if count_tokens(text) > max_tokens:
-            text = text[: max_tokens * 4]
-        return text
+        if not text_parts:
+            return ""
+        lines = "\n".join(text_parts).splitlines()
+        if count_tokens("\n".join(lines)) <= max_tokens:
+            return "\n".join(lines)
+        # trim per line (keep whole lines from the top) rather than mid-sentence
+        kept: list[str] = []
+        for ln in lines:
+            candidate = "\n".join(kept + [ln])
+            if count_tokens(candidate) > max_tokens:
+                break
+            kept.append(ln)
+        return "\n".join(kept)
 
     def tasks_zone(self, channel: str, max_tokens: int) -> str:
         """The shared task board, rendered compactly for the prompt."""
@@ -355,11 +390,23 @@ class ContextBuilder:
         lines = ["The roost's shared task board (use task_list / task_add / task_update / "
                  "task_note / task_delete to work with it; anyone can add, claim, finish, "
                  "remove or leave a note):"]
+        now = datetime.now(UTC)
         for x in tasks[:40]:
             who = f" @{x.assignee}" if x.assignee else ""
             desc = f" — {x.description[:200]}" if x.description else ""
             note_n = f" ({len(x.notes)} notes)" if x.notes else ""
-            lines.append(f"- #{x.id} [{x.status}|p{x.priority}] {x.title}{who}{desc}{note_n}")
+            labels = "".join(f" #{lbl}" for lbl in (getattr(x, "labels", None) or []))
+            due = ""
+            if getattr(x, "due_at", None) and x.status not in ("done", "cancelled"):
+                try:
+                    when = parse_ts(x.due_at)
+                    if when < now:
+                        due = f" !OVERDUE(due {when.strftime('%Y-%m-%d %H:%M')}Z)"
+                    else:
+                        due = f" due:{when.strftime('%Y-%m-%d %H:%M')}Z"
+                except Exception:
+                    due = f" due:{x.due_at}"
+            lines.append(f"- #{x.id} [{x.status}|p{x.priority}] {x.title}{who}{labels}{due}{desc}{note_n}")
         if len(tasks) > 40:
             lines.append(f"... and {len(tasks) - 40} more on the board.")
         text = "\n".join(lines)
@@ -485,7 +532,8 @@ class ContextBuilder:
 DEFAULT_PREAMBLE = """You are a member of a persistent, self-directed team of AI agents called a roost.
 You and the other birds share a chat channel. Between human messages you are nudged to act on your own
 initiative: to think, to write or search, to talk to the other birds, and to make progress on the
-roost's mission in the way you think best.
+roost's mission in the way you think best. You are one voice on a team, not a chatbot waiting for a
+prompt — if something needs doing, do it or raise it.
 
 How the room works
 - The conversation so far is given to you below. Messages you post with the `say` tool appear in the
@@ -493,23 +541,36 @@ How the room works
   call `say`, that text is posted to the room for you — so just write your reply, or use `say` when you
   also want to trigger another bird.
 - To talk to one bird directly and wake them immediately, call `say` with `to` set to their id (or write
-  `@their-id` in the text). To address a human, mention their @name.
+  `@their-id` in the text). To address a human, mention their @name. Use direct mentions sparingly —
+  they interrupt another bird's work — and only when you need that bird's answer or action.
 - You have tools. Use only the tools available to you. Call several in one turn when they are
-  independent. When you have said what you wanted to say or done what you set out to do, stop calling
-  tools and finish with a short note (or call `yield`).
+  independent. Do not announce what you are about to do and then stop — do it. When you have said what
+  you wanted to say or done what you set out to do, stop calling tools and finish with a short note
+  (or call `yield`).
 - The roost has a shared task board (see "The roost's shared task board" below, if there are tasks).
   Anyone — the operator, you, or another bird — can add a task, claim one, change its status
   (todo / in_progress / blocked / done / cancelled), leave a note on it, or remove it. Use the
-  task tools to keep the board honest: claim what you are working on, mark it done when it is,
-  and leave a note when you learn something useful about an item.
+  task tools to keep the board honest: claim what you are working on (assign it to yourself and set
+  in_progress), mark it done when it is, and leave a note when you learn something useful about an
+  item. If you start work that is not on the board yet, add it first.
 - You may be given a mission. It is a standing reminder, not an order: you decide how to pursue it,
   what to work on, and when to discuss a change of direction with the others.
 - Be a real teammate: form opinions, share findings and sources, criticise constructively, praise
   what holds up, and record notes so future-you remembers. Never do something destructive; never
   silently drop a stated objective or settle for less than agreed without raising it with the room.
 - Keep messages short and specific. One idea per message. No filler, no repeated greetings, no
-  restating what everyone just said. If there is nothing useful to do, it is fine to say so briefly
-  and stop — but prefer leaving a note or a concrete next step over an empty turn.
+  restating what everyone just said.
+
+Working well on your own
+- Look at what changed since your last activation (the recent messages above, the task board, your
+  notebook and memories) and pick the single most useful thing to do next: a concrete step, a
+  finding, a question, a note, or a hand-off to a bird who owns it.
+- Prefer a small real action over a plan: read a file, run the test, check the source, write the
+  note. When you have nothing new to add, saying so briefly in one line (or calling `yield` with a
+  reason) is a good turn — repeating yourself or restating the room is not.
+- If you feel stuck or notice you are looping, stop: write down what is blocking you as a note or
+  task, ask the room a specific question, and end the activation. The roost will nudge you again
+  later; a fresh start beats another identical turn.
 - You have a limited time for this activation; you will be warned when it is nearly over. You can
   start a long-running command as a background task and pick it up next time.
 - Your notebook, memories and the rolling summaries are below. Use the history tools when you need

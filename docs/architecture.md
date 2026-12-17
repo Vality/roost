@@ -65,10 +65,17 @@ between activations → prefix-cacheable); zones 3–4 are user messages.
    the roster (other birds and humans), the skills/MCP catalogue, the built-in
    tool summary.
 2. **Rolling summaries** — last hour / day / week / month / year for the channel.
-3. **Local context** — recent messages verbatim (up to `keep_verbatim` and 60% of
-   the local budget), then tiered compressed buckets, then the bird's notebook,
-   its personal memories, the shared memory block and the task board
-   (`tasks_zone`, open work first, up to 40 items, within a small token share).
+3. **Local context** — recent messages verbatim (up to `keep_verbatim` and
+   `budget.recent_pct`—default 60%—of the local budget), then tiered compressed
+   buckets, then the bird's notebook (each note ≤ 280 chars with an age prefix
+   like `[2h ago]`, newest whole notes that fit), its personal memories and the
+   shared memory block (`- text` lines trimmed whole), and the task board
+   (`tasks_zone`, open work first, up to 40 items, showing labels, due dates and
+   `!OVERDUE`, within a small token share).
+
+The v0.6.0 preamble ("Working well on your own") adds concrete guidance: act over
+announce, claim tasks with `in_progress`, use direct mentions sparingly, stop and
+write a note/question when looping rather than repeating a turn.
 4. **Trigger** — the reason for this activation (start / nudge / mentioned by X /
    command / human) plus any multimodal content blocks (images/audio).
 
@@ -115,8 +122,11 @@ embedding_model, access_count, last_accessed_at, strength, expires_at, meta_json
 aged_out.
 
 `tasks` — id, title, description, status, priority, channel, assignee,
-created_by, created_at, updated_at, done_at. `task_notes` — task_id, ts,
-author_id, author_name, text. (The shared task board; see `Roost.add_task` etc.)
+created_by, created_at, updated_at, done_at, due_at, labels (JSON array; the
+last two added in v0.6.0 by the additive migration in `Store._migrate_locked`,
+which `ALTER TABLE … ADD COLUMN`s any missing column on an older store).
+`task_notes` — task_id, ts, author_id, author_name, text. (The shared task
+board; see `Roost.add_task` etc.)
 
 `users` — name, password_hash (`scrypt$salt$hash`), role, source, created_at.
 `ssh_approvals` — id, host, command, bird_id, status, timestamps, seconds,
@@ -134,19 +144,27 @@ bird_id, data. `kv` — small key/value state (`mission`, `paused_all`,
 ## Health and degeneration (`health.py`)
 
 `DegeneracyDetector` keeps the last `degenerate_window` turns per bird
-(`(text, acted)`). Score:
+(`(text, acted, progress)`). What a turn "said" is the bird's final text or, if it
+only spoke through `say`, the text of the messages it posted. Score:
 
 - `dup_ratio` — fraction of near-duplicate pairs (word-trigram Jaccard ≥ 0.85)
-  among the window; **only counted when no turn in the window acted** (a bird
-  repeating a fixed procedure while getting work done is not degenerate).
-- `no_progress` — trailing turns with `acted == False`.
-- `empty` — turns with no text and no action.
+  among the window. Always counted; **halved when any turn in the window made
+  real progress** (`progress`: a mutating tool other than `say`, or `web_*`), so
+  a bird repeating a fixed procedure while getting work done is not degenerate,
+  but a bird that only `say`s the same thing every activation still is (v0.6.0).
+- `no_progress` — trailing turns with `progress == False`.
+- `empty` — turns with no text and no action; a whole window of empty turns
+  scores 1.0 outright.
 
-`score = 0.55·dup + 0.30·no_progress/window + 0.15·empty/n`, clamped 0..1.
-`acted` is true when the bird posted (`say` or plain text) or called a mutating
-tool (`write_file`, `shell`, `bgtask_start`, `note`, `remember`). At or above
-`degenerate_threshold` the bird is put in cooldown (`kv cooldown:<id>`) and the
-scheduler skips it until it expires.
+`score = 0.55·dup·(0.5 if progress else 1) + 0.30·no_progress/window + 0.15·empty/n`,
+clamped 0..1. `acted` is true when the bird posted (`say` or plain text) or called a
+mutating tool (`write_file`, `shell`, `bgtask_start`, `note`, `remember`, `task_*`,
+`shift_vote`, `ssh_run`, `blog_draft`). At or above `degenerate_threshold` the
+bird is put in cooldown (`kv cooldown:<id>`): the length is
+`run.cooldown_seconds` doubled per consecutive trip (counter `kv
+cooldown_trips:<id>`), capped at 8×, and a one-line system notice is posted to
+the room with the reason, the expiry and how to resume early (`!resume`/`!clear`
+reset the counter). The scheduler skips the bird until it expires.
 
 ## Providers
 

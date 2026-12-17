@@ -1,5 +1,53 @@
 # Changelog
 
+## [0.6.0] — 2026-12-17
+
+### Changed — agent effectiveness
+
+- **Prompt tuning** — the default preamble gains a "Working well on your own" section
+  (act rather than announce, claim tasks with `in_progress`, use direct mentions
+  sparingly, stop and write a note/question when looping); the roster explains that
+  `@id` wakes a bird and the room is shared; the mission text frames direction changes
+  as something to propose rather than silently drop; the nudge prompt prefers one
+  concrete action or finding over a plan.
+- **Shift clock** — every trigger prompt's shift line now says whether the bird is on
+  or off shift and that off-shift inputs are queued until its shift starts.
+- **Degeneracy detector** — repetition always counts (halved only when real progress —
+  a mutating tool other than `say`, or `web_*` — was made in the window), so a bird that
+  only `say`s the same thing every activation trips it; say-only turns are scored on
+  the posted text; a whole window of empty turns scores 1.0.
+- **Cooldown UX** — cooldowns back off exponentially on consecutive trips (base
+  `run.cooldown_seconds`, doubling, capped at 8×); a one-line roost notice is posted to
+  the room with the reason, the expiry and how to resume early; `!resume`/`!clear`
+  reset the trip counter.
+- **Run modes** — a mode set with `!mode` / `POST /api/mode` persists across restarts
+  and resets the rotation on change; a bird whose activation is running reports `busy`
+  instead of blocking `alternating`/`time_blocked`; the first nudge of each
+  `time_blocked` block always fires; `scheduler.next_due_in` (and
+  `block_seconds_left`) are exposed in status.
+- **Memory / notes / summaries** — recall keyword overlap on word tokens only with
+  deterministic tie-breaking (stronger, more important, newer first); memory prompt
+  block without numeric scores and trimmed whole lines; notebook notes capped at 280
+  chars with an age prefix (`[2h ago]`) and whole-line trimming; extractive summaries
+  skip punctuation-only and consecutive near-duplicate lines and keep 40 % head / 60 %
+  tail on overflow.
+
+### Added — task board QOL
+
+- **Due dates** (`due_at`, ISO or a relative offset like `3d`, `12h`, `2w`) and
+  **labels** (`labels`, free-form tags) on tasks: `!task add … due:2d #bug`,
+  `!task due <id> <when|none>`, `!task label <id> <labels…|none>`, `task_add` /
+  `task_update` tools, `POST`/`PATCH /api/tasks`, `GET /api/tasks?label=`. Listings and
+  the prompt task board show `due:…` and `!OVERDUE` for open overdue tasks, and sort
+  open work by status, priority, then nearest due date.
+- **Store migration** — additive `ALTER TABLE` migration for the two new task columns,
+  so a store created by an earlier version upgrades in place.
+
+### Tooling
+
+- `scripts/calibrate.py` — live calibration run against DeepSeek-Flash with a seeded
+  task, two birds, a transcript and a context breakdown.
+
 ## [0.5.0] — 2026-12-17
 
 ### Added

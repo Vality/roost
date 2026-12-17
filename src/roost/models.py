@@ -251,6 +251,8 @@ class Task:
     created_at: str = field(default_factory=utcnow)
     updated_at: str = field(default_factory=utcnow)
     done_at: str | None = None
+    due_at: str | None = None  # ISO timestamp, optional (v0.6.0)
+    labels: list[str] = field(default_factory=list)  # free-form labels (v0.6.0)
     notes: list[dict[str, Any]] = field(default_factory=list)
 
 

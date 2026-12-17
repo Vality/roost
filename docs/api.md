@@ -51,7 +51,7 @@ for `HTTPException`, a list of field errors for 422). `429` responses also carry
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/api/health` | `{"ok", "running", "mode", "paused_all", "birds":[{bird_id,state,healthy,score,reason,last_active_at,intent,turn_count,error_count,cooldown_until}]}` |
-| GET | `/api/roost` | room summary: name, mission, mode, running, paused_all, scheduler status, channels, birds (full info), counts |
+| GET | `/api/roost` | room summary: name, mission, mode, running, paused_all, scheduler status (`next_due_in`, `block_seconds_left` in `time_blocked`, `rr_index`), channels, birds (full info), counts |
 | GET | `/` | small self-contained HTML status page (birds + health + live feed + task board + shifts/vote + SSH approvals + blog preview links; polls the API) |
 
 ## Birds
@@ -95,10 +95,10 @@ mcp, tools`.
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/api/tasks` | query `status` (or `all`), `channel`, `assignee` → `{"tasks":[…]}`, open work first |
-| POST | `/api/tasks` | body `{"title","description"?,"channel"?,"priority"?,"assignee"?}` → `{"ok","task"}`; 400 for an empty title |
+| GET | `/api/tasks` | query `status` (or `all`), `channel`, `assignee`, `label` → `{"tasks":[…]}`, open work first, then priority, then nearest due date |
+| POST | `/api/tasks` | body `{"title","description"?,"channel"?,"priority"?,"assignee"?,"due_at"?,"labels"?}` → `{"ok","task"}`; 400 for an empty title or an unparseable due date. `due_at` accepts an ISO timestamp or a relative offset (`3d`, `12h`, `2w`); `labels` is a list or a comma/space-separated string |
 | GET | `/api/tasks/{id}` | one task with its notes; 404 if unknown |
-| POST/PATCH | `/api/tasks/{id}` | any of `title, description, status, priority, assignee` (assignee `null`/`"none"` unassigns) → `{"ok","task"}`; 400 for a bad status or unknown assignee |
+| POST/PATCH | `/api/tasks/{id}` | any of `title, description, status, priority, assignee, due_at, labels` (assignee `null`/`"none"` unassigns; `due_at: ""` or `"none"` clears the due date) → `{"ok","task"}`; 400 for a bad status, due date or unknown assignee |
 | DELETE | `/api/tasks/{id}` | remove a task → `{"ok": true}`; 404 if unknown |
 | POST | `/api/tasks/{id}/notes` | body `{"text"}` → `{"ok","note"}` |
 

@@ -446,7 +446,8 @@ async def _tool_shell(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     if b is not None and not b.permissions.get("shell", True):
         return ToolResult(ok=False, error="shell is disabled for this bird by its permissions")
     # (the classifier gate is applied centrally in ToolRegistry.execute via gate_tools)
-    res = await sb.run(cmd, cwd=args.get("cwd") or ctx.cwd(), timeout=args.get("timeout"))
+    bird_user = getattr(b, "os_user", None) if b is not None else None
+    res = await sb.run(cmd, cwd=args.get("cwd") or ctx.cwd(), timeout=args.get("timeout"), os_user=bird_user)
     content = ""
     if res.stdout:
         content += res.stdout
@@ -659,8 +660,9 @@ async def _tool_bgtask_start(ctx: ToolContext, args: dict[str, Any]) -> ToolResu
 
     row = store.add_bgtask(BackgroundTask(bird_id=ctx.bird_id, channel=ctx.channel, command=cmd,
                                           pid=None, status="running"))
+    bird_user = getattr(b, "os_user", None) if b is not None else None
     pid = await sb.start_background(cmd, cwd=args.get("cwd") or ctx.cwd(),
-                                    on_exit=on_exit) if sb else None
+                                    on_exit=on_exit, os_user=bird_user) if sb else None
     store.update_bgtask(row.id, pid=pid)
     return ToolResult(ok=True, content=f"started background task #{row.id} (pid {pid})",
                       data={"task_id": row.id, "pid": pid})

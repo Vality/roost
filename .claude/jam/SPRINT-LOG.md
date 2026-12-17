@@ -6,7 +6,7 @@ items, reassessment notes) are appended below the table after each sprint.
 | Sprint | Version | Tag | Date | Theme | Status | Tests | Live |
 |---|---|---|---|---|---|---|---|
 | 1 | v0.3.0 | `v0.3.0` | 2026-12-17 | Hardening pass | done | 203 passed | 12/12 passed |
-| 2 | v0.4.0 | `v0.4.0` | | Sandbox & deployment | planned | | |
+| 2 | v0.4.0 | `v0.4.0` | 2026-12-17 | Sandbox & deployment | done | 212 passed | health/unit check |
 | 3 | v0.5.0 | `v0.5.0` | | Client surfaces & QOL | planned | | |
 | 4 | v0.6.0 | `v0.6.0` | | Agent effectiveness | planned | | |
 | 5 | v0.7.0 | `v0.7.0` | | Extensibility & ecosystems | planned | | |

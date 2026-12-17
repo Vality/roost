@@ -141,6 +141,7 @@ class BirdConfig:
     name: str
     role: str
     prompt: str
+    os_user: str | None = None
     channel: str = "general"
     model: str | None = None  # None -> room default
     thinking: str = "off"

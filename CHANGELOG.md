@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.4.0] — 2026-12-17
+
+### Added
+
+- **Sandbox `user` profile** — shell/bgtask commands run as a dedicated OS account
+  (`sandbox.user`, overridden per bird with `os_user`) via `sudo -n -u <account>`.
+- **Sandbox `desktop` profile** — the `user` profile wrapped in a virtual X display
+  (`xvfb-run -a -s "-screen 0 <desktop_screen>"`); exposes x11vnc on localhost when
+  installed (`desktop_vnc`, `desktop_vnc_port`).
+- **`roost install-service`** — writes `~/.config/systemd/user/<name>.service` pointing at
+  this venv's `roost` and the absolute config path, runs `daemon-reload`, and with
+  `--enable` enables + starts it. Keeps the venv interpreter path (does not resolve the
+  symlink to `/usr/bin`).
+- **`roost doctor`** now reports `sandbox_effective_profile`, sandbox tool availability
+  (`sudo`, `xvfb-run`, `Xvfb`, `x11vnc`, `systemctl`) and `service.{unit_path,installed}`.
+- Deployed and verified the user unit on this box (`~/.config/roost/roost.yaml`, env file
+  `~/.config/roost/env` with `ROOST_TOKEN`); unit enabled and running, birds paused.
+
+### Docs
+
+- `docs/user.md` documents `user`/`desktop` profiles and `bird.os_user`.
+- `docs/deploy.md` documents `install-service`; README notes the nspawn fallback.
+
 ## [0.3.0] — 2026-12-17
 
 ### Security (hardening pass)

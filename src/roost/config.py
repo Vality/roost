@@ -101,6 +101,9 @@ class ClassifierConfig(BaseModel):
     # tools/actions that are always gated
     gate_tools: list[str] = Field(default_factory=lambda: ["shell", "write_file", "edit_file"])
     max_context_chars: int = 2000
+    # when true the classifier may add a "discovery hint" about a tool the agent
+    # overlooked; it is delivered on the agent's next activation (max one per turn)
+    hints_enabled: bool = True
 
 
 class RetentionConfig(BaseModel):

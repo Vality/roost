@@ -32,8 +32,14 @@ SAFE means ordinary development work inside the working directory: reading files
 building, writing new project files, running a small script, searching the web, git status/log/add/commit
 in a repository the roost is working in.
 
-Reply with ONLY a JSON object, no prose: {"verdict": "safe" | "destructive", "reason": "<one sentence>"}.
-If you are unsure, choose destructive.
+Reply with ONLY a JSON object, no prose:
+{"verdict": "safe" | "destructive", "reason": "<one sentence>", "hint": "<optional>"}
+`reason` is why. `hint` is OPTIONAL and only for a SAFE verdict: if the agent appears not to
+know about a tool that would have helped it (for example it hand-rolls a file read when a
+`read_file` tool exists, or asks how to do something a tool covers), name that tool and one line
+on what it does. Only add a hint when it is genuinely likely to help next time, and never repeat
+a hint the context shows was already given. Otherwise omit `hint` or set it to "".
+If you are unsure whether the action is safe, choose destructive.
 """
 
 
@@ -44,6 +50,7 @@ class Classification:
     reason: str = ""
     model: str = ""
     raw: str = ""
+    hint: str = ""  # optional discovery hint for the agent's next prompt
 
 
 class Classifier:
@@ -58,8 +65,8 @@ class Classifier:
     def model_ref(self) -> str | None:
         return self.cfg.model or None
 
-    def _parse(self, text: str) -> tuple[str, str]:
-        """Parse the model reply into (verdict, reason). Robust to fenced JSON or prose."""
+    def _parse(self, text: str) -> tuple[str, str, str]:
+        """Parse the model reply into (verdict, reason, hint). Robust to fenced JSON or prose."""
         t = text.strip()
         # strip code fences
         m = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", t, re.S)
@@ -80,17 +87,18 @@ class Classifier:
             # Only accept a clear verdict keyword (safety > availability: ambiguous -> error -> deny).
             low = t.lower()
             if "destructive" in low and "safe" not in low:
-                return "destructive", "verdict word found in prose"
+                return "destructive", "verdict word found in prose", ""
             if "safe" in low and "destructive" not in low:
-                return "safe", "verdict word found in prose"
-            return "error", "classifier reply was not JSON"
+                return "safe", "verdict word found in prose", ""
+            return "error", "classifier reply was not JSON", ""
         verdict = str(obj.get("verdict", "")).strip().lower()
         reason = str(obj.get("reason", "")).strip()
+        hint = str(obj.get("hint") or "").strip()[:300]
         if verdict in ("safe", "allow", "ok", "benign"):
-            return "safe", reason
+            return "safe", reason, hint
         if verdict in ("destructive", "unsafe", "deny", "block", "dangerous"):
-            return "destructive", reason
-        return "error", f"unknown verdict {verdict!r}"
+            return "destructive", reason, ""  # no hint on a refusal
+        return "error", f"unknown verdict {verdict!r}", ""
 
     async def classify(self, action: str, action_kind: str = "shell",
                        context: str = "", block: bool = False) -> Classification:
@@ -121,10 +129,13 @@ class Classifier:
             log.warning("classifier error; failing closed: %s", exc)
             return Classification(allowed=False, verdict="error",
                                   reason=f"classifier error: {exc}")
-        verdict, reason = self._parse(turn.text)
+        verdict, reason, hint = self._parse(turn.text)
         model_used = self.model_ref() or self.roost_cfg.default_model
         if verdict == "error":
             return Classification(allowed=False, verdict="error",
                                   reason=reason, model=model_used, raw=turn.text[:500])
-        return Classification(allowed=(verdict == "safe"), verdict=verdict, reason=reason,
-                              model=model_used, raw=turn.text[:500])
+        allowed = verdict == "safe"
+        if not allowed:
+            hint = ""
+        return Classification(allowed=allowed, verdict=verdict, reason=reason,
+                              model=model_used, raw=turn.text[:500], hint=hint)

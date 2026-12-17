@@ -75,6 +75,8 @@ class Roost:
         self._identities: dict[str, Identity] = {}  # session token -> identity (in-memory)
         from .shifts import ShiftManager
         self.shifts = ShiftManager(self.store, self.cfg.shifts)
+        from .ssh import SshManager
+        self.ssh = SshManager(self.store, self.cfg.ssh)
         self.web = WebClient()
         self.tools: ToolRegistry = default_tools()
         self.detector = DegeneracyDetector(window=self.cfg.run.degenerate_window,
@@ -110,6 +112,7 @@ class Roost:
                                 emit_event=self._emit_event,
                                 update_state=self._update_state_hook,
                                 tool_context_extra={"roost": self, "sandbox": self.sandbox,
+                                                    "ssh": self.ssh,
                                                     "classifier": self.classifier, "web": self.web,
                                                     "skills": self.skills, "mcp": self.mcp,
                                                     "summaries": self.summaries,
@@ -494,7 +497,20 @@ class Roost:
         self.store.add_event("classifier", bird_id, **{"action_kind": kind, "action": action[:500],
                                                       "verdict": verdict.verdict, "reason": verdict.reason,
                                                       "allowed": verdict.allowed,
-                                                      "model": verdict.model})
+                                                      "model": verdict.model, "hint": verdict.hint})
+        # discovery hint: the classifier may notice the agent overlooked a tool. Keep at
+        # most one pending hint per bird; it is shown on the bird's NEXT activation.
+        if (getattr(self.cfg.classifier, "hints_enabled", True) and verdict.hint
+                and verdict.allowed and bird_id and bird_id != "operator"):
+            self.store.kv_set(f"hint:{bird_id}", verdict.hint[:300])
+
+    def take_hint(self, bird_id: str) -> str:
+        """Pop the pending discovery hint for a bird (shown once on its next activation)."""
+        key = f"hint:{bird_id}"
+        hint = self.store.kv_get(key) or ""
+        if hint:
+            self.store.kv_set(key, "")
+        return hint
 
     # --- health / status ----------------------------------------------------------------
 
@@ -559,6 +575,7 @@ class Roost:
             "paused_all": self.is_paused_all(),
             "scheduler": self.scheduler.status(),
             "shifts": self.shifts.status(),
+            "ssh": self.ssh.status(),
             "default_model": self.cfg.default_model,
             "humans": self.cfg.humans,
             "channels": [{"id": c.id, "name": c.display_name(), "cwd": c.cwd,

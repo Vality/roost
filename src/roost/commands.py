@@ -28,6 +28,10 @@ HELP_TEXT = """Roost commands:
 - `!task assign <id> <bird|none>` — assign / unassign
 - `!task rm <id>` — remove a task from the board
 - `!task` — alias for `!task list`
+- `!ssh` — show pending SSH borrow requests, approval windows and hosts
+- `!ssh approve <id> [<window>]` — approve a request (one-off, or e.g. `15m` to allow the host for that long)
+- `!ssh deny <id>` — deny a request
+- `!ssh run <host> <command>` — (operator) run a command on a host directly, in an approval window
 - `!shift` — show the active shift and time until the next one
 - `!shift next` — advance to the next shift now (delivers that shift's queued inputs)
 - `!shift <id>` — switch to a named shift now
@@ -313,6 +317,63 @@ class CommandHandler:
         await self.roost.scheduler.stop()
         return "Scheduler stopped."
 
+    async def cmd_ssh(self, rest: str, **kw) -> str:
+        """`!ssh` — pending SSH borrow approvals and approval windows (operator/admin)."""
+        r = self.roost
+        ident = kw.get("identity")
+        rest = (rest or "").strip()
+        if not r.ssh.enabled:
+            return "SSH borrowing is not enabled (set `ssh.enabled: true` and `ssh.hosts`)."
+        parts = rest.split(None, 2)
+        sub = parts[0].lower() if parts and parts[0] else ""
+        if not sub or sub == "status":
+            st = r.ssh.status()
+            lines = ["SSH borrowing: " + ", ".join(f"{h['name']}->{h['host']}" for h in st["hosts"])]
+            if st["pending"]:
+                lines.append("Pending:")
+                for p in st["pending"]:
+                    lines.append(f"  #{p['id']} {p['bird_id']} -> {p['host']}: `{p['command'][:120]}`")
+            else:
+                lines.append("No pending requests.")
+            if st["windows"]:
+                lines.append("Approval windows: " + ", ".join(f"{h}={s}s" for h, s in st["windows"].items()))
+            return "\n".join(lines)
+        if sub in ("approve", "deny"):
+            if ident is None or not ident.can("approve"):
+                return "🔒 SSH approvals need the operator role."
+            if len(parts) < 2:
+                return f"Usage: `!ssh {sub} <id>`"
+            try:
+                rid = int(parts[1].lstrip("#"))
+            except ValueError:
+                return f"Usage: `!ssh {sub} <id>`"
+            if sub == "deny":
+                req = r.ssh.deny(rid, by=ident.name, reason=(parts[2] if len(parts) > 2 else ""))
+                return f"Denied request #{rid}." if req else f"No pending request #{rid}."
+            seconds = 0
+            if len(parts) > 2 and parts[2].strip():
+                seconds = _parse_window(parts[2].strip())
+                if seconds is None:
+                    return "Could not parse the window; use e.g. `15m`, `2h`, `600` (seconds), or omit for one-off."
+            req = r.ssh.approve(rid, by=ident.name, seconds=seconds)
+            if req is None:
+                return f"No pending request #{rid}."
+            return (f"Approved request #{rid} ({req.host}). "
+                    + (f"The host is approved for {seconds}s." if seconds else "One-off approval."))
+        if sub == "run":
+            if ident is None or not ident.can("approve"):
+                return "🔒 `!ssh run` needs the operator role."
+            if len(parts) < 3:
+                return "Usage: `!ssh run <host> <command>`"
+            host, command = parts[1], parts[2]
+            if host not in r.ssh.hosts:
+                return f"Unknown host `{host}`."
+            if not r.ssh.window_active(host):
+                return f"Host `{host}` has no approval window; approve a request with `!ssh approve <id> <window>` first."
+            res = await r.ssh.run(host, command, bird_id=ident.name)
+            return f"Running on {host} in the background (task #{res['task_id']}, timeout {res['timeout']}s). Use `!ssh status` / bgtask list to see it."
+        return "Unknown `!ssh` subcommand. Try `!ssh`, `!ssh approve <id> [window]`, `!ssh deny <id>`, `!ssh run <host> <cmd>`."
+
     async def cmd_shift(self, rest: str, **kw) -> str:
         """`!shift` — inspect or drive shifts (see help)."""
         r = self.roost
@@ -564,4 +625,21 @@ class CommandHandler:
         for r in self.roost.store.list_bird_rows():
             if name in (r["id"].lower(), r["name"].lower()):
                 return r["id"]
+        return None
+
+
+def _parse_window(text: str) -> int | None:
+    """Parse a window like `15m`, `2h`, `90s`, or a plain second count. None if unparseable."""
+    t = text.strip().lower()
+    try:
+        if t.endswith("s"):
+            return int(float(t[:-1]))
+        if t.endswith("m"):
+            return int(float(t[:-1]) * 60)
+        if t.endswith("h"):
+            return int(float(t[:-1]) * 3600)
+        if t.endswith("d"):
+            return int(float(t[:-1]) * 86400)
+        return int(float(t))
+    except ValueError:
         return None

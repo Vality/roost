@@ -74,6 +74,10 @@ class TaskNoteIn(BaseModel):
     author: str | None = None
 
 
+class SshApproveIn(BaseModel):
+    seconds: int = 0
+
+
 class ShiftVoteIn(BaseModel):
     shift: str | None = None
 
@@ -532,6 +536,41 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
         return {"ok": True, "active": new, **roost.shifts.status()}
+
+    # --- ssh borrowing --------------------------------------------------------------------
+
+    @app.get("/api/ssh")
+    async def ssh_status() -> dict[str, Any]:
+        return roost.ssh.status()
+
+    @app.post("/api/ssh/approve/{request_id}", dependencies=[Depends(need("approve"))])
+    async def ssh_approve(request_id: int, body: SshApproveIn | None = None,
+                          identity: Any = Depends(need("approve"))) -> dict[str, Any]:
+        seconds = (body.seconds if body else 0) or 0
+        req = roost.ssh.approve(request_id, by=identity.name, seconds=seconds)
+        if req is None:
+            raise HTTPException(404, "no pending request with that id")
+        # if approved with a window, run the requested command now (async)
+        if seconds > 0:
+            res = await roost.ssh.run(req.host, req.command, bird_id=req.bird_id)
+            await roost.post_system_message(
+                f"SSH request #{req.id} approved by {identity.name} for {seconds}s; running: "
+                f"`{req.command[:160]}` on {req.host}.", channel="general")
+            return {"ok": True, "request": req.__dict__, "task_id": res["task_id"]}
+        # one-off: run exactly this command once
+        res = await roost.ssh.run(req.host, req.command, bird_id=req.bird_id)
+        await roost.post_system_message(
+            f"SSH request #{req.id} approved one-off by {identity.name}; running: "
+            f"`{req.command[:160]}` on {req.host}.", channel="general")
+        return {"ok": True, "request": req.__dict__, "task_id": res["task_id"]}
+
+    @app.post("/api/ssh/deny/{request_id}", dependencies=[Depends(need("approve"))])
+    async def ssh_deny(request_id: int, reason: str | None = None,
+                       identity: Any = Depends(need("approve"))) -> dict[str, Any]:
+        req = roost.ssh.deny(request_id, by=identity.name, reason=reason or "")
+        if req is None:
+            raise HTTPException(404, "no pending request with that id")
+        return {"ok": True, "request": req.__dict__}
 
     # --- streaming -----------------------------------------------------------------------
 

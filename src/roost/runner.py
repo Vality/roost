@@ -194,6 +194,8 @@ class AgentRunner:
         now = datetime.now(UTC)
         built: BuiltContext = self.builder.build(
             bird_id, inp.trigger, now=now, trigger_content=inp.trigger_content)
+        # remember whether a discovery hint was shown in THIS prompt (so we consume only that)
+        shown_hint = bool(built.zone_text.get("hint"))
         res.usage.prompt_tokens += built.tokens
         await self._set_state(bird_id, state="thinking")
 
@@ -370,6 +372,10 @@ class AgentRunner:
         await self._event("activation", bird_id, outcome=res.outcome, turns=res.turns,
                           tool_calls=res.tool_calls, tokens=res.usage.total(),
                           duration_ms=res.duration_ms, score=round(score, 3))
+        # a discovery hint shown in this prompt is consumed (do not repeat it next time);
+        # a hint the classifier adds *during* this activation stays pending for the next one
+        if shown_hint:
+            self.store.kv_set(f"hint:{bird_id}", "")
         if self.hooks.post_message and res.messages:
             pass
 

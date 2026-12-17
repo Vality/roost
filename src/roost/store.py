@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
 from collections.abc import Iterable
@@ -164,7 +165,144 @@ CREATE TABLE IF NOT EXISTS task_notes (
     text TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_task_notes_task ON task_notes(task_id);
+
+CREATE TABLE IF NOT EXISTS usage (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts TEXT NOT NULL,
+    bird_id TEXT,
+    model TEXT,
+    prompt_tokens INTEGER NOT NULL DEFAULT 0,
+    completion_tokens INTEGER NOT NULL DEFAULT 0,
+    cached_tokens INTEGER NOT NULL DEFAULT 0,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    outcome TEXT NOT NULL DEFAULT '',
+    trigger TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_usage_ts ON usage(ts);
+CREATE INDEX IF NOT EXISTS idx_usage_bird ON usage(bird_id);
 """
+
+# Current schema version, recorded in the `kv` table as `schema_version`.
+# v1: pre-versioning (0.1.x..0.7.x); v2: adds the `usage` table and the full column set.
+SCHEMA_VERSION = 2
+
+# Every non-primary-key column declared in SCHEMA, written out by hand so that
+# `_migrate_locked` can add any column an older database is missing.
+_COLUMNS: dict[str, list[tuple[str, str]]] = {
+    "birds": [
+        ("name", "TEXT NOT NULL DEFAULT ''"),
+        ("role", "TEXT NOT NULL DEFAULT ''"),
+        ("prompt", "TEXT NOT NULL DEFAULT ''"),
+        ("model", "TEXT"),
+        ("thinking", "TEXT NOT NULL DEFAULT 'off'"),
+        ("cwd", "TEXT"),
+        ("channel", "TEXT NOT NULL DEFAULT 'general'"),
+        ("enabled", "INTEGER NOT NULL DEFAULT 1"),
+        ("paused", "INTEGER NOT NULL DEFAULT 0"),
+        ("state", "TEXT NOT NULL DEFAULT 'idle'"),
+        ("intent", "TEXT"),
+        ("last_active_at", "TEXT"),
+        ("turn_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("error_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("degeneracy_score", "REAL NOT NULL DEFAULT 0"),
+        ("config_json", "TEXT NOT NULL DEFAULT '{}'"),
+        ("created_at", "TEXT NOT NULL DEFAULT ''"),
+    ],
+    "messages": [
+        ("ts", "TEXT NOT NULL DEFAULT ''"),
+        ("channel", "TEXT NOT NULL DEFAULT 'general'"),
+        ("author_type", "TEXT NOT NULL DEFAULT 'system'"),
+        ("author_id", "TEXT NOT NULL DEFAULT 'system'"),
+        ("author_name", "TEXT NOT NULL DEFAULT 'system'"),
+        ("text", "TEXT NOT NULL DEFAULT ''"),
+        ("content_json", "TEXT"),
+        ("mentions", "TEXT"),
+        ("trigger", "TEXT"),
+        ("meta_json", "TEXT"),
+    ],
+    "summaries": [
+        ("bucket", "TEXT NOT NULL DEFAULT ''"),
+        ("period_start", "TEXT NOT NULL DEFAULT ''"),
+        ("period_end", "TEXT NOT NULL DEFAULT ''"),
+        ("channel", "TEXT NOT NULL DEFAULT '*'"),
+        ("text", "TEXT NOT NULL DEFAULT ''"),
+        ("source_ids", "TEXT NOT NULL DEFAULT '[]'"),
+        ("created_at", "TEXT NOT NULL DEFAULT ''"),
+    ],
+    "memories": [
+        ("ts", "TEXT NOT NULL DEFAULT ''"),
+        ("scope", "TEXT NOT NULL DEFAULT 'group'"),
+        ("author_id", "TEXT NOT NULL DEFAULT 'system'"),
+        ("text", "TEXT NOT NULL DEFAULT ''"),
+        ("importance", "REAL NOT NULL DEFAULT 0.5"),
+        ("embedding", "BLOB"),
+        ("embedding_model", "TEXT"),
+        ("access_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("last_accessed_at", "TEXT"),
+        ("strength", "REAL NOT NULL DEFAULT 0.5"),
+        ("expires_at", "TEXT"),
+        ("meta_json", "TEXT"),
+        ("aged_out", "INTEGER NOT NULL DEFAULT 0"),
+    ],
+    "notes": [
+        ("bird_id", "TEXT NOT NULL DEFAULT ''"),
+        ("ts", "TEXT NOT NULL DEFAULT ''"),
+        ("text", "TEXT NOT NULL DEFAULT ''"),
+        ("tags", "TEXT"),
+    ],
+    "background_tasks": [
+        ("bird_id", "TEXT NOT NULL DEFAULT ''"),
+        ("channel", "TEXT NOT NULL DEFAULT 'general'"),
+        ("command", "TEXT NOT NULL DEFAULT ''"),
+        ("pid", "INTEGER"),
+        ("status", "TEXT NOT NULL DEFAULT 'running'"),
+        ("output_tail", "TEXT"),
+        ("created_at", "TEXT NOT NULL DEFAULT ''"),
+        ("finished_at", "TEXT"),
+    ],
+    "events": [
+        ("ts", "TEXT NOT NULL DEFAULT ''"),
+        ("kind", "TEXT NOT NULL DEFAULT ''"),
+        ("bird_id", "TEXT"),
+        ("data", "TEXT"),
+    ],
+    "kv": [
+        ("key", "TEXT NOT NULL DEFAULT ''"),
+        ("value", "TEXT"),
+    ],
+    "tasks": [
+        ("title", "TEXT NOT NULL DEFAULT ''"),
+        ("description", "TEXT NOT NULL DEFAULT ''"),
+        ("status", "TEXT NOT NULL DEFAULT 'todo'"),
+        ("priority", "INTEGER NOT NULL DEFAULT 2"),
+        ("channel", "TEXT NOT NULL DEFAULT 'general'"),
+        ("assignee", "TEXT"),
+        ("created_by", "TEXT NOT NULL DEFAULT 'operator'"),
+        ("created_at", "TEXT NOT NULL DEFAULT ''"),
+        ("updated_at", "TEXT NOT NULL DEFAULT ''"),
+        ("done_at", "TEXT"),
+        ("due_at", "TEXT"),
+        ("labels", "TEXT NOT NULL DEFAULT '[]'"),
+    ],
+    "task_notes": [
+        ("task_id", "INTEGER NOT NULL DEFAULT 0"),
+        ("ts", "TEXT NOT NULL DEFAULT ''"),
+        ("author_id", "TEXT NOT NULL DEFAULT ''"),
+        ("author_name", "TEXT NOT NULL DEFAULT ''"),
+        ("text", "TEXT NOT NULL DEFAULT ''"),
+    ],
+    "usage": [
+        ("ts", "TEXT NOT NULL DEFAULT ''"),
+        ("bird_id", "TEXT"),
+        ("model", "TEXT"),
+        ("prompt_tokens", "INTEGER NOT NULL DEFAULT 0"),
+        ("completion_tokens", "INTEGER NOT NULL DEFAULT 0"),
+        ("cached_tokens", "INTEGER NOT NULL DEFAULT 0"),
+        ("duration_ms", "INTEGER NOT NULL DEFAULT 0"),
+        ("outcome", "TEXT NOT NULL DEFAULT ''"),
+        ("trigger", "TEXT NOT NULL DEFAULT ''"),
+    ],
+}
 
 
 class Store:
@@ -177,11 +315,24 @@ class Store:
         self._lock = threading.RLock()
         self._conn = sqlite3.connect(self.path, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        self.migrated_columns: list[str] = []
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA synchronous=NORMAL")
-            self._conn.executescript(SCHEMA)
+            try:
+                self._conn.executescript(SCHEMA)
+            except sqlite3.OperationalError:
+                # an old table lacks a column that an index/trigger in SCHEMA
+                # references: add the missing columns first, then re-apply SCHEMA
+                self._migrate_locked()
+                self._conn.executescript(SCHEMA)
             self._migrate_locked()
+            # record the schema version this store now conforms to
+            self._conn.execute(
+                "INSERT INTO kv(key,value) VALUES('schema_version',?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (str(SCHEMA_VERSION),),
+            )
             self._conn.commit()
 
     def close(self) -> None:
@@ -192,17 +343,31 @@ class Store:
         """Additive column migrations for stores created by an older schema.
 
         `CREATE TABLE IF NOT EXISTS` does not add new columns to an existing table, so
-        each column added after 0.1.x is listed here and added with ALTER TABLE when
-        missing. Never drops or rewrites data.
+        every column in the current schema is checked against PRAGMA table_info and
+        added with ALTER TABLE when missing. Never drops or rewrites data.
         """
-        wanted = {
-            "tasks": [("due_at", "TEXT"), ("labels", "TEXT NOT NULL DEFAULT '[]'")],
-        }
-        for table, columns in wanted.items():
-            have = {r["name"] for r in self._conn.execute(f"PRAGMA table_info({table})")}
+        for table, columns in _COLUMNS.items():
+            have = {r["name"] for r in self._conn.execute(f'PRAGMA table_info("{table}")')}
+            if not have:
+                continue  # table does not exist (should not happen after executescript)
             for name, decl in columns:
                 if name not in have:
-                    self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+                    # quote identifiers: some column names (e.g. `trigger`) are keywords
+                    self._conn.execute(
+                        f'ALTER TABLE "{table}" ADD COLUMN "{name}" {decl}')
+                    self.migrated_columns.append(f"{table}.{name}")
+        # indexes that reference columns added above (e.g. usage on an old db)
+        if self._query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='usage'"):
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_usage_ts ON usage(ts)")
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_usage_bird ON usage(bird_id)")
+
+    def schema_version(self) -> int:
+        """The schema version recorded in the store (0 if never versioned)."""
+        raw = self.kv_get("schema_version")
+        try:
+            return int(raw) if raw is not None else 0
+        except (TypeError, ValueError):
+            return 0
 
     # --- low-level -------------------------------------------------------------------
 
@@ -686,6 +851,63 @@ class Store:
             out.append(d)
         return out
 
+    # --- usage (token accounting) ----------------------------------------------------------
+
+    def add_usage(self, bird_id: str | None, model: str | None, *,
+                  prompt_tokens: int = 0, completion_tokens: int = 0, cached_tokens: int = 0,
+                  duration_ms: int = 0, outcome: str = "", trigger: str = "") -> int:
+        """Record one activation's token usage; returns the new row id."""
+        cur = self._exec(
+            "INSERT INTO usage(ts,bird_id,model,prompt_tokens,completion_tokens,cached_tokens,"
+            "duration_ms,outcome,trigger) VALUES(?,?,?,?,?,?,?,?,?)",
+            (utcnow(), bird_id, model, int(prompt_tokens or 0), int(completion_tokens or 0),
+             int(cached_tokens or 0), int(duration_ms or 0), outcome or "", trigger or ""),
+        )
+        return int(cur.lastrowid or 0)
+
+    @staticmethod
+    def _usage_bucket(row: sqlite3.Row) -> dict[str, Any]:
+        calls = int(row["calls"] or 0)
+        prompt = int(row["prompt_tokens"] or 0)
+        completion = int(row["completion_tokens"] or 0)
+        cached = int(row["cached_tokens"] or 0)
+        duration = int(row["duration_ms"] or 0)
+        ratio = round(cached / prompt, 4) if prompt > 0 else 0.0
+        return {"calls": calls, "prompt_tokens": prompt, "completion_tokens": completion,
+                "cached_tokens": cached, "duration_ms": duration, "cache_hit_ratio": ratio}
+
+    def usage_summary(self, since: str | None = None) -> dict[str, Any]:
+        """Aggregate token usage overall, per bird, per model and per outcome."""
+        where = " WHERE ts>=?" if since else ""
+        params: tuple[Any, ...] = (since,) if since else ()
+        agg = ("COUNT(*) AS calls, COALESCE(SUM(prompt_tokens),0) AS prompt_tokens, "
+               "COALESCE(SUM(completion_tokens),0) AS completion_tokens, "
+               "COALESCE(SUM(cached_tokens),0) AS cached_tokens, "
+               "COALESCE(SUM(duration_ms),0) AS duration_ms")
+        totals_row = self._query(f"SELECT {agg} FROM usage{where}", params)[0]
+        by_bird: dict[str, dict[str, Any]] = {}
+        for r in self._query(
+                f"SELECT COALESCE(bird_id,'unknown') AS k, {agg} FROM usage{where} "
+                "GROUP BY k ORDER BY k ASC", params):
+            by_bird[r["k"]] = self._usage_bucket(r)
+        by_model: dict[str, dict[str, Any]] = {}
+        for r in self._query(
+                f"SELECT COALESCE(model,'unknown') AS k, {agg} FROM usage{where} "
+                "GROUP BY k ORDER BY k ASC", params):
+            by_model[r["k"]] = self._usage_bucket(r)
+        by_outcome: dict[str, int] = {}
+        for r in self._query(
+                f"SELECT COALESCE(outcome,'') AS k, COUNT(*) AS c FROM usage{where} "
+                "GROUP BY k ORDER BY k ASC", params):
+            by_outcome[r["k"]] = int(r["c"] or 0)
+        return {"since": since, "totals": self._usage_bucket(totals_row),
+                "by_bird": by_bird, "by_model": by_model, "by_outcome": by_outcome}
+
+    def usage_recent(self, limit: int = 50) -> list[dict[str, Any]]:
+        """The most recent usage rows, newest first."""
+        rows = self._query("SELECT * FROM usage ORDER BY id DESC LIMIT ?", (max(0, int(limit)),))
+        return [dict(r) for r in rows]
+
     # --- stats -----------------------------------------------------------------------------
 
     def size_bytes(self) -> int:
@@ -698,6 +920,86 @@ class Store:
             if q.exists():
                 total += q.stat().st_size
         return total
+
+    # --- backup / restore / checkpoint -----------------------------------------------------
+
+    def checkpoint(self) -> tuple[int, int, int]:
+        """Run `PRAGMA wal_checkpoint(TRUNCATE)`; returns (busy, log, checkpointed).
+
+        For `:memory:` (no WAL file) returns (0, 0, 0).
+        """
+        if self.path == ":memory:":
+            return (0, 0, 0)
+        with self._lock:
+            row = self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            self._conn.commit()
+        if row is None:
+            return (0, 0, 0)
+        vals = tuple(int(x or 0) for x in tuple(row)[:3])
+        return (vals[0], vals[1], vals[2]) if len(vals) == 3 else (0, 0, 0)
+
+    def backup(self, dest: str | Path) -> Path:
+        """Write a consistent standalone snapshot of the store to `dest` (atomic).
+
+        Uses the sqlite3 online backup API, so it is safe while the store is in use.
+        Overwrites an existing `dest` via `os.replace`.
+        """
+        target = Path(dest).expanduser()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if self.path != ":memory:":
+            try:
+                self.checkpoint()
+            except sqlite3.Error:
+                pass
+        tmp = target.parent / f"{target.name}.tmp-{os.getpid()}"
+        with self._lock:
+            dst = sqlite3.connect(str(tmp))
+            try:
+                self._conn.backup(dst)
+                dst.commit()
+            finally:
+                dst.close()
+            os.replace(tmp, target)
+            try:
+                dfd = os.open(str(target.parent), os.O_RDONLY)
+                try:
+                    os.fsync(dfd)
+                finally:
+                    os.close(dfd)
+            except OSError:
+                pass
+        return target
+
+    def restore(self, src: str | Path) -> None:
+        """Replace this store's contents with a backup file, keeping the connection open.
+
+        The source is validated (must be SQLite with a `messages` table) and copied into
+        the live connection with SQLite's backup API, so a running process can restore.
+        """
+        source = Path(src).expanduser()
+        if not source.is_file():
+            raise FileNotFoundError(f"backup file not found: {source}")
+        from urllib.parse import quote
+        uri = "file:" + quote(str(source.resolve())) + "?mode=ro"
+        try:
+            src_conn = sqlite3.connect(uri, uri=True)
+        except sqlite3.Error as exc:
+            raise ValueError(f"not a roost backup: {source}: {exc}") from exc
+        try:
+            try:
+                tables = {r[0] for r in src_conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'")}
+            except sqlite3.Error as exc:
+                raise ValueError(f"not a roost backup: {source}: {exc}") from exc
+            if "messages" not in tables:
+                raise ValueError(f"not a roost backup: {source} has no messages table")
+            with self._lock:
+                self._conn.commit()
+                src_conn.backup(self._conn)
+                self._conn.commit()
+        finally:
+            src_conn.close()
+        self.checkpoint()
 
 
 def _block(d: dict[str, Any]):

@@ -164,15 +164,15 @@ service actually deployed), `docs/requirements-status.md` gaps 5–6.
 - [x] reuse decision note (why no harness body vendored; what components were reused).
 - [x] plugin documentation.
 
-## Sprint 6 — v0.8.0 — Resilience & operations
+## Sprint 6 — v0.8.0 — Resilience & operations — DONE 2026-12-17 (tag v0.8.0)
 
-- [ ] store schema migrations / upgrade path from 0.1.x/0.2.x.
-- [ ] backup/restore (`roost backup` / `restore`), WAL checkpointing.
-- [ ] observability: structured log fields, metrics endpoint (`/api/metrics`), token/cost
+- [x] store schema migrations / upgrade path from 0.1.x/0.2.x.
+- [x] backup/restore (`roost backup` / `restore`), WAL checkpointing.
+- [x] observability: structured log fields, metrics endpoint (`/api/metrics`), token/cost
       accounting per bird.
-- [ ] rate limits on mutating endpoints; retention maintenance check.
-- [ ] multi-session / multi-client concurrency tests; crash-recovery check.
-- [ ] performance: prefix-cache hit reporting, prompt-size regression test.
+- [x] rate limits on mutating endpoints; retention maintenance check.
+- [x] multi-session / multi-client concurrency tests; crash-recovery check.
+- [x] performance: prefix-cache hit reporting, prompt-size regression test.
 
 ## Sprint 7 — v0.9.0 — Feature-complete verification
 

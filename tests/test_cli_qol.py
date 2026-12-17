@@ -130,8 +130,9 @@ def test_doctor_json_has_new_fields_and_no_secret(tmp_path, monkeypatch, capsys)
                 "provider_base_url", "context_size", "prompt_budget_tokens",
                 "sandbox_profile", "sandbox_effective_profile", "tools", "service", "birds"):
         assert key in out
-    assert out["store"] == {"path": str(tmp_path / "roost.db"), "exists": False,
-                            "writable": True, "size_bytes": 0}
+    assert {k: out["store"][k] for k in ("path", "exists", "writable", "size_bytes")} == {
+        "path": str(tmp_path / "roost.db"), "exists": False,
+        "writable": True, "size_bytes": 0}
     assert out["auth"] == {"operator_key_configured": True}
     assert out["providers"] == {"local": "http://127.0.0.1:4000"}
 

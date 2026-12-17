@@ -29,6 +29,41 @@ _ERROR_CODES = {
 }
 
 
+class _RateLimiter:
+    """A tiny in-memory sliding-window rate limiter (per key, per window seconds)."""
+
+    def __init__(self, window_seconds: float = 60.0):
+        self.window = float(window_seconds)
+        self._hits: dict[str, list[float]] = {}
+        import threading
+        self._lock = threading.Lock()
+
+    def check(self, key: str, limit: int, *, now: float | None = None) -> tuple[bool, float]:
+        """Record a hit for `key`; return (allowed, retry_after_seconds)."""
+        if limit <= 0:
+            return True, 0.0
+        import time as _time
+        now = _time.monotonic() if now is None else now
+        cutoff = now - self.window
+        with self._lock:
+            hits = [t for t in self._hits.get(key, []) if t > cutoff]
+            if len(hits) >= limit:
+                retry = max(0.0, self.window - (now - hits[0]))
+                self._hits[key] = hits
+                return False, retry
+            hits.append(now)
+            self._hits[key] = hits
+            # opportunistic cleanup so an unbounded key space cannot grow forever
+            if len(self._hits) > 4096:
+                for k in [k for k, v in self._hits.items() if not v or v[-1] <= cutoff]:
+                    self._hits.pop(k, None)
+            return True, 0.0
+
+    def reset(self) -> None:
+        with self._lock:
+            self._hits.clear()
+
+
 def _error_body(status: int, detail: Any, *, extra: dict[str, Any] | None = None) -> dict[str, Any]:
     """The uniform error envelope: `{ok: false, error: {code, message}, detail}`.
 
@@ -418,6 +453,39 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
     app.add_middleware(CORSMiddleware, allow_origins=roost.cfg.server.cors_origins or ["*"],
                        allow_methods=["*"], allow_headers=["*"])
 
+    # rate limiting for mutating requests (per caller per minute); 0 disables it
+    limiter = _RateLimiter(60.0)
+    app.state.rate_limiter = limiter
+    app.state.login_limiter = _RateLimiter(60.0)
+    mutating_methods = {"POST", "PUT", "PATCH", "DELETE"}
+
+    @app.middleware("http")
+    async def _rate_limit_middleware(request: Request, call_next):
+        # logout is exempt: a rate-limited session must always be able to sign out
+        if (request.method in mutating_methods and request.url.path.startswith("/api/")
+                and request.url.path != "/api/logout"):
+            limit = int(roost.cfg.server.rate_limit_per_minute or 0)
+            if limit > 0:
+                # identify the caller the same way the endpoints do, read-only
+                ident = roost.identity_from_request(
+                    authorization=request.headers.get("authorization"),
+                    x_roost_token=request.headers.get("x-roost-token"),
+                    session_key=request.headers.get("x-roost-session"))
+                if ident.authenticated and ident.source == "key":
+                    # an operator key is the trusted automation credential: never limited
+                    pass
+                else:
+                    who = ident.name if ident.authenticated else (
+                        request.client.host if request.client else "anonymous")
+                    key = f"{request.method} {who}"
+                    allowed, retry = limiter.check(key, limit)
+                    if not allowed:
+                        return JSONResponse(
+                            status_code=429,
+                            content=_error_body(429, "rate limit exceeded; slow down"),
+                            headers={"Retry-After": str(max(1, int(retry) + 1))})
+        return await call_next(request)
+
     @app.exception_handler(StarletteHTTPException)
     async def _http_exc_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
         headers = getattr(exc, "headers", None)
@@ -449,6 +517,15 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
             raise HTTPException(status_code=401, detail="invalid or missing token")
         return ident
 
+    def whoami_identity(authorization: str | None = Header(default=None),
+                        x_roost_token: str | None = Header(default=None),
+                        x_roost_session: str | None = Header(default=None, alias="X-Roost-Session"),
+                        ) -> Any:
+        """Like `current_identity` but never 401s: an unknown or logged-out session is
+        reported as anonymous viewer so the status page can show the signed-out state."""
+        return roost.identity_from_request(authorization=authorization, x_roost_token=x_roost_token,
+                                           session_key=x_roost_session)
+
     def need(capability: str):
         """Dependency factory: require a capability (view/post/control/approve/admin)."""
         def dep(identity: Any = Depends(current_identity)) -> Any:
@@ -477,7 +554,7 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
     # --- health & info ------------------------------------------------------------------
 
     @app.get("/api/whoami")
-    async def whoami(identity: Any = Depends(current_identity)) -> dict[str, Any]:
+    async def whoami(identity: Any = Depends(whoami_identity)) -> dict[str, Any]:
         from .auth import CAP_MIN_ROLE, ROLES
 
         return {
@@ -512,6 +589,15 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
             if not caller.authenticated:
                 raise HTTPException(status_code=401, detail="login requires the operator key")
         name = body.name or "operator"
+        # a separate, tighter rate limit on password attempts (per name + client host)
+        login_limiter = getattr(app.state, "login_limiter", None)
+        if login_limiter is not None:
+            limit = int(roost.cfg.server.login_rate_per_minute or 0)
+            if limit > 0:
+                allowed, retry = login_limiter.check(f"login {name}", limit)
+                if not allowed:
+                    raise HTTPException(status_code=429, detail="too many login attempts; slow down",
+                                        headers={"Retry-After": str(max(1, int(retry) + 1))})
         wait = roost.auth.lockout_remaining(name)
         if wait > 0:
             raise HTTPException(status_code=429, detail="too many failed logins; try again later",
@@ -541,6 +627,60 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
     @app.get("/api/roost", dependencies=[Depends(check_token)])
     async def roost_info() -> dict[str, Any]:
         return roost.room_info()
+
+    def _usage_summary(since: str | None = None) -> dict[str, Any]:
+        fn = getattr(roost.store, "usage_summary", None)
+        if fn is not None:
+            return fn(since=since)
+        return {"since": since,
+                "totals": {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0,
+                           "cached_tokens": 0, "duration_ms": 0, "cache_hit_ratio": 0.0},
+                "by_bird": {}, "by_model": {}, "by_outcome": {}}
+
+    @app.get("/api/usage", dependencies=[Depends(check_token)])
+    async def usage(since: str | None = None, recent: int = Query(default=0, le=200)) -> dict[str, Any]:
+        """Token/cost accounting per bird and model (from the `usage` table)."""
+        out = _usage_summary(since=since)
+        if recent:
+            fn = getattr(roost.store, "usage_recent", None)
+            out["recent"] = fn(limit=recent) if fn is not None else []
+        return out
+
+    @app.get("/api/metrics", dependencies=[Depends(check_token)])
+    async def metrics() -> dict[str, Any]:
+        """Operational metrics: room health, counts, token usage, store and scheduler."""
+        import time as _time
+
+        info = roost.room_info()
+        usage_out = _usage_summary()
+        by_bird = {}
+        for b in info.get("birds", []):
+            by_bird[b["id"]] = {
+                "state": b.get("state"), "paused": b.get("paused"),
+                "degeneracy_score": b.get("degeneracy_score"),
+                "turn_count": b.get("turn_count"), "error_count": b.get("error_count"),
+                "healthy": bool((b.get("health") or {}).get("healthy", True)),
+            }
+        calls = usage_out["totals"]["calls"]
+        total_dur = usage_out["totals"]["duration_ms"]
+        counts = info.get("counts", {})
+        return {
+            "ok": bool(roost.health().get("ok")),
+            "uptime_seconds": round(_time.monotonic() - getattr(roost, "_started_monotonic", _time.monotonic()), 1),
+            "room": {"name": info.get("name"), "mode": info.get("mode"),
+                     "running": info.get("running"), "paused_all": info.get("paused_all"),
+                     "counts": counts},
+            "scheduler": info.get("scheduler"),
+            "birds": by_bird,
+            "usage": usage_out,
+            "avg_activation_ms": round(total_dur / calls, 1) if calls else 0.0,
+            "store": {"path": str(getattr(roost.store, "path", "")),
+                      "size_bytes": roost.store.size_bytes(),
+                      "schema_version": (roost.store.schema_version()
+                                         if hasattr(roost.store, "schema_version") else None)},
+            "rate_limit": {"per_minute": int(roost.cfg.server.rate_limit_per_minute or 0)},
+            "bridge": roost.bridge.status() if hasattr(roost, "bridge") else None,
+        }
 
     @app.get("/", response_class=HTMLResponse)
     async def index() -> HTMLResponse:

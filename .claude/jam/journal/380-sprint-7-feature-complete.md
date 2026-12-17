@@ -9,7 +9,7 @@ model_used: claude-code coordinator (verification); tests offline + live suite
 dispatch_mode: coordinator
 artefact_sha: pending
 state_sha: pending
-committed: false
+committed: true
 status: complete
 verdict: PASS
 plan: null

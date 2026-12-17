@@ -37,10 +37,13 @@ Messages** (`/v1/messages`) endpoint. On this box it is tested against LiteLLM a
 roost init                      # write a starter roost.yaml
 roost serve --config roost.yaml # HTTP API on 127.0.0.1:8787
 roost acp   --config roost.yaml # ACP over stdio
-roost status                    # bird table
+roost status                    # bird table + shifts/tasks/ssh/blog lines
+roost doctor [--json]           # effective config, tools, store, service
 roost run "…" --bird wren       # one-shot in-process run
-roost repl  --local             # interactive feed in the terminal
+roost repl  --local             # interactive feed; /help lists slash commands
 roost setup                     # interview a steward to build a roost.yaml
+roost setup --check roost.yaml  # validate a config offline (no model calls)
+roost install-service --enable  # systemd --user unit for this roost
 ```
 
 Quick start (after `uv pip install -e ".[dev]"` or `uv sync`):

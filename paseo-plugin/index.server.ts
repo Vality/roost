@@ -1,7 +1,18 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { roostSettings } from "./shared/settings";
 import { roostApi, type RoostConfig } from "./server/roost-api";
-import { roostControlRpc, roostFeedRpc, roostSayRpc, roostStatusRpc, roostTriggerRpc } from "./shared/rpc";
+import {
+  roostBlogRpc,
+  roostControlRpc,
+  roostFeedRpc,
+  roostSayRpc,
+  roostSetupRpc,
+  roostShiftsRpc,
+  roostSshRpc,
+  roostStatusRpc,
+  roostTasksRpc,
+  roostTriggerRpc,
+} from "./shared/rpc";
 
 export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(roostSettings);
@@ -38,6 +49,61 @@ export default function contribute(server: PluginServerContext) {
     else if (input.action === "resumeBird" && input.birdId) out = await roostApi.resumeBird(cfg, input.birdId);
     else throw new Error("roost.control: birdId is required for bird actions");
     return { ok: Boolean(out.ok) };
+  });
+
+  server.handle(roostTasksRpc, async (input) => {
+    const cfg = await config();
+    if (input.action === "list") return { result: await roostApi.tasks(cfg, input) };
+    if (input.action === "add") {
+      return {
+        result: await roostApi.addTask(cfg, {
+          title: input.title,
+          description: input.description,
+          priority: input.priority,
+          assignee: input.assignee,
+        }),
+      };
+    }
+    if (input.action === "update") return { result: await roostApi.updateTask(cfg, input.id, input.patch) };
+    if (input.action === "remove") return { result: await roostApi.removeTask(cfg, input.id) };
+    return { result: await roostApi.addTaskNote(cfg, input.id, input.text) };
+  });
+
+  server.handle(roostShiftsRpc, async (input) => {
+    const cfg = await config();
+    if (input.action === "status") return { result: await roostApi.shiftsStatus(cfg) };
+    if (input.action === "next") return { result: await roostApi.nextShift(cfg) };
+    if (input.action === "openVote") return { result: await roostApi.openVote(cfg) };
+    if (input.action === "castVote") return { result: await roostApi.castVote(cfg, input.shift) };
+    if (input.action === "closeVote") return { result: await roostApi.closeVote(cfg) };
+    if (input.action === "setShift" && input.shift) return { result: await roostApi.setShift(cfg, input.shift) };
+    throw new Error("roost.shifts: shift is required for setShift");
+  });
+
+  server.handle(roostSshRpc, async (input) => {
+    const cfg = await config();
+    if (input.action === "status") return { result: await roostApi.sshStatus(cfg) };
+    if (input.action === "approve") return { result: await roostApi.sshApprove(cfg, input.id, input.seconds) };
+    return { result: await roostApi.sshDeny(cfg, input.id, input.reason) };
+  });
+
+  server.handle(roostBlogRpc, async (input) => {
+    const cfg = await config();
+    if (input.action === "status") return { result: await roostApi.blogStatus(cfg) };
+    if (input.action === "entries") return { result: await roostApi.blogEntries(cfg, input.status) };
+    if (input.action === "approve") return { result: await roostApi.blogApprove(cfg, input.id, input.annotation) };
+    if (input.action === "note") return { result: await roostApi.blogNote(cfg, input.id, input.text) };
+    if (input.action === "reject") return { result: await roostApi.blogReject(cfg, input.id, input.reason) };
+    return { result: await roostApi.blogDraft(cfg, input.title, input.body) };
+  });
+
+  server.handle(roostSetupRpc, async (input) => {
+    const cfg = await config();
+    if (input.action === "status") return { result: await roostApi.setupStatus(cfg) };
+    if (input.action === "start") return { result: await roostApi.setupStart(cfg) };
+    if (input.action === "say") return { result: await roostApi.setupSay(cfg, input.text) };
+    if (input.action === "save") return { result: await roostApi.setupSave(cfg) };
+    return { result: await roostApi.setupCancel(cfg) };
   });
 
   return () => {};

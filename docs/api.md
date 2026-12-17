@@ -21,9 +21,30 @@ Every request has an identity: `viewer` (read-only default) < `member` (post) <
   `POST /api/logout` deletes the session. `GET /api/whoami` returns your identity.
   `ROLES`: `viewer|member|operator|admin`.
 - Capability checks return `403` with the required role when a caller lacks it.
+- `GET /api/whoami` returns `{"identity", "roles", "capabilities", "token_required",
+  "session_active"}` — `capabilities` maps each capability (`view`, `post`,
+  `control`, `approve`, `admin`) to a boolean for the caller, so a client can show
+  which controls to disable rather than guessing from the role.
+- `GET /api/openapi.json` serves the OpenAPI 3 schema (public, no secrets in it).
 
 With no credential at all a caller is a `viewer`: reads work (when no token is
 configured), posts and commands do not.
+
+### Error envelope
+
+Every error response (401, 403, 404, 422, 429, …) uses one JSON shape:
+
+```json
+{"ok": false, "error": {"code": "forbidden", "message": "this action needs the operator role; …"},
+ "detail": "this action needs the operator role; …"}
+```
+
+`error.code` is stable and machine-readable (`bad_request`, `unauthorized`,
+`forbidden`, `not_found`, `method_not_allowed`, `conflict`, `validation_error`,
+`rate_limited`, `internal_error`, `unavailable`); `error.message` is the human
+text; `detail` is kept for compatibility with FastAPI's default body (a string
+for `HTTPException`, a list of field errors for 422). `429` responses also carry
+`Retry-After` (seconds).
 
 ## Health and room
 
@@ -31,7 +52,7 @@ configured), posts and commands do not.
 |---|---|---|
 | GET | `/api/health` | `{"ok", "running", "mode", "paused_all", "birds":[{bird_id,state,healthy,score,reason,last_active_at,intent,turn_count,error_count,cooldown_until}]}` |
 | GET | `/api/roost` | room summary: name, mission, mode, running, paused_all, scheduler status, channels, birds (full info), counts |
-| GET | `/` | small self-contained HTML status page (birds + health + live feed; polls the API) |
+| GET | `/` | small self-contained HTML status page (birds + health + live feed + task board + shifts/vote + SSH approvals + blog preview links; polls the API) |
 
 ## Birds
 
@@ -123,10 +144,30 @@ Operator-level (`control` capability). Drives the same steward interview as `!se
 |---|---|---|
 | GET | `/api/blog` | status: counts, interval, due, output dir, generator, pending entries |
 | GET | `/api/blog/entries` | query `status` → `{"entries": […]}`, newest first |
+| GET | `/api/blog/entries/{id}` | one entry → `{"entry": {…}}`; 404 if unknown |
+| GET | `/blog/preview/{id}` | read-only HTML preview of one entry (pending or published); same auth as reads |
 | POST | `/api/blog/draft` | body `{"title", "body"}` → `{"ok", "entry"}` (pending) |
 | POST | `/api/blog/note/{entry_id}` | body `{"text"}` → annotate before publishing |
 | POST | `/api/blog/approve/{entry_id}` | body `{"annotation"?}` → approve, export markdown, run the generator → `{"ok", "message", "entry"}` |
 | POST | `/api/blog/reject/{entry_id}` | `?reason=` → decline a draft |
+
+## Status page (`GET /`)
+
+A single self-contained HTML page (no build step, no external assets):
+
+- **Identity hint** — calls `/api/whoami` and shows who you are and your role; the
+  line's tooltip lists your capabilities. While signed out it offers a password
+  form (`POST /api/login`) and keeps the returned session id in `sessionStorage`,
+  sent as `X-Roost-Session`; **Sign out** calls `POST /api/logout`.
+- **Operator key** — taken only from the URL fragment (`/#key=…`), moved into
+  `sessionStorage` and stripped from the address bar with `history.replaceState`
+  (the fragment is never sent to the server or written to access logs). A
+  `?token=` query string is not accepted anywhere.
+- **Task board**, **Shifts** (status, set/next buttons, and a vote panel with
+  open / cast / close buttons and a tally bar), **SSH requests** (Approve once,
+  Approve 1h, Deny), **Blog** (counts and links to `/blog/preview/{id}`).
+- Controls are enabled only when the caller's capabilities allow them (from
+  `/api/whoami`); the server still enforces every check.
 
 ## Streaming
 

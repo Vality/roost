@@ -14,6 +14,16 @@ $EDITOR roost.yaml                              # set mission, birds, models, to
 `roost serve` starts the scheduler loop and the HTTP API. `roost acp` is the
 stdio endpoint for editors. Both read the same config and store.
 
+Useful CLI commands:
+
+| Command | What it does |
+|---|---|
+| `roost doctor` | human-readable report: config, store (exists/writable/size), providers, sandbox profile and tools, service unit, birds; `--json` for scripts |
+| `roost doctor --json` | the same checks as JSON (`version`, `python`, `store`, `auth.operator_key_configured`, `providers`, `tools`, `service`, …) |
+| `roost status` | bird table (name, id, role, model, state, health, turns, score, last active) plus shifts, tasks, SSH pending and blog counts; `--json` for the raw room info |
+| `roost repl` | terminal feed and composer (remote by default, `--local` in-process); slash commands: `/help`, `/status`, `/tasks`, `/pause`, `/resume`, `/channel <name>`, `/quit` |
+| `roost setup --check <file>` | validate a config file offline — no server, no model calls; exit 0 if valid, 1 with the list of problems otherwise |
+
 ## systemd (user unit)
 
 Install it with the CLI (writes `~/.config/systemd/user/roost.service`, runs

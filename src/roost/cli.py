@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import json
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -74,6 +75,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("setup", help="interactive team builder: interview the steward and write a roost.yaml")
     sp.add_argument("--out", default=None, help="where to write the config (default: --config path)")
     sp.add_argument("--yes", action="store_true", help="write without asking for confirmation")
+    sp.add_argument("--check", metavar="PATH", default=None,
+                    help="validate an existing config file at PATH and exit "
+                         "(no server, no model calls)")
 
     return p
 
@@ -96,6 +100,124 @@ def make_roost(config_path: str | None) -> Roost:
 def _base_url(cfg: RoostConfig) -> str:
     host = cfg.server.host if cfg.server.host not in ("0.0.0.0", "::") else "127.0.0.1"
     return f"http://{host}:{cfg.server.port}"
+
+
+def _format_span(seconds: float | None) -> str:
+    """A short human duration: 45s, 12m, 2h05m, 3d."""
+    if seconds is None:
+        return "n/a"
+    secs = max(0, int(seconds))
+    if secs < 60:
+        return f"{secs}s"
+    minutes, _ = divmod(secs, 60)
+    if minutes < 60:
+        return f"{minutes}m"
+    hours, mins = divmod(minutes, 60)
+    if hours < 24:
+        return f"{hours}h{mins:02d}m"
+    days, hrs = divmod(hours, 24)
+    return f"{days}d{hrs:02d}h"
+
+
+def _human_bytes(n: int) -> str:
+    size = float(n)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if size < 1024 or unit == "TB":
+            return f"{int(size)} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{n} B"
+
+
+def _store_checks(store_path: str) -> dict[str, object]:
+    """Existence, writability and size of the configured store file."""
+    if store_path == ":memory:":
+        return {"path": store_path, "exists": False, "writable": True, "size_bytes": 0}
+    p = Path(store_path).expanduser()
+    exists = p.exists()
+    size = 0
+    if exists:
+        try:
+            size = p.stat().st_size
+        except OSError:
+            size = 0
+        writable = os.access(p, os.W_OK)
+    else:
+        # parent may not exist yet: walk up to the nearest existing directory
+        parent = p.parent
+        while not parent.exists() and parent != parent.parent:
+            parent = parent.parent
+        writable = parent.is_dir() and os.access(parent, os.W_OK | os.X_OK)
+    return {"path": store_path, "exists": exists, "writable": bool(writable), "size_bytes": size}
+
+
+def format_status(info: dict) -> str:
+    """Human-readable `roost status` output: header, bird table, and room sections."""
+    from .repl_remote import render_table, short_ts, truncate
+    lines: list[str] = []
+    lines.append(f"Roost '{info.get('name', '?')}'  mode={info.get('mode', '?')}  "
+                 f"running={info.get('running')}  paused_all={info.get('paused_all')}")
+    lines.append(f"mission: {info.get('mission') or '(none)'}")
+    lines.append(f"messages: {info.get('message_count', 0)}")
+    birds = [b for b in (info.get("birds") or []) if isinstance(b, dict)]
+    if birds:
+        headers = ["NAME", "ID", "ROLE", "MODEL", "STATE", "HEALTH", "TURNS", "SCORE", "LAST ACTIVE"]
+        rows = []
+        for b in birds:
+            h = b.get("health") or {}
+            mark = "ok" if h.get("healthy") else f"! {h.get('reason') or 'unknown'}"
+            state = str(b.get("state") or "?")
+            if b.get("paused") and state != "paused":
+                state += " (paused)"
+            score = b.get("degeneracy_score")
+            score_s = "-" if not score else f"{float(score):.2f}"
+            rows.append([
+                str(b.get("name") or b.get("id") or "?"),
+                str(b.get("id") or "?"),
+                str(b.get("role") or "-"),
+                str(b.get("model") or "-"),
+                state,
+                mark,
+                str(b.get("turn_count", 0)),
+                score_s,
+                short_ts(b.get("last_active_at")) or "-",
+            ])
+        lines.append(render_table(headers, rows))
+        for b in birds:
+            if b.get("intent"):
+                lines.append(f"  {b.get('id', '?')} doing: {truncate(b.get('intent'), 100)}")
+    counts = info.get("counts") or {}
+    if counts:
+        open_tasks = counts.get("open_tasks")
+        total_tasks = counts.get("tasks")
+        lines.append(f"tasks: {open_tasks if open_tasks is not None else '?'} open / "
+                     f"{total_tasks if total_tasks is not None else '?'} total")
+    shifts = info.get("shifts")
+    if isinstance(shifts, dict):
+        enabled = bool(shifts.get("enabled"))
+        active = shifts.get("active") or "-"
+        if enabled:
+            nxt = _format_span(shifts.get("time_to_next_shift"))
+            line = f"shifts: enabled (policy={shifts.get('policy', '?')}) active={active} next in {nxt}"
+        else:
+            line = "shifts: disabled"
+        queued = shifts.get("queued")
+        if queued:
+            line += f" queued={queued}"
+        lines.append(line)
+    ssh = info.get("ssh")
+    if isinstance(ssh, dict):
+        pending = ssh.get("pending") or []
+        state = "enabled" if ssh.get("enabled") else "disabled"
+        lines.append(f"ssh: {state}, {len(pending)} pending")
+    blog = info.get("blog")
+    if isinstance(blog, dict):
+        bcounts = blog.get("counts") or {}
+        if isinstance(bcounts, dict) and bcounts:
+            parts = ", ".join(f"{k}={v}" for k, v in bcounts.items())
+            lines.append(f"blog: {parts}")
+        else:
+            lines.append(f"blog: {'enabled' if blog.get('enabled') else 'disabled'}")
+    return "\n".join(lines)
 
 
 # --- commands --------------------------------------------------------------------------
@@ -158,17 +280,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(info, indent=2, default=str))
         return 0
-    print(f"Roost '{info['name']}'  mode={info['mode']}  running={info['running']}  "
-          f"paused_all={info['paused_all']}")
-    print(f"mission: {info['mission'] or '(none)'}")
-    print(f"messages: {info['message_count']}")
-    for b in info["birds"]:
-        h = b.get("health") or {}
-        mark = "ok" if h.get("healthy") else f"! {h.get('reason')}"
-        print(f"  - {b['name']:<10} [{b['id']:<10}] role={b['role']:<8} model={b['model']:<24} "
-              f"state={b['state']:<9} {mark}")
-        if b.get("intent"):
-            print(f"      doing: {b['intent']}")
+    print(format_status(info))
     return 0
 
 
@@ -241,19 +353,29 @@ def cmd_run(args: argparse.Namespace) -> int:
     return asyncio.run(_run_oneshot(roost, args.text, args.bird, args.seconds))
 
 
-async def _repl_local(roost: Roost, channel: str) -> int:
+async def _repl_local(roost: Roost, channel: str, *, poll_interval: float = 0.5) -> int:
+    from .repl_remote import (
+        CONTROL_ACTIONS,
+        REPL_HELP,
+        format_status_text,
+        format_tasks_text,
+        parse_slash,
+    )
+
     await roost.start()
     loop = asyncio.get_running_loop()
-    last = roost.store.message_watermark()
+    watermarks: dict[str, int] = {channel: roost.store.message_watermark()}
 
     async def printer():
-        nonlocal last
         while True:
-            rows = roost.store.list_messages(channel=channel, since_id=last)
+            ch = channel
+            last = watermarks.get(ch, 0)
+            rows = roost.store.list_messages(channel=ch, since_id=last)
             for m in rows:
                 print(f"\n[{m.ts}] {m.author_name}: {m.text}")
                 last = max(last, m.id or 0)
-            await asyncio.sleep(0.5)
+                watermarks[ch] = last
+            await asyncio.sleep(poll_interval)
 
     ptask = asyncio.create_task(printer())
     try:
@@ -264,8 +386,33 @@ async def _repl_local(roost: Roost, channel: str) -> int:
             line = line.strip()
             if not line:
                 continue
-            if line in ("/quit", "/exit"):
-                break
+            slash = parse_slash(line)
+            if slash is not None:
+                cmd, arg = slash
+                if cmd in ("quit", "exit"):
+                    break
+                if cmd == "help":
+                    print(REPL_HELP, end="")
+                elif cmd == "status":
+                    print(format_status_text(roost.room_info()))
+                elif cmd == "tasks":
+                    print(format_tasks_text([roost._task_dict(t) for t in roost.list_tasks()]))
+                elif cmd in CONTROL_ACTIONS:
+                    if cmd == "pause":
+                        roost.pause_all()
+                    else:
+                        roost.resume_all()
+                    print(CONTROL_ACTIONS[cmd])
+                elif cmd == "channel":
+                    if not arg:
+                        print(f"channel: {channel}  (usage: /channel <name>)")
+                    else:
+                        channel = arg
+                        watermarks.setdefault(channel, roost.store.message_watermark())
+                        print(f"channel: {channel}")
+                else:
+                    print(f"unknown command /{cmd} — try /help")
+                continue
             out = await roost.post_message(line, channel=channel)
             if out.get("reply"):
                 print(f"\n[roost] {out['reply']}")
@@ -349,35 +496,97 @@ def cmd_install_service(args: argparse.Namespace) -> int:
     return 0
 
 
+def format_doctor(checks: dict) -> str:
+    """Human-readable rendering of the doctor checks dict."""
+    lines: list[str] = []
+    lines.append("Config")
+    lines.append(f"  path: {checks.get('config_path')}")
+    st = checks.get("store") or {}
+    store_state = "ok" if st.get("writable") else "NOT WRITABLE"
+    if st.get("exists"):
+        store_line = (f"{st.get('path')} ({_human_bytes(int(st.get('size_bytes') or 0))}) [{store_state}]")
+    else:
+        store_line = f"{st.get('path')} (missing, will be created) [{store_state}]"
+    lines.append(f"  store: {store_line}")
+    lines.append(f"  default_model: {checks.get('default_model')}  "
+                 f"default_provider: {checks.get('default_provider')}")
+    lines.append(f"  context_size: {checks.get('context_size')}  "
+                 f"prompt_budget_tokens: {checks.get('prompt_budget_tokens')}")
+    auth = checks.get("auth") or {}
+    key_state = "configured" if auth.get("operator_key_configured") else "not configured"
+    lines.append(f"  operator key: {key_state}")
+    lines.append(f"  roost: {checks.get('version')}  python: {checks.get('python')}")
+
+    lines.append("Providers")
+    providers = checks.get("providers") or {}
+    if not providers:
+        lines.append("  (none configured; implicit default "
+                     f"{checks.get('provider_base_url')})")
+    for name, base_url in providers.items():
+        mark = " (default)" if name == checks.get("default_provider") else ""
+        lines.append(f"  {name}: {base_url}{mark}")
+
+    lines.append("Sandbox")
+    profile = checks.get("sandbox_profile")
+    effective = checks.get("sandbox_effective_profile")
+    note = "ok" if profile == effective else f"falls back to {effective} (tool unavailable)"
+    lines.append(f"  profile: {profile} [{note}]")
+
+    lines.append("Tools")
+    tools = checks.get("tools") or {}
+    for name, present in tools.items():
+        lines.append(f"  {name}: {'ok' if present else 'missing'}")
+
+    lines.append("Service")
+    svc = checks.get("service") or {}
+    lines.append(f"  unit: {svc.get('unit_path')} "
+                 f"[{'installed' if svc.get('installed') else 'not installed'}]")
+
+    lines.append("Birds")
+    birds = checks.get("birds") or []
+    lines.append("  " + (", ".join(str(b) for b in birds) if birds else "(none)"))
+    return "\n".join(lines)
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
+    from . import __version__
     cfg = load_config(args.config)
     import shutil
     unit_path, _ = _unit_paths("roost")
+    tools = {
+        "bwrap": bool(shutil.which("bwrap")),
+        "systemd-nspawn": bool(shutil.which("systemd-nspawn")),
+        "sudo": bool(shutil.which("sudo")),
+        "xvfb-run": bool(shutil.which("xvfb-run")),
+        "Xvfb": bool(shutil.which("Xvfb")),
+        "x11vnc": bool(shutil.which("x11vnc")),
+        "systemctl": bool(shutil.which("systemctl")),
+    }
     checks = {
+        "version": __version__,
+        "python": sys.version.split()[0],
         "config_path": str(Path(args.config).resolve()),
         "store_path": cfg.store_path,
+        "store": _store_checks(cfg.store_path),
         "default_model": cfg.default_model,
         "default_provider": cfg.default_provider,
         "provider_base_url": cfg.get_provider().base_url,
+        "providers": {name: prov.base_url for name, prov in cfg.providers.items()},
         "context_size": cfg.context_size_for(None),
         "prompt_budget_tokens": cfg.budget_tokens_for(None),
+        "auth": {"operator_key_configured": bool(cfg.server.resolved_token())},
         "sandbox_profile": cfg.sandbox.profile,
         "sandbox_effective_profile": __import__("roost.sandbox", fromlist=["Sandbox"]).Sandbox(
             cfg.sandbox).effective_profile(),
-        "tools": {
-            "bwrap": bool(shutil.which("bwrap")),
-            "systemd-nspawn": bool(shutil.which("systemd-nspawn")),
-            "sudo": bool(shutil.which("sudo")),
-            "xvfb-run": bool(shutil.which("xvfb-run")),
-            "Xvfb": bool(shutil.which("Xvfb")),
-            "x11vnc": bool(shutil.which("x11vnc")),
-            "systemctl": bool(shutil.which("systemctl")),
-        },
+        "tools": tools,
         "service": {"unit_path": str(unit_path), "installed": unit_path.is_file(),
                     "systemd_user_dir": str(unit_path.parent.is_dir())},
         "birds": [b.id for b in cfg.birds],
     }
-    print(json.dumps(checks, indent=2))
+    if args.json:
+        print(json.dumps(checks, indent=2))
+    else:
+        print(format_doctor(checks))
     return 0
 
 
@@ -442,7 +651,52 @@ async def _setup_interview(roost: Roost, out_path: str, assume_yes: bool) -> int
     return 0
 
 
+def cmd_setup_check(path: str) -> int:
+    """`roost setup --check PATH`: validate a config file without starting anything."""
+    import yaml
+    from pydantic import ValidationError
+
+    from .config import config_from_dict
+    from .setup import validate_config_dict
+
+    p = Path(path).expanduser()
+    if not p.is_file():
+        print(f"INVALID: {p} does not exist (or is not a file)")
+        return 1
+    try:
+        data = yaml.safe_load(p.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError) as exc:
+        print(f"INVALID: could not read YAML from {p}: {exc}")
+        return 1
+    if not isinstance(data, dict):
+        kind = type(data).__name__
+        print(f"INVALID: {p}: the config must be a YAML mapping at the top level (got {kind})")
+        return 1
+    problems = validate_config_dict(data)
+    cfg = None
+    if not problems:
+        try:
+            cfg = config_from_dict(data, base_dir=p.parent)
+        except ValidationError as exc:
+            for err in exc.errors():
+                loc = ".".join(str(x) for x in err.get("loc", ())) or "(root)"
+                problems.append(f"{loc}: {err.get('msg', 'invalid value')}")
+        except Exception as exc:
+            problems.append(f"could not build a RoostConfig: {exc}")
+    if problems or cfg is None:
+        if not problems:
+            problems = ["could not build a RoostConfig"]
+        print(f"{len(problems)} problem(s):")
+        for prob in problems:
+            print(f"- {prob}")
+        return 1
+    print(f"OK: {p} is a valid roost config ({len(cfg.birds)} birds, {len(cfg.channels)} channels)")
+    return 0
+
+
 def cmd_setup(args: argparse.Namespace) -> int:
+    if getattr(args, "check", None):
+        return cmd_setup_check(args.check)
     roost = make_roost(args.config)
     out = args.out or args.config
     # encourage interactive use: no scheduler, single steward conversation

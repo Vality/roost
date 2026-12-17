@@ -123,7 +123,7 @@ def test_doctor_reports_sandbox_effective_profile_and_service(tmp_path, monkeypa
     monkeypatch.setenv("HOME", str(tmp_path))
     cfg = tmp_path / "roost.yaml"
     cfg.write_text("name: x\n")
-    rc = main(["--config", str(cfg), "doctor"])
+    rc = main(["--config", str(cfg), "doctor", "--json"])
     assert rc == 0
     import json
     out = json.loads(capsys.readouterr().out)

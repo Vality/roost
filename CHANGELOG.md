@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.5.0] — 2026-12-17
+
+### Added
+
+- **Uniform API error envelope** — every 4xx/5xx response is now
+  `{"ok": false, "error": {"code", "message"}, "detail"}` with a stable
+  `error.code` (`unauthorized`, `forbidden`, `not_found`, `validation_error`,
+  `rate_limited`, …); `detail` is kept for compatibility and `429` still carries
+  `Retry-After`.
+- **`GET /api/openapi.json`** — the OpenAPI schema, served publicly (no secrets);
+  the app version now comes from `roost.__version__`.
+- **`GET /api/whoami`** now also returns `roles`, `capabilities` (a boolean per
+  capability for the caller), `token_required` and `session_active`.
+- **Blog preview** — `GET /api/blog/entries/{id}` and a read-only HTML page at
+  `GET /blog/preview/{id}` (escaped text, editor's note shown, same auth as reads).
+- **Status page** — identity/role hint (with a password sign-in form, session
+  kept in `sessionStorage`, Sign out), a vote panel (open / cast / close with
+  tally bars), shift set/next buttons, SSH Approve once / Approve 1h / Deny
+  buttons, and blog preview links. Controls are shown only for capabilities the
+  caller has; the operator key still comes only from the URL fragment.
+- **CLI QOL** — `roost setup --check <file>` (offline validation), readable
+  `roost doctor` output (with `--json` additions: `version`, `python`, `store`,
+  `auth`, `providers`), a polished `roost status` table with shifts/tasks/ssh/blog
+  lines, and `roost repl` slash commands (`/help`, `/status`, `/tasks`, `/pause`,
+  `/resume`, `/channel`, `/quit`).
+- **Paseo plugin 0.2.0** — five new RPCs (`roost.tasks`, `roost.shifts`,
+  `roost.ssh`, `roost.blog`, `roost.setup`) and a tabbed panel (Room, Tasks,
+  Shifts, SSH, Blog, Setup).
+
+### Docs
+
+- `docs/api.md` documents the error envelope, whoami hints, OpenAPI, the blog
+  preview routes and the status page controls.
+
 ## [0.4.0] — 2026-12-17
 
 ### Added

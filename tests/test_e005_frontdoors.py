@@ -301,9 +301,13 @@ def test_cli_init_status_doctor(tmp_path, capsys):
     out = capsys.readouterr().out
     info = json.loads(out)
     assert info["name"] == "roost" and len(info["birds"]) == 3
-    assert main(["--config", str(cfg_path), "doctor"]) == 0
+    assert main(["--config", str(cfg_path), "doctor", "--json"]) == 0
     doc = json.loads(capsys.readouterr().out)
     assert doc["default_model"] == "DeepSeek-Flash"
+    # the default doctor output is human-readable text (v0.5.0)
+    assert main(["--config", str(cfg_path), "doctor"]) == 0
+    text = capsys.readouterr().out
+    assert "Config" in text and "Sandbox" in text and "default_model: DeepSeek-Flash" in text
     # re-init refuses to overwrite
     assert main(["init", str(cfg_path)]) == 1
 

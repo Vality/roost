@@ -38,7 +38,7 @@ knob is dead), and "reuse an existing harness". The one missing item is the stre
 | 11 | Other common chat commands | DONE | 30+ commands (`commands.py`); docs↔code parity test `test_docs_deploy.py:51` |
 | 12 | Base CLI mode | DONE | `cli.py` (`init/serve/acp/status/send/run/repl/doctor/setup`); `test_e005_frontdoors.py:286,309` |
 | 13 | HTTP API / server for clients like Paseo | DONE | `api.py` REST+SSE+WS+status page; 13 front-door tests |
-| 14 | Paseo extension | DONE | `paseo-plugin/` — 5 RPCs, panel, settings; typechecks. **QOL gap:** only v0.1 surfaces (no tasks/shifts/ssh/blog) |
+| 14 | Paseo extension | DONE (v0.5.0) | `paseo-plugin/` — 10 RPCs and a tabbed panel: Room, Tasks, Shifts, SSH, Blog, Setup; typechecks clean |
 | 15 | See all agents + info + health + what they're doing | DONE | `core.bird_info` (role/model/thinking/state/intent/health); status page; `!status` |
 | 16 | Human messages → feed → fed to every model at each trigger | DONE | `core.post_message`; `context.local_context` in every build |
 | 17 | @mention triggers immediately, regardless of activation status | DONE | `core._resolve_mentions`; `runner.py` force bypasses pause; `test_e003_runner.py:584` |
@@ -104,17 +104,18 @@ knob is dead), and "reuse an existing harness". The one missing item is the stre
   before the operator claims it; `!users add` accepts any role name from admin. See the
   security scan for the verified list.
 - **Shifts** — Policies all exist and are tested, incl. scheduled windows and
-  scheduler-driven elections. QOL: `!shift` output is terse; no status-page vote panel
-  beyond a line; queued input depth bounded by `shift_queue_max`.
+  scheduler-driven elections. v0.5.0: the status page has a vote panel (open/cast/close
+  with tally bars) and set/next controls; the Paseo plugin has a Shifts tab. QOL: `!shift`
+  output is still terse; queued input depth bounded by `shift_queue_max`.
 - **SSH borrowing** — Works end to end. Hardening/QOL: a time window is host-wide (any
   command on that host), which is intentional but should be stated in the approval prompt;
   `can_run()` is unused; the approval text names the command but approval is by request
   id, so a later command on the same host runs without a fresh request during a window;
   no allow/deny confirmation of the exact argv at approval time.
 - **Setup steward** — Interview, validation, repair loop, normalization and backups are
-  done. QOL: terminal interview is line-based (no re-prompt of a single field); draft
-  history is capped at 60 messages; `roost setup --check <file>` (validate-only) would be
-  handy.
+  done. v0.5.0: `roost setup --check <file>` validates a config offline and the Paseo
+  plugin has a Setup tab. QOL: terminal interview is line-based (no re-prompt of a
+  single field); draft history is capped at 60 messages.
 - **Classifier** (v0.3.0) — Gating is central in `ToolRegistry.execute` via
   `classifier.gate_tools` (names or categories, default includes `mcp_call`), fail-closed
   by default with `fail_closed` honoured; `Tool.gated` removed.
@@ -123,9 +124,10 @@ knob is dead), and "reuse an existing harness". The one missing item is the stre
   `history_verbatim_messages` knobs were removed.
 - **Tasks** — Complete (tools, commands, API, prompt zone, status panel, events). QOL:
   no per-task due date or label; assignment is advisory.
-- **Blog** — Complete for the stretch goal. QOL: markdown export only (no HTML preview);
-  slug collisions handled; annotation is not keyword-highlighted; the prompt reminder is
-  one nudge per activation while due.
+- **Blog** — Complete for the stretch goal. v0.5.0: read-only HTML preview at
+  `/blog/preview/{id}` (escaped text, editor's note shown) linked from the status page;
+  Paseo Blog tab (approve / reject / note / draft). QOL: annotation is not
+  keyword-highlighted; the prompt reminder is one nudge per activation while due.
 - **Sandbox** (v0.4.0) — `none|bwrap|nspawn|host|user|desktop`; `user` runs as a
   dedicated OS account (per-bird `os_user` override), `desktop` wraps Xvfb (`xvfb-run`,
   optional x11vnc). nspawn falls back to bwrap without root (documented in both
@@ -133,13 +135,16 @@ knob is dead), and "reuse an existing harness". The one missing item is the stre
 - **Deploy / service** (v0.4.0) — `roost install-service` writes the user unit (keeps
   the venv path), `roost doctor` reports `service.installed` / `sandbox_effective_profile`;
   unit installed, enabled and running on this box.
-- **Paseo plugin** — Typechecks and talks to the API, but only exposes v0.1 surfaces
-  (status/feed/say/trigger/control); no task board, shifts, SSH requests or blog panels.
-- **Docs** — Comprehensive and match code except the `gate_tools` note and the dead
-  budget knobs. CHANGELOG 0.1.0 test counts are stale (superseded by 0.2.0).
-- **Tests** — 178 non-live + 12 live, all green at 0.2.0. Thin spots: no two-session
-  concurrency test for auth; no test that every registered gated tool is actually gated;
-  no migration/upgrade test from a 0.1.x store.
+- **Paseo plugin** (v0.5.0) — 10 RPCs (`roost.status|feed|say|trigger|control|tasks|
+  shifts|ssh|blog|setup`) and a tabbed panel: Room, Tasks, Shifts, SSH, Blog, Setup;
+  `npx tsc --noEmit` clean. No automated runtime test (Paseo host required) — typecheck
+  plus the documented HTTP contract are the verification.
+- **Docs** — v0.5.0: `docs/api.md` documents the uniform error envelope, `/api/whoami`
+  capability map, `/api/openapi.json`, the blog preview route and the status page
+  controls.
+- **Tests** — 230+ non-live + 12 live by v0.5.0 (v0.5.0 adds `tests/test_client_surfaces.py`
+  and `tests/test_cli_qol.py`). Remaining thin spots: no migration/upgrade test from a
+  0.1.x store (planned Sprint 6).
 
 ## Gaps ranked (what a next sprint would take)
 
@@ -154,12 +159,13 @@ knob is dead), and "reuse an existing harness". The one missing item is the stre
    option exists behind a config key.
 6. **Install/enable the systemd unit** (or make it a documented one-step install) and
    add a `doctor` check.
-7. **Paseo plugin round-2 panels** (tasks, shifts, SSH approvals, blog).
-8. **SSH approval clarity** — state host-wide window in the prompt; optionally record the
-   approved command and require a fresh request outside a window.
-9. **Test gaps** — multi-session concurrency, "every gated tool is gated", store upgrade.
+7. ~~**Paseo plugin round-2 panels**~~ — done in v0.5.0 (plus CLI QOL, status page,
+   error envelope, OpenAPI, blog preview).
+8. **SSH approval clarity** — state host-wide window in the prompt (done v0.3.0);
+   optionally require a fresh request outside a window.
+9. **Test gaps** — store upgrade/migration test (Sprint 6).
 10. **Chat-client bridge** (stretch, explicitly a non-goal in the BRD) and a short design
-    note on the "reuse an existing harness" decision.
+    note on the "reuse an existing harness" decision (Sprint 5).
 
 ## Security scan (summary — full note in `docs/security-scan-auth.md`)
 

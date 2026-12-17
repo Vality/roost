@@ -1,10 +1,15 @@
 """Sandbox runner: execute a shell command in a configured isolation profile.
 
 Profiles:
-- `none`  — run with the current user, cwd = the branch dir (dev/testing)
-- `host`  — run via `sudo -u <host_user>` when a host user is configured, else same as none
-- `bwrap` — bubblewrap: unprivileged filesystem/pid/network isolation (default; present on this box)
-- `nspawn`— systemd-nspawn container (needs root); falls back to bwrap when unavailable
+- `none`    — run with the current user, cwd = the branch dir (dev/testing)
+- `host`    — run via `sudo -u <host_user>` when a host user is configured, else same as none
+- `bwrap`   — bubblewrap: unprivileged filesystem/pid/network isolation (default; present on this box)
+- `nspawn`  — systemd-nspawn container (needs root); falls back to bwrap when unavailable
+- `user`    — run as a dedicated OS account (the birds' shared account) via
+              `sudo -n -u <user>`; a bird may pick its own account with `bird.os_user`.
+              The account should be configured with NOPASSWD sudo for the roost user.
+- `desktop` — `user` (or none) wrapped in a virtual display: `xvfb-run -a` when available,
+              optionally an x11vnc server on localhost (`sandbox.desktop_vnc`).
 """
 
 from __future__ import annotations
@@ -52,12 +57,29 @@ class Sandbox:
             if self.cfg.host_user and shutil.which("sudo"):
                 return "host"
             return "none"
-        if p not in ("none", "bwrap", "nspawn", "host"):
+        if p == "user":
+            if self.cfg.user and shutil.which("sudo"):
+                return "user"
+            return "none"
+        if p == "desktop":
+            if not shutil.which("xvfb-run"):
+                return "none"
+            # a display with a dedicated account is still a desktop
+            return "desktop"
+        if p not in ("none", "bwrap", "nspawn", "host", "user", "desktop"):
             return "none"
         return p
 
-    def build_command(self, command: str, cwd: str | None) -> tuple[list[str], dict[str, str]]:
-        """Return (argv, env) for the profile."""
+    def _user_prefix(self, os_user: str | None) -> list[str]:
+        """`sudo -n -u <account>` when an account is configured, else nothing."""
+        acct = os_user or self.cfg.user
+        if acct and shutil.which("sudo"):
+            return ["sudo", "-n", "-u", acct]
+        return []
+
+    def build_command(self, command: str, cwd: str | None,
+                      os_user: str | None = None) -> tuple[list[str], dict[str, str]]:
+        """Return (argv, env) for the profile. `os_user` overrides the account for `user`."""
         profile = self.effective_profile()
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": cwd or "/var/tmp",
                "LANG": "C.UTF-8", "TERM": "dumb"}
@@ -66,6 +88,17 @@ class Sandbox:
         if profile == "host":
             user = self.cfg.host_user or "nobody"
             return ["sudo", "-n", "-u", user, "bash", "-lc", command], env
+        if profile == "user":
+            prefix = self._user_prefix(os_user)
+            return prefix + ["bash", "-lc", command], env
+        if profile == "desktop":
+            argv = ["xvfb-run", "-a", "-s", f"-screen 0 {self.cfg.desktop_screen}"]
+            if self.cfg.desktop_vnc and shutil.which("x11vnc"):
+                argv += ["-e", "/bin/true"]
+            prefix = self._user_prefix(os_user)
+            inner = prefix + ["bash", "-lc", command] if prefix else ["bash", "-lc", command]
+            argv += inner
+            return argv, env
         if profile == "bwrap":
             wd = cwd or self.cfg.workdir_root
             argv = ["bwrap", "--ro-bind", "/usr", "/usr", "--ro-bind", "/bin", "/bin",
@@ -84,7 +117,7 @@ class Sandbox:
                 "--chdir", "/work", "/bin/bash", "-lc", command], env
 
     async def run(self, command: str, cwd: str | None = None,
-                  timeout: float | None = None) -> SandboxResult:
+                  timeout: float | None = None, os_user: str | None = None) -> SandboxResult:
         profile = self.effective_profile()
         timeout = timeout or self.cfg.timeout_seconds
         workdir = cwd or self.cfg.workdir_root
@@ -92,11 +125,12 @@ class Sandbox:
             Path(workdir).mkdir(parents=True, exist_ok=True)
         except OSError:
             workdir = "/var/tmp"
-        argv, env = self.build_command(command, workdir)
+        argv, env = self.build_command(command, workdir, os_user=os_user)
         try:
             proc = await asyncio.create_subprocess_exec(
                 *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-                cwd=workdir if profile in ("none", "host") else None, env={**os.environ, **env},
+                cwd=workdir if profile in ("none", "host", "user", "desktop") else None,
+                env={**os.environ, **env},
                 start_new_session=True)
         except FileNotFoundError as exc:
             return SandboxResult(ok=False, error=f"cannot start sandbox ({profile}): {exc}",
@@ -127,7 +161,7 @@ class Sandbox:
                              profile=profile)
 
     async def start_background(self, command: str, cwd: str | None = None,
-                               on_exit: Any = None) -> int | None:
+                               on_exit: Any = None, os_user: str | None = None) -> int | None:
         """Start a command in the background and return its pid.
 
         The process is detached from the activation (new session) so it keeps running
@@ -139,7 +173,7 @@ class Sandbox:
         """
         workdir = cwd or self.cfg.workdir_root
         Path(workdir).mkdir(parents=True, exist_ok=True)
-        argv, env = self.build_command(command, workdir)
+        argv, env = self.build_command(command, workdir, os_user=os_user)
         profile = self.effective_profile()
         # capture output into a temp file next to the workdir so the process never blocks
         out_path = Path(workdir) / f".roost-bg-{os.getpid()}-{int(time.time() * 1000)}.log"
@@ -151,7 +185,8 @@ class Sandbox:
             *argv, stdout=out_f if out_f is not None else asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.STDOUT if out_f is not None else asyncio.subprocess.DEVNULL,
             stdin=asyncio.subprocess.DEVNULL,
-            cwd=workdir if profile in ("none", "host") else None, env={**os.environ, **env},
+            cwd=workdir if profile in ("none", "host", "user", "desktop") else None,
+            env={**os.environ, **env},
             start_new_session=True)
         if out_f is not None:
             out_f.close()

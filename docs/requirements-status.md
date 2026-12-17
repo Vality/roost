@@ -51,11 +51,11 @@ knob is dead), and "reuse an existing harness". The one missing item is the stre
 | 24 | Roster of agents + humans + names | DONE | `context.roster_text` |
 | 25 | See chat log + summary tools | DONE | `local_context`; `feed_read`; `search_log` |
 | 26 | Post to general channel; @agent triggers with special prompt | DONE | `core.post_bird_message`; special mention prompt in `core.trigger_prompt` |
-| 27 | CLI usable; sandbox (own/joint user, container); virtual desktop | PARTIAL | profiles `none|bwrap|nspawn|host` exist (`sandbox.py`). **Missing:** a per-agent OS account (`user`) and a virtual-desktop profile (`desktop`: Xvfb + x11vnc). The owner said "stick with containers", so the chosen path is covered |
+| 27 | CLI usable; sandbox (own/joint user, container); virtual desktop | DONE (v0.4.0) | profiles `none|bwrap|nspawn|host` + `user` (dedicated OS account via `sudo -n -u`, per-bird `os_user`) and `desktop` (Xvfb via xvfb-run, optional x11vnc host exposure) |
 | 28 | Web search / web access | DONE | `web.py` Bing → DuckDuckGo chain; `web_search`/`web_fetch`; live-verified |
 | 29 | Per-agent notes + shared memory, embeddings, aging out | DONE | `notes` per bird; `memory.py` hybrid recall, decay, `sweep`; `test_e002.py` |
 | 30 | Summary of last hour/day/week/month/year each activation + ask-more | DONE | `context.summaries_zone` (exact five buckets); `summary`/`search_log` |
-| 31 | Backend server with a systemd service | PARTIAL | `deploy/roost.service` is a validated template; **not installed or running on this box** (`~/.config/systemd/user/roost.service` absent, unit inactive). Docs describe the install |
+| 31 | Backend server with a systemd service | DONE (v0.4.0) | `roost install-service` writes/enables the `systemd --user` unit (`~/.config/systemd/user/roost.service`); `roost doctor` reports `service.installed`; installed, enabled and running on this box against `~/.config/roost/roost.yaml` (paused while not under test) |
 | 32 | Live testing via LiteLLM DeepSeek-Flash | DONE | 12 live tests including autonomous room, classifier, shifts, ssh, blog, setup; transcript in `docs/live-validation.md` |
 | 33 | Rich automated tests | DONE | 178 non-live tests in 13 files + 12 live |
 | 34 | Agents encouraged to message each other, opinions, notes | DONE | `DEFAULT_PREAMBLE`; degeneracy detector + cooldown |
@@ -126,12 +126,13 @@ knob is dead), and "reuse an existing harness". The one missing item is the stre
 - **Blog** — Complete for the stretch goal. QOL: markdown export only (no HTML preview);
   slug collisions handled; annotation is not keyword-highlighted; the prompt reminder is
   one nudge per activation while due.
-- **Sandbox** — bwrap/nspawn/host/none work; `nspawn` silently falls back to bwrap
-  without root (documented in `docs/user.md`, not in README). Missing: per-agent `user`
-  profile and a `desktop` (Xvfb/x11vnc) profile.
-- **Deploy / service** — Unit template exists and the path is clear, but the unit is not
-  installed/running on this box. QOL: an install helper (`roost install-service`) and a
-  `doctor` check for the unit.
+- **Sandbox** (v0.4.0) — `none|bwrap|nspawn|host|user|desktop`; `user` runs as a
+  dedicated OS account (per-bird `os_user` override), `desktop` wraps Xvfb (`xvfb-run`,
+  optional x11vnc). nspawn falls back to bwrap without root (documented in both
+  `docs/user.md` and the README).
+- **Deploy / service** (v0.4.0) — `roost install-service` writes the user unit (keeps
+  the venv path), `roost doctor` reports `service.installed` / `sandbox_effective_profile`;
+  unit installed, enabled and running on this box.
 - **Paseo plugin** — Typechecks and talks to the API, but only exposes v0.1 surfaces
   (status/feed/say/trigger/control); no task board, shifts, SSH requests or blog panels.
 - **Docs** — Comprehensive and match code except the `gate_tools` note and the dead

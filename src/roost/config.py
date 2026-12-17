@@ -80,13 +80,21 @@ class SummaryConfig(BaseModel):
 
 
 class SandboxConfig(BaseModel):
-    profile: str = "bwrap"  # none | bwrap | nspawn | host
+    profile: str = "bwrap"  # none | bwrap | nspawn | host | user | desktop
     timeout_seconds: int = 30
     max_output_chars: int = 12000
     bwrap_bind_mode: str = "ro-tmp"  # extra bind options
     network: bool = False  # allow network in the sandbox
     nspawn_image: str | None = None
     host_user: str | None = None
+    # `user` profile: the OS account (collectively owned by the birds) that shell
+    # commands run as via `sudo -n -u <user>`; a bird may override with `os_user`.
+    user: str | None = None
+    # `desktop` profile: a virtual X display via Xvfb/xvfb-run; optionally expose a
+    # VNC server on localhost (x11vnc) when installed.
+    desktop_screen: str = "1280x800x24"
+    desktop_vnc: bool = True
+    desktop_vnc_port: int = 5900
     workdir_root: str = "/var/tmp/roost-sandbox"
 
 
@@ -148,6 +156,9 @@ class ChannelConfigModel(BaseModel):
 class BirdConfigModel(BaseModel):
     id: str
     name: str | None = None
+    # OS account to run this bird's shell as under the `user` sandbox profile
+    # (None -> the roost-wide sandbox.user)
+    os_user: str | None = None
     role: str = "member"
     prompt: str = ""
     channel: str = "general"
@@ -179,7 +190,7 @@ class BirdConfigModel(BaseModel):
     def to_bird_config(self):
         from .models import BirdConfig
         return BirdConfig(
-            id=self.id, name=self.display_name(), role=self.role, prompt=self.prompt,
+            id=self.id, name=self.display_name(), role=self.role, prompt=self.prompt, os_user=self.os_user,
             channel=self.channel, model=self.model, thinking=self.thinking, cwd=self.cwd,
             tools=self.tools, skills=self.skills, mcp=self.mcp, permissions=self.permissions,
             enabled=self.enabled, nudge=self.nudge, max_output_tokens=self.max_output_tokens,

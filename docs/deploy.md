@@ -16,17 +16,19 @@ stdio endpoint for editors. Both read the same config and store.
 
 ## systemd (user unit)
 
-A template unit is provided at `deploy/roost.service`. Install it as a user
-service:
+Install it with the CLI (writes `~/.config/systemd/user/roost.service`, runs
+`daemon-reload`, optional `--enable`):
 
 ```bash
-mkdir -p ~/.config/systemd/user
-cp deploy/roost.service ~/.config/systemd/user/roost.service
-# edit WorkingDirectory / ExecStart / Environment if your paths differ
-systemctl --user daemon-reload
-systemctl --user enable --now roost
+roost --config /path/to/roost.yaml install-service --enable
+systemctl --user status roost
 journalctl --user -u roost -f
 ```
+
+`roost doctor` reports whether the unit is installed (`service.installed`). The
+template at `deploy/roost.service` is still provided for manual installs; the
+generated unit points `ExecStart` at this venv's `roost` and the absolute config
+path. Put `ROOST_TOKEN` / `ROOST_API_KEY` in `~/.config/roost/env` (`chmod 600`).
 
 The unit sets `Restart=on-failure`, runs `roost serve --config roost.yaml`, and
 reads an optional `EnvironmentFile` at `%h/.config/roost/env` (put

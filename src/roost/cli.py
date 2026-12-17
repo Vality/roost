@@ -64,6 +64,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("doctor", help="print the effective configuration and environment checks")
     sp.add_argument("--json", action="store_true")
 
+    sp = sub.add_parser("install-service",
+                        help="install the systemd --user unit for this roost (no root needed)")
+    sp.add_argument("--name", default="roost", help="unit name (default: roost)")
+    sp.add_argument("--python", default=None,
+                    help="path to the roost venv python (default: sys.executable)")
+    sp.add_argument("--enable", action="store_true", help="also enable + start the unit now")
+
     sp = sub.add_parser("setup", help="interactive team builder: interview the steward and write a roost.yaml")
     sp.add_argument("--out", default=None, help="where to write the config (default: --config path)")
     sp.add_argument("--yes", action="store_true", help="write without asking for confirmation")
@@ -279,9 +286,73 @@ def cmd_repl(args: argparse.Namespace) -> int:
     return asyncio.run(repl_remote(url, token, args.channel))
 
 
+def _unit_template(roost_exec: str, config_path: str, framework_dir: str | None = None) -> str:
+    """The systemd --user unit text for a roost at `config_path`."""
+    fw = f"Environment=ROOST_FRAMEWORK_DIR={framework_dir}\n" if framework_dir else ""
+    return f"""[Unit]
+Description=Roost — persistent LLM agent room (HTTP API + scheduler)
+Documentation=https://github.com/Vality/roost
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory={Path(config_path).resolve().parent}
+EnvironmentFile=-%h/.config/roost/env
+Environment=PYTHONUNBUFFERED=1
+{fw}ExecStart={roost_exec} --config {Path(config_path).resolve()} serve
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+KillSignal=SIGINT
+
+[Install]
+WantedBy=default.target
+"""
+
+
+def _unit_paths(name: str = "roost") -> tuple[Path, Path]:
+    base = Path.home() / ".config" / "systemd" / "user"
+    return base / f"{name}.service", base
+
+
+def cmd_install_service(args: argparse.Namespace) -> int:
+    """Write (and optionally enable) the systemd --user unit for this roost."""
+    cfg_path = Path(args.config).resolve()
+    unit_path, unit_dir = _unit_paths(args.name)
+    unit_dir.mkdir(parents=True, exist_ok=True)
+    # NOTE: do NOT resolve() the venv paths — a venv's python is a symlink to the
+    # system interpreter, and resolving it would point ExecStart at /usr/bin/roost.
+    if args.python:
+        roost_exec = str(Path(args.python).absolute())
+    else:
+        roost_exec = str(Path(sys.executable).absolute().parent / "roost")
+    if not Path(roost_exec).exists():
+        from shutil import which as _which
+        roost_exec = _which("roost") or roost_exec
+    unit_path.write_text(_unit_template(roost_exec, str(cfg_path)))
+    print(f"wrote {unit_path}")
+    print(f"  ExecStart: {roost_exec} --config {cfg_path} serve")
+    print("  env file (optional): ~/.config/roost/env  (ROOST_TOKEN, ROOST_API_KEY, ...)")
+    import shutil
+    if not shutil.which("systemctl"):
+        print("systemctl not found; enable the unit manually on a systemd host.")
+        return 0
+    import subprocess
+    subprocess.run(["systemctl", "--user", "daemon-reload"], check=False)
+    if args.enable:
+        r = subprocess.run(["systemctl", "--user", "enable", "--now", f"{args.name}.service"],
+                           check=False)
+        print("enabled + started" if r.returncode == 0 else "could not enable/start the unit")
+    else:
+        print(f"enable it with: systemctl --user enable --now {args.name}.service")
+    return 0
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     cfg = load_config(args.config)
     import shutil
+    unit_path, _ = _unit_paths("roost")
     checks = {
         "config_path": str(Path(args.config).resolve()),
         "store_path": cfg.store_path,
@@ -291,7 +362,19 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         "context_size": cfg.context_size_for(None),
         "prompt_budget_tokens": cfg.budget_tokens_for(None),
         "sandbox_profile": cfg.sandbox.profile,
-        "tools": {"bwrap": bool(shutil.which("bwrap")), "systemd-nspawn": bool(shutil.which("systemd-nspawn"))},
+        "sandbox_effective_profile": __import__("roost.sandbox", fromlist=["Sandbox"]).Sandbox(
+            cfg.sandbox).effective_profile(),
+        "tools": {
+            "bwrap": bool(shutil.which("bwrap")),
+            "systemd-nspawn": bool(shutil.which("systemd-nspawn")),
+            "sudo": bool(shutil.which("sudo")),
+            "xvfb-run": bool(shutil.which("xvfb-run")),
+            "Xvfb": bool(shutil.which("Xvfb")),
+            "x11vnc": bool(shutil.which("x11vnc")),
+            "systemctl": bool(shutil.which("systemctl")),
+        },
+        "service": {"unit_path": str(unit_path), "installed": unit_path.is_file(),
+                    "systemd_user_dir": str(unit_path.parent.is_dir())},
         "birds": [b.id for b in cfg.birds],
     }
     print(json.dumps(checks, indent=2))
@@ -376,7 +459,7 @@ def main(argv: list[str] | None = None) -> int:
     fn = {
         "init": cmd_init, "serve": cmd_serve, "acp": cmd_acp, "status": cmd_status,
         "send": cmd_send, "run": cmd_run, "repl": cmd_repl, "doctor": cmd_doctor,
-        "setup": cmd_setup,
+        "setup": cmd_setup, "install-service": cmd_install_service,
     }.get(args.command)
     if fn is None:
         parser.print_help()

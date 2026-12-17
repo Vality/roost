@@ -65,6 +65,7 @@ birds:
     mcp: []                  # MCP server names ("*" for all)
     permissions: {}          # e.g. {shell: true, write: true, write_outside_cwd: false}
     enabled: true
+    os_user: null            # for sandbox profile user: this bird's own OS account
     nudge:
       interval: 30           # seconds between nudges for this bird (timer mode)
     max_output_tokens: null
@@ -92,13 +93,17 @@ summaries:
   max_chars: 2000
 
 sandbox:
-  profile: bwrap             # bwrap | nspawn | host | none
+  profile: bwrap             # bwrap | nspawn | host | user | desktop | none
   timeout_seconds: 30
   network: false             # bwrap: allow network in the sandbox
   max_output_chars: 12000
   workdir_root: /var/tmp/roost-sandbox
   host_user: null            # for profile: host
   nspawn_image: null
+  user: null                 # for profile: user — the OS account commands run as (sudo -n -u)
+  desktop_screen: 1280x800x24  # for profile: desktop (Xvfb via xvfb-run)
+  desktop_vnc: true          # expose x11vnc on localhost when installed
+  desktop_vnc_port: 5900
 
 classifier:
   enabled: true
@@ -487,6 +492,12 @@ or `["*"]`); `skills_list` and `skill_load` give details and the body.
 - `nspawn` — `systemd-nspawn` against `nspawn_image` (needs root); falls back to
   bwrap when root/nspawn is unavailable.
 - `host` — `sudo -u <host_user>` when configured, else `none`.
+- `user` — run commands as a dedicated OS account (`sandbox.user`, or a bird's own
+  `os_user`) via `sudo -n -u <account>`; the account needs NOPASSWD sudo from the
+  roost user. This is the "birds have their own collective account" option.
+- `desktop` — `user` (when configured) wrapped in a virtual display: `xvfb-run -a -s
+  "-screen 0 <desktop_screen>"`; if `x11vnc` is installed the display is exposed on
+  localhost (`desktop_vnc_port`) for computer-use clients to attach to.
 - `none` — run as the current user in the branch directory (dev/tests).
 
 The working directory for a bird is: bird `cwd` → channel `cwd` → `sandbox.workdir_root`.

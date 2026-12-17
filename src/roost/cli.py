@@ -74,6 +74,7 @@ def build_parser() -> argparse.ArgumentParser:
 def make_roost(config_path: str | None) -> Roost:
     cfg = load_config(config_path)
     r = Roost(cfg)
+    r.setup.config_path = config_path or "roost.yaml"
     # persisted mission overrides the config file's mission
     saved = r.store.kv_get("mission")
     if saved is not None:

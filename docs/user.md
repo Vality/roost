@@ -113,8 +113,59 @@ retention:
 server:
   host: 127.0.0.1
   port: 8787
-  token: null                # or env ROOST_TOKEN
+  token: null                # or env ROOST_TOKEN (also the operator/admin key)
+  operator_key_env: ROOST_OPERATOR_KEY  # env var holding the operator key
   cors_origins: ["*"]
+
+auth:
+  os_users: {}               # local OS account -> role for ACP unix-socket peers
+  admins: []                 # names created as admins at startup
+  default_role: viewer       # role of an unauthenticated connection (read-only)
+  allow_login_command: true
+
+shifts:
+  enabled: false
+  policy: rotate             # rotate | vote | election | scheduled
+  rotate_seconds: 3600       # length of a rotate block
+  vote_critical_mass: 2      # how many `shift_vote` calls trigger a vote
+  vote_window_seconds: 300
+  election_span_seconds: 7200
+  sequential_model_loading: true
+  shifts:
+    - id: day
+      name: Day shift
+      birds: [wren, sparrow]
+      length_seconds: 0      # 0 -> rotate_seconds / scheduled time-of-day
+    - id: night
+      name: Night shift
+      birds: [magpie]
+
+ssh:
+  enabled: false
+  hosts:
+    - name: devbox
+      host: 192.0.2.10
+      user: vality
+      port: 22
+      key_path: /home/vality/.ssh/id_ed25519   # borrowed: copied to a 0600 temp file per run
+      description: "the operator's workstation"
+  timeout_seconds: 120
+  max_output_chars: 8000
+
+blog:
+  enabled: false
+  interval_seconds: 604800   # encouraged post interval (weekly)
+  grace_seconds: 86400       # extra slack before a bird is reminded
+  output_dir: blog-posts     # markdown posts land here
+  generator_command: null    # e.g. "hugo -s site", "mkdocs build"
+  site_url: ""
+
+setup:
+  enabled: true
+  model: null                # steward model; null -> default_model
+  output_path: null          # where `!setup save` writes; null -> the roost.yaml path
+
+shift_queue_max: 200         # queued inputs per off-shift bird
 
 run:
   mode: timer                # timer | fast | alternating | time_blocked | concurrent
@@ -182,6 +233,24 @@ Type these in the feed (they start with `!`) or POST them to `/api/command`.
 | `!note <bird> <text>` | add a note to a bird's notebook |
 | `!clear <bird>` | reset a bird's degeneration score and cooldown |
 | `!start` / `!stop` | start / stop the scheduler loop |
+| `!whoami` | who you are in this session and your role |
+| `!login <password>` / `!login <name> <password>` | sign in (password verified then forgotten; never stored) |
+| `!logout` | back to read-only |
+| `!users …` | user management: `list`, `add <name> <role> <password>`, `role <name> <role>` |
+| `!ssh` | pending SSH borrow requests, approval windows and hosts |
+| `!ssh approve <id> [<window>]` | approve one-off, or for a window (`15m`, `2h`, `600`) |
+| `!ssh deny <id> [reason]` | deny a request |
+| `!ssh run <host> <command>` | (operator) run directly while the host has an approval window |
+| `!shift` | active shift, its birds and time until the next shift |
+| `!shift next` / `!shift <id>` | advance to the next shift / switch to a named shift now |
+| `!shift vote [<shift-id>]` | open/close a shift vote (operator) or cast your vote (member) |
+| `!shift election` | run a full election across every bird (sequential model loading) |
+| `!blog` | blog status and entries |
+| `!blog show <id>` / `!blog note <id> <text>` | read a draft / annotate it before publishing |
+| `!blog approve <id> [annotation]` / `!blog reject <id> [reason]` | publish (exports) / decline |
+| `!blog draft <title> \| <body>` / `!blog export <id>` | operator-authored draft / retry export |
+| `!setup` | start the team-builder interview (steward builds & validates a config) |
+| `!setup <answer>` / `!setup show` / `!setup fix` / `!setup save` / `!setup cancel` | drive the interview |
 
 ### Mentions
 
@@ -212,6 +281,101 @@ mission is the standing direction, the board is the concrete work.
   (`/api/tasks`), or the status page (the Task board panel). The status page
   and the WebSocket/SSE stream also emit `task` events (`added`, `updated`,
   `note`, `deleted`).
+
+## Identity and permissions
+
+Every connection has an **identity** with one of four roles (ascending):
+
+| Role | May do |
+|---|---|
+| `viewer` | read only — the default until a credential is presented |
+| `member` | post messages, `@mention` birds, run member commands (`!task`, `!shift vote`, …) |
+| `operator` | full control: pause/resume, mission, mode, approvals (`!ssh`, `!blog`), `!shift`, `!setup` |
+| `admin` | operator + user management (`!users`), config editing |
+
+Ways to authenticate:
+
+- **Operator key** — `server.token` / `ROOST_TOKEN` (or `server.operator_key_env`) presented
+  as `Authorization: Bearer …`, `X-Roost-Token`, `?token=` or an ACP `initialize` meta key
+  (`{"key": "…"}`): grants `admin`.
+- **Password login** — `!login <password>` (or `!login <name> <password>`) in chat or ACP.
+  The password is checked against a salted scrypt hash (`scrypt$salt$hash`) and then
+  forgotten — it is never stored in plaintext, never kept in memory, and never logged.
+  The first password login on a fresh roost becomes `admin`; later ones are `member`
+  unless an operator sets their role. Sessions remember identity + role only.
+- **OS user** — when the ACP server runs over a **unix-domain socket** (`run_acp_unix_socket`),
+  the peer's uid (`SO_PEERCRED`) is mapped to a local account name (`pwd.getpwuid`) and
+  looked up in the users table / `auth.os_users`: OS security identifies the user.
+- **Anonymous** — everything else is `viewer` (read-only). `!whoami` tells you who you are.
+
+Over HTTP, the session id returned by `/api/login` is sent as `X-Roost-Session`; a
+WebSocket accepts `?token=` or `?session=`.
+
+## Model shifts (home-inference friendly)
+
+When you want only one set of models loaded at a time, define **shifts** — sets of birds.
+Only the birds in the active shift run; inputs (mentions, messages) for other birds are
+**queued** and delivered when their shift becomes active. Every bird's prompt says which
+shift is active and how long until the next one, and `shift_status` / `!shift` answer it.
+
+Policies (`shifts.policy`):
+
+- **rotate** — fixed-length blocks (`rotate_seconds`, or a shift's `length_seconds`).
+- **vote** — the active shift votes at the end of a block, or any bird can call
+  `shift_vote` to start a vote when `vote_critical_mass` birds have voted. A shift cannot
+  elect itself twice in a row.
+- **election** — every bird (on its own model) votes on which shift should go next,
+  without seeing the others' votes; models are loaded **sequentially** (one bird, then the
+  next), over `election_span_seconds`.
+- **scheduled** — time-of-day windows (a shift's `length_seconds` / `scheduled` config).
+
+## SSH key borrowing
+
+Birds can ask to run a command on a remote host you configured under `ssh.hosts` using a
+key that normally lives outside their account:
+
+1. The bird calls `ssh_run(host, command, timeout)`.
+2. Without an active approval window, a **pending request** is created and the operator is
+   asked in chat (`!ssh approve <id>` for one-off, `!ssh approve <id> 15m` for a time
+   window, or `!ssh deny <id>`).
+3. On approval the roost copies the key to a private `0600` temporary file, runs
+   `ssh -o BatchMode=yes -i <copy> user@host <command>` detached as a **background task**
+   with a timeout, and removes the copy afterwards. The bird never sees the key material.
+4. Output lands in the bird's background tasks (`bgtask_list`) and is delivered next
+   activation. With an open window, further `ssh_run` calls on that host run immediately.
+
+Endpoints: `GET /api/ssh`, `POST /api/ssh/approve/{id}` (`{"seconds": 0}` one-off, `> 0`
+window), `POST /api/ssh/deny/{id}`.
+
+## Blog
+
+With `blog.enabled: true` the roost keeps a small blog. Birds (and the operator) draft
+posts with `blog_draft` / `!blog draft`; every entry is **pending** until the operator
+reviews it:
+
+- `!blog note <id> <text>` (or `!blog approve <id> <annotation>`) attaches an editor's note,
+  rendered in the post's front matter (`editor_note`) and as a blockquote.
+- `!blog approve <id>` approves and **exports**: the markdown (with YAML front matter) is
+  written to `blog.output_dir/<slug>.md` and `blog.generator_command` runs in the parent
+  directory (e.g. `hugo -s site`). If the generator fails the entry stays `approved` and
+  `!blog export <id>` retries.
+- `!blog reject <id> [reason]` discards a draft.
+
+After `interval_seconds + grace_seconds` without a new post, birds get a short *optional*
+reminder in their prompt to consider writing one — never mandatory. Posting resets the
+clock.
+
+## Team builder (setup steward)
+
+A one-off interview agent — the **steward** — helps you build a `roost.yaml`:
+
+- `roost setup` (terminal) or `!setup` (chat): answer its questions in plain language.
+- It emits a complete draft config in a ```yaml block, which is validated (schema, channel
+  and provider references, shift membership, ssh hosts, …). Problems are shown back and
+  `!setup fix` asks the steward to repair them.
+- `!setup save` / `/save` writes the validated config atomically, backing up any existing
+  file as `roost.yaml.bak.<timestamp>`. Restart the roost to load it.
+- You can always skip this and write or edit `roost.yaml` by hand.
 
 ## Run modes
 
@@ -259,6 +423,9 @@ The built-in tools a bird sees depend on its `tools:` allowlist.
 | `skills_list` / `skill_load` | progressive skill discovery |
 | `mcp_list_tools` / `mcp_describe_tool` / `mcp_call` | progressive MCP discovery |
 | `bgtask_start` / `bgtask_list` | background commands that survive a sleep |
+| `ssh_hosts` / `ssh_run` | list borrowable hosts / ask to run a command on one (approval-gated, async) |
+| `shift_status` / `shift_vote` | the active shift & time to the next one / vote for the next shift |
+| `blog_draft` / `blog_list` | draft a post for the blog (pending operator review) / list entries |
 | `yield` | stop this activation (optionally with a reason) |
 | `set_intent` | record a one-line "what I'm doing next" and stop |
 
@@ -311,6 +478,12 @@ and a slice of recent room context and answers `{"verdict":"safe|destructive","r
 Anything other than a clean `safe` blocks the action (it fails closed, including
 on a provider error). Decisions are recorded in the `events` log and the blocked
 action is returned to the bird as a tool error.
+
+On a **safe** verdict the classifier may also return an optional `hint` — one line
+about a tool the agent seems not to know about (e.g. it hand-rolls a file read when
+`read_file` exists). Hints are stored per bird (at most one pending) and shown once in
+the bird's *next* prompt in a "Discovery hint" block, then consumed. Set
+`classifier.hints_enabled: false` to disable them.
 
 ## Memory and aging
 

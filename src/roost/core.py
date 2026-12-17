@@ -248,8 +248,19 @@ class Roost:
                                              content=content, mentions=mentions, trigger="human"))
         await self._emit_event("message", None, message=_msg_dict(msg))
         triggered: list[str] = []
+        queued: list[str] = []
         for bid in mentions:
             if self.store.get_bird_row(bid):
+                if self.shifts.enabled and not self.shifts.is_active_bird(bid):
+                    # off shift: the mention is queued for when that shift starts
+                    queued.append(bid)
+                    task = asyncio.create_task(self.trigger_bird(bid, reason="mentioned",
+                                                                 trigger_text=text,
+                                                                 trigger_content=content,
+                                                                 source_name=author, _guarded=True))
+                    self._bg_tasks.add(task)
+                    task.add_done_callback(self._bg_tasks.discard)
+                    continue
                 await self._emit_event("trigger", bid, reason="mentioned", text=text[:300])
                 self._mention_chain[bid] = 0
                 self._mention_last[bid] = __import__("time").monotonic()
@@ -261,7 +272,10 @@ class Roost:
                 task.add_done_callback(self._bg_tasks.discard)
                 triggered.append(bid)
         # command-like natural language fallback is intentionally not parsed: commands use `!`.
-        return {"message": _msg_dict(msg), "command": None, "triggered": triggered, "reply": None}
+        out = {"message": _msg_dict(msg), "command": None, "triggered": triggered, "reply": None}
+        if queued:
+            out["queued"] = queued
+        return out
 
     def _resolve_mentions(self, text: str) -> list[str]:
         out: list[str] = []

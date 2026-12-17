@@ -11,6 +11,26 @@ stdio. It uses the official `agent-client-protocol` Python SDK and implements th
 | `prompt(session_id, prompt)` | collects text/image/audio blocks into a human message and posts it to the session's channel; if it was a `!command`, the command reply is streamed as an agent message chunk and it returns; if it `@mentioned` birds, streams their activity while they run and returns `stop_reason: end_turn` when they finish |
 | `cancel(session_id)` | cancels the in-flight activation of the bird the session is waiting on |
 
+## Identity over ACP
+
+Each ACP session carries an identity (default `viewer`, read-only):
+
+- `initialize` may carry a client key in its meta: `{"key": "…"}` (also `token` or
+  `roost_key`) matching the operator key → `admin`.
+- A prompt may carry the OS user name (`osUser` / `user` meta) → looked up as an OS
+  identity.
+- `!login <password>` inside the session authenticates the session (and rebinds it);
+  `!whoami` reports the identity; `!logout` returns to read-only.
+
+### OS-user identity over a unix socket
+
+`roost.acp_agent.run_acp_unix_socket(roost, path)` serves ACP on a **unix-domain
+socket**. On each connection the server reads the peer's uid via `SO_PEERCRED`
+(`struct.unpack("3i", creds[:12])`), maps it to a local account with `pwd.getpwuid`,
+and uses that as the session identity. Because the server runs in the agents'
+account, the OS's own socket permissions identify the user — no password needed.
+`auth.os_users` can pin a role per OS account; otherwise the users table is used.
+
 ## Streamed updates
 
 - `agent_message_chunk` — a feed message from a bird or the roost, formatted

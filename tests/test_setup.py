@@ -104,9 +104,9 @@ def test_validate_reports_missing_and_bad_fields():
     assert any("thinking" in x for x in p)
     p = validate_config_dict({"name": "x", "birds": [{"id": "a"}]})
     assert any("no `prompt`" in x for x in p)
-    p = validate_config_dict({"name": "x", "recommended": True, "birds": [{"id": "a", "prompt": "p"}],
-                              "channels": [{"id": "ops"}]})
-    assert any("`general`" in x for x in p)
+    # a missing `general` channel is fine: config_from_dict adds it
+    assert validate_config_dict({"name": "x", "birds": [{"id": "a", "prompt": "p"}],
+                                 "channels": [{"id": "ops"}]}) == []
     p = validate_config_dict({"name": "x", "birds": [{"id": "a", "prompt": "p", "channel": "nowhere"}],
                               "channels": [{"id": "general"}]})
     assert any("not declared" in x for x in p)
@@ -123,6 +123,13 @@ def test_validate_reports_missing_and_bad_fields():
     # invalid schema types (pydantic catches nudge as non-int interval etc.)
     p = validate_config_dict({"name": "x", "birds": [{"id": "a b", "prompt": "p"}]})
     assert any("schema error" in x or "id" in x for x in p)
+    # the problem message names the offending field
+    p = validate_config_dict({"name": "x", "birds": [{"id": "a", "prompt": "p",
+                              "nudge": {"interval": "15m"}}]})
+    assert any("nudge.interval" in x for x in p)
+    # a missing `general` channel is inserted, so a bird on `roost` is allowed
+    assert validate_config_dict({"name": "x", "channels": [{"id": "roost"}],
+                                 "birds": [{"id": "a", "prompt": "p", "channel": "roost"}]}) == []
 
 
 def test_validate_shifts_and_ssh():

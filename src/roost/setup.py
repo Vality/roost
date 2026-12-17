@@ -71,6 +71,10 @@ roost.yaml, not a fragment). You may keep it short: omitted fields take sensible
 - If the operator sends you a config or a partial config to check, validate it mentally against \
 this schema and output a corrected complete config block.
 - Available config fields: {SCHEMA_FIELDS}.
+- Type notes: `nudge.interval` is a NUMBER of seconds (e.g. 30 or 900 — not "15m"); \
+`auth.os_users` and `auth.admins` are maps/lists of strings; `permissions` and `tools` are \
+lists; a bird's `channel` must be one of the declared channel ids (declare a `general` \
+channel if unsure).
 
 Reply with only your question or your final message plus the yaml block. Keep replies under \
 about 150 words before the yaml block."""
@@ -127,10 +131,8 @@ def validate_config_dict(data: dict[str, Any]) -> list[str]:
             problems.append("every channel needs an `id`")
             continue
         channel_ids.add(str(c["id"]))
-    if channels is not None and "general" not in channel_ids:
-        problems.append("a channel with id `general` is required (the default room)")
-    if not channels:
-        channel_ids = {"general"}
+    # `general` is always available (config_from_dict inserts it when missing)
+    channel_ids.add("general")
     providers = data.get("providers")
     provider_names = set(providers) if isinstance(providers, dict) else set()
     if providers is not None and not isinstance(providers, dict):
@@ -152,6 +154,13 @@ def validate_config_dict(data: dict[str, Any]) -> list[str]:
         ch = str(b.get("channel") or "general")
         if channel_ids and ch not in channel_ids:
             problems.append(f"bird `{bid or i + 1}` uses channel `{ch}` which is not declared")
+        nudge = b.get("nudge") or {}
+        if isinstance(nudge, dict) and nudge.get("interval") is not None:
+            try:
+                float(nudge["interval"])
+            except (TypeError, ValueError):
+                problems.append(f"bird `{bid or i + 1}` has nudge.interval `{nudge['interval']}`; "
+                                "it must be a number of seconds (e.g. 30 or 600)")
         thinking = str(b.get("thinking") or "off")
         if thinking not in ("off", "low", "medium", "high", "max"):
             problems.append(f"bird `{bid or i + 1}` has invalid thinking level `{thinking}`")
@@ -192,7 +201,18 @@ def validate_config_dict(data: dict[str, Any]) -> list[str]:
     try:
         config_from_dict(data)
     except Exception as exc:  # pydantic ValidationError or similar
-        problems.append(f"schema error: {str(exc).splitlines()[0][:300]}")
+        errs = getattr(exc, "errors", None)
+        if callable(errs):
+            try:
+                details = []
+                for e in errs()[:5]:
+                    loc = ".".join(str(x) for x in e.get("loc", ()))
+                    details.append(f"schema error at `{loc}`: {str(e.get('msg', ''))[:200]}")
+                problems.extend(details or [f"schema error: {str(exc).splitlines()[0][:300]}"])
+            except Exception:
+                problems.append(f"schema error: {str(exc).splitlines()[0][:300]}")
+        else:
+            problems.append(f"schema error: {str(exc).splitlines()[0][:300]}")
     return problems
 
 

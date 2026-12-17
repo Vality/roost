@@ -24,7 +24,12 @@
 | `core.py` | `Roost` facade — owns everything, the API transports call. |
 | `api.py` | FastAPI app: REST, SSE `/api/stream`, WebSocket `/ws`, status page `/`. |
 | `acp_agent.py` | `RoostAcpAgent` — ACP over stdio via `agent-client-protocol`. |
-| `cli.py`, `repl_remote.py` | `roost` CLI. |
+| `auth.py` | Roles, capabilities, scrypt password hashes, sessions, OS-user mapping, operator key. |
+| `shifts.py` | `ShiftManager` — active shift, queue for off-shift birds, rotate/vote/election/scheduled. |
+| `ssh.py` | `SshManager` — approval requests/windows, borrowed-key temp copy, async ssh runner. |
+| `setup.py` | `SetupManager` + `StewardSession` — interview agent, config validation, atomic save + backup. |
+| `blog.py` | `BlogManager` — drafts, editor annotation, approval/export, static generator, prompt nudge. |
+| `cli.py`, `repl_remote.py` | `roost` CLI (`init`, `serve`, `acp`, `status`, `send`, `run`, `repl`, `doctor`, `setup`). |
 
 ## Data flow — one activation
 
@@ -113,6 +118,14 @@ aged_out.
 created_by, created_at, updated_at, done_at. `task_notes` — task_id, ts,
 author_id, author_name, text. (The shared task board; see `Roost.add_task` etc.)
 
+`users` — name, password_hash (`scrypt$salt$hash`), role, source, created_at.
+`ssh_approvals` — id, host, command, bird_id, status, timestamps, seconds,
+expires_at, reason; `ssh_windows` — host, expires_at, granted_by.
+`blog_entries` — id, title, slug, body, author_id, status
+(pending/approved/published/rejected), timestamps, decided_by, annotation, path,
+generator_output, reject_reason.
+`shift_queue` — channel, bird_id, reason, text, payload, created_at.
+
 `notes` — bird_id, ts, text, tags. `background_tasks` — bird_id, channel,
 command, pid, status, output_tail, created_at, finished_at. `events` — ts, kind,
 bird_id, data. `kv` — small key/value state (`mission`, `paused_all`,
@@ -158,6 +171,39 @@ directly callable for tests/CLI:
 - **Retention** — `retention_days` prunes messages older than the cutoff;
   `max_log_bytes` then drops the oldest messages in `prune_batch` chunks until the
   store is under the cap, never touching the newest 50.
+
+## Round-2 subsystems
+
+- **Auth (`auth.py`)** — `Identity` has a role and capabilities; `AuthManager`
+  bootstraps `auth.os_users`/`admins`, logs in with a salted scrypt hash (password
+  never stored after verification), maps OS users from a unix socket's peer uid,
+  and checks the operator key. Sessions are an in-memory `session -> Identity`
+  map on `Roost` (`bind_identity`/`identity_for`). Commands are gated by command
+  sets in `auth.py` and capabilities in the API.
+- **Shifts (`shifts.py`)** — kv keys `shift:active`, `shift:changed_at`,
+  `shift:vote`, `shift:self_elected`. `is_active_bird` gates the scheduler;
+  `trigger_bird` queues inputs for off-shift birds in `shift_queue` and the
+  scheduler's `deliver_shift_queue` fires them when their shift starts. The prompt
+  gets a one-line shift clock (`time_to_next_shift`). Voting (`vote_state`,
+  `start_vote`, `cast_vote`, `close_vote`) closes at critical mass or when the
+  window ends; self-election is blocked two rounds in a row. Election
+  (`run_election`) activates each bird sequentially over its own model so only one
+  model is loaded at a time.
+- **Classifier hints** — `Classification.hint` is stored as `kv hint:<bird>` by
+  `record_classifier`; `ContextBuilder` includes it in the bundle and the runner
+  clears it only if it was shown.
+- **SSH (`ssh.py`)** — `SshManager.run` copies `key_path` to a `mkstemp` file
+  (chmod 0600), runs `ssh -o BatchMode=yes -i <copy> …` via
+  `asyncio.create_subprocess_exec` tracked as a `background_tasks` row with a
+  timeout, and unlinks the copy in `finally`.
+- **Blog (`blog.py`)** — entries in `blog_entries`; `render_markdown` writes YAML
+  front matter + body (+ editor note); `_run_generator` executes
+  `blog.generator_command`; `prompt_zone` is placed in the context bundle when
+  `due()`.
+- **Setup (`setup.py`)** — the steward is a normal model conversation with a
+  system prompt and `extract_config_block` parsing; `validate_config_dict` checks
+  references and runs `config_from_dict`; `save_config_dict` writes atomically
+  with a `.bak.<timestamp>` copy.
 
 ## Safety
 

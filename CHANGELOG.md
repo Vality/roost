@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.2.0] — 2026-12-16
+
+### Added
+
+- **Identity & permissions (`auth.py`)** — roles `viewer < member < operator < admin`
+  with capabilities; password login (`!login`, `/api/login`) verified against a
+  salted scrypt hash and then forgotten (never stored or kept); operator key
+  (`server.token` / `ROOST_TOKEN` / `server.operator_key_env`, ACP `initialize`
+  meta `key`); OS-user identity over an ACP unix socket (`SO_PEERCRED`); sessions
+  via `X-Roost-Session` / `?session=`; `!whoami`, `!logout`, `!users`; HTTP routes
+  capability-gated (`/api/ssh*`, `/api/blog*` approve, `/api/shifts` ops).
+- **Model shifts (`shifts.py`)** — sets of birds with only the active set running;
+  inputs for off-shift birds are queued and delivered on rotation; policies
+  `rotate`, `vote` (end-of-block, critical-mass tool calls, no self-election twice
+  in a row), `election` (every bird votes on its own model sequentially) and
+  `scheduled`; `shift_status`/`shift_vote` tools, `!shift` commands, `/api/shifts*`;
+  every prompt knows the active shift and time until the next one.
+- **Classifier discovery hints** — on a safe verdict the classifier may attach an
+  optional one-line hint about a tool the bird overlooked; stored per bird and
+  shown once in its next prompt.
+- **SSH key borrowing (`ssh.py`)** — `ssh_hosts` / `ssh_run` tools; the operator
+  approves one-off or for a time window (`!ssh approve <id> [15m]`, `/api/ssh/*`);
+  the key is copied to a 0600 temp file for `ssh -i`, the command runs detached as
+  a background task with a timeout, output is delivered via `bgtask_list`.
+- **Blog (`blog.py`)** — `blog_draft`/`blog_list` tools; drafts are pending until
+  the operator annotates (`!blog note` / approve annotation), approves or rejects;
+  approval exports markdown with YAML front matter to `blog.output_dir` and runs
+  `blog.generator_command`; optional reminder in prompts after `interval_seconds`
+  + `grace_seconds`; `!blog` commands and `/api/blog*` endpoints.
+- **Team builder (`setup.py`)** — a one-off steward interview (`roost setup` or
+  `!setup`) that produces a draft config, validates it and repairs it on request,
+  then writes it atomically with a `.bak.<timestamp>` backup.
+
 ## [0.1.1] — 2026-12-16
 
 ### Added

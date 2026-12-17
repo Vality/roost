@@ -62,3 +62,12 @@ server:
   host: 127.0.0.1
   port: 8787
 store_path: /var/tmp/roost-demo.db
+# round-2 features (all off by default so the demo stays simple):
+# auth:    {admins: [operator], os_users: {vality: admin}}
+# shifts:  {enabled: true, policy: vote, rotate_seconds: 3600,
+#           shifts: [{id: day, name: Day shift, birds: [wren, sparrow]},
+#                    {id: night, name: Night shift, birds: [magpie]}]}
+# ssh:     {enabled: false, hosts: [{name: devbox, host: 192.0.2.10, user: vality,
+#           key_path: /home/vality/.ssh/id_ed25519}]}
+# blog:    {enabled: false, interval_seconds: 604800, output_dir: blog-posts,
+#           generator_command: null, site_url: ""}

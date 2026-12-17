@@ -147,7 +147,10 @@ button{background:#22303f;color:#d8e0e8;border:1px solid #2c3e52;border-radius:6
 </style></head><body>
 <header><h1>Roost</h1><span id="mission" class="muted"></span><span id="mode" class="muted"></span></header>
 <main><section id="birds"></section><section id="feed"></section></main>
-<aside id="tasks"><h2>Task board</h2><div id="tasklist"></div></aside>
+<aside id="tasks"><h2>Task board</h2><div id="tasklist"></div>
+<h2 style="margin-top:16px">Shifts</h2><div id="shiftbox" class="muted"></div>
+<h2 style="margin-top:16px">SSH requests</h2><div id="sshbox" class="muted"></div>
+<h2 style="margin-top:16px">Blog</h2><div id="blogbox" class="muted"></div></aside>
 <form id="form"><input id="text" autocomplete="off" placeholder="Message the room, @mention a bird, or type !help"><button>Send</button></form>
 <script>
 const TOKEN = new URLSearchParams(location.search).get("token") || "";
@@ -200,7 +203,24 @@ async function tasks(){
       `</div>`).join("");
   }catch(e){}
 }
-refresh(); feed(); tasks(); setInterval(refresh,2000); setInterval(feed,800); setInterval(tasks,2500);
+async function extras(){
+  try{
+    const info=await jget("/api/roost");
+    const sh=info.shifts||{};
+    document.getElementById("shiftbox").textContent = sh.enabled
+      ? `active: ${sh.active||"—"} · next in ${Math.round(sh.time_to_next_shift||0)}s` + (sh.queued?` · queued ${sh.queued}`:"")
+      : "disabled";
+    const ssh=info.ssh||{};
+    document.getElementById("sshbox").textContent = !ssh.enabled ? "disabled"
+      : ((ssh.pending||[]).length ? ssh.pending.map(p=>`#${p.id} ${p.bird_id} -> ${p.host}: ${p.command}`).join(" · ")
+         : "no pending requests");
+    const bl=info.blog||{};
+    document.getElementById("blogbox").textContent = bl.enabled
+      ? `${(bl.counts||{}).published||0} published · ${(bl.counts||{}).pending||0} pending` + (bl.due?" · due":"")
+      : "disabled";
+  }catch(e){}
+}
+refresh(); feed(); tasks(); extras(); setInterval(refresh,2000); setInterval(feed,800); setInterval(tasks,2500); setInterval(extras,4000);
 </script></body></html>"""
 
 

@@ -328,7 +328,9 @@ Policies (`shifts.policy`):
   elect itself twice in a row.
 - **election** — every bird (on its own model) votes on which shift should go next,
   without seeing the others' votes; models are loaded **sequentially** (one bird, then the
-  next), over `election_span_seconds`.
+  next), over `election_span_seconds`. The scheduler starts one automatically when a block
+  ends (in the background, so nudges continue); `!shift election` / `/api/shifts/election`
+  run one on demand.
 - **scheduled** — time-of-day windows: each shift declares `start_hour` (and
   optional `utc_offset_hours`); the shift whose window contains the current time is
   activated on the scheduler tick. Shifts without a `start_hour` fall back to fixed

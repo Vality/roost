@@ -120,6 +120,7 @@ async def test_mention_of_off_shift_bird_is_queued_then_delivered():
 async def test_on_shift_mention_triggers_immediately():
     r, fake = make_roost()
     out = await r.post_message("@wren hello", identity=admin())
+    assert "wren" in out["triggered"]
     await r.wait_background()
     assert any(m.author_id == "wren" for m in r.store.list_messages())
     assert r.shifts.pending("wren") == []

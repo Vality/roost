@@ -174,14 +174,14 @@ service actually deployed), `docs/requirements-status.md` gaps 5–6.
 - [x] multi-session / multi-client concurrency tests; crash-recovery check.
 - [x] performance: prefix-cache hit reporting, prompt-size regression test.
 
-## Sprint 7 — v0.9.0 — Feature-complete verification
+## Sprint 7 — v0.9.0 — Feature-complete verification — DONE 2026-12-17 (tag v0.9.0)
 
-- [ ] full requirements trace re-run: every round-1 and round-2 item DONE (no partial /
+- [x] full requirements trace re-run: every round-1 and round-2 item DONE (no partial /
       missing left that is in scope).
-- [ ] complete live validation suite + transcripts in `docs/live-validation.md`.
-- [ ] docs final pass (user, architecture, api, acp, deploy, README, CHANGELOG).
-- [ ] bug sweep (open TODOs, dead config audit, error paths).
-- [ ] declare feature complete for the joint testing weekend; write `docs/0.9.0-notes.md`.
+- [x] complete live validation suite + transcripts in `docs/live-validation.md`.
+- [x] docs final pass (user, architecture, api, acp, deploy, README, CHANGELOG).
+- [x] bug sweep (open TODOs, dead config audit, error paths).
+- [x] declare feature complete for the joint testing weekend; write `docs/0.9.0-notes.md`.
 
 ## Buffer sprints (8–11)
 

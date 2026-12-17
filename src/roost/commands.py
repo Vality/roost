@@ -416,9 +416,14 @@ class CommandHandler:
                 return f"Denied request #{rid}." if req else f"No pending request #{rid}."
             seconds = 0
             if len(parts) > 2 and parts[2].strip():
-                seconds = _parse_window(parts[2].strip())
+                arg = parts[2].strip()
+                if arg.lower() in ("default", "auto"):
+                    seconds = int(getattr(r.cfg.ssh, "default_approval_seconds", 600) or 0)
+                else:
+                    seconds = _parse_window(arg)
                 if seconds is None:
-                    return "Could not parse the window; use e.g. `15m`, `2h`, `600` (seconds), or omit for one-off."
+                    return ("Could not parse the window; use e.g. `15m`, `2h`, `600` (seconds), "
+                            "`default` (ssh.default_approval_seconds), or omit for one-off.")
             req = r.ssh.approve(rid, by=ident.name, seconds=seconds)
             if req is None:
                 return f"No pending request #{rid}."

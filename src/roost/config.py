@@ -83,7 +83,6 @@ class SandboxConfig(BaseModel):
     profile: str = "bwrap"  # none | bwrap | nspawn | host | user | desktop
     timeout_seconds: int = 30
     max_output_chars: int = 12000
-    bwrap_bind_mode: str = "ro-tmp"  # extra bind options
     network: bool = False  # allow network in the sandbox
     nspawn_image: str | None = None
     host_user: str | None = None

@@ -201,21 +201,33 @@ class Roost:
         auth_cfg = getattr(self.cfg, "auth", None)
         return int(getattr(auth_cfg, "max_sessions", 500) or 500)
 
+    def anonymous_identity(self) -> Identity:
+        """The identity for a caller with no credential: `auth.default_role` (viewer).
+
+        `viewer` is read-only; a misconfigured non-viewer default is clamped to the
+        capabilities the role really has (it never authenticates as admin)."""
+        from .auth import ANONYMOUS, ROLES, Identity
+        role = getattr(getattr(self.cfg, "auth", None), "default_role", "viewer") or "viewer"
+        if role not in ROLES or role == "viewer":
+            return ANONYMOUS
+        return Identity(user_id="anonymous", name="anonymous", role=role, source="anonymous",
+                        authenticated=False)
+
     def identity_for(self, session_key: str) -> Identity:
         """The identity bound to a connection/session key (anonymous viewer if none).
 
         Sessions expire after `auth.session_ttl_seconds` (0 = never)."""
-        from .auth import ANONYMOUS
+        anon = self.anonymous_identity()
         if not session_key:
-            return ANONYMOUS
+            return anon
         rec = self._identities.get(session_key)
         if rec is None:
-            return ANONYMOUS
+            return anon
         ident, created = rec
         ttl = self._session_ttl()
         if ttl > 0 and (__import__("time").monotonic() - created) > ttl:
             self._identities.pop(session_key, None)
-            return ANONYMOUS
+            return anon
         return ident
 
     def bind_identity(self, session_key: str, identity: Identity) -> None:
@@ -266,7 +278,6 @@ class Roost:
         identity is resolved only by the ACP transport from the kernel's peer uid.
         `token_q` is accepted for backwards-compatible call sites but never trusted.
         """
-        from .auth import ANONYMOUS
         _ = token_q  # deliberately unused: query-string keys are not accepted
         supplied = None
         if authorization and authorization.lower().startswith("bearer "):
@@ -279,7 +290,7 @@ class Roost:
             ident = self.identity_for(session_key)
             if ident.authenticated:
                 return ident
-        return ANONYMOUS
+        return self.anonymous_identity()
 
     async def post_message(self, text: str, author: str | None = None, channel: str = "general",
                            content: list[ContentBlock] | None = None,
@@ -294,8 +305,7 @@ class Roost:
 
         Returns {message, command, triggered:[bird ids], reply: command ack text}.
         """
-        from .auth import ANONYMOUS
-        ident = identity or (self.identity_for(session_key) if session_key else ANONYMOUS)
+        ident = identity or (self.identity_for(session_key) if session_key else self.anonymous_identity())
         text = (text or "").strip()
         if not text and not content:
             return {"message": None, "command": None, "triggered": [], "reply": None}
@@ -479,6 +489,13 @@ class Roost:
         # delivered when its shift starts — see ShiftManager and the scheduler)
         if (self.shifts.enabled and reason in ("mentioned", "command", "human")
                 and not self.shifts.is_active_bird(bird_id)):
+            cap = int(getattr(self.cfg, "shift_queue_max", 200) or 0)
+            if cap > 0 and len(self.shifts.pending(bird_id)) >= cap:
+                # queue is full for this bird: drop the oldest entry and keep the new one
+                oldest = self.shifts.pending(bird_id)[0]
+                self.store._exec("DELETE FROM shift_queue WHERE id=?", (oldest["id"],))
+                self.store.add_event("shift_queue_trimmed", bird_id, dropped_id=oldest["id"],
+                                     cap=cap)
             row = self.store.get_bird_row(bird_id)
             n = self.shifts.enqueue(bird_id, row["channel"] if row else "general",
                                     trigger_text or "", reason=reason,
@@ -810,6 +827,10 @@ class Roost:
         self.shifts.start_vote("election")
         order = self.shifts.election_plan()
         tallied = 0
+        # sequential_model_loading (default true): one bird at a time so only one model
+        # is loaded; false lets each bird's election run be dispatched concurrently
+        sequential = bool(getattr(self.cfg.shifts, "sequential_model_loading", True))
+        pending: list[asyncio.Task] = []
         for bid in order:
             if not self.store.get_bird_row(bid):
                 continue
@@ -821,10 +842,19 @@ class Roost:
                       "Call the `shift_vote` tool once with your chosen shift id (or your own shift) "
                       "and then `yield`. Current shifts: "
                       + "; ".join(f"{s.id} [{', '.join(s.birds)}]" for s in self.cfg.shifts.shifts))
-            res = await self.trigger_bird(bid, reason="election", trigger_text=prompt,
-                                          run_in_background=False, force=True)
-            tallied += 1 if getattr(res, "activated", False) else 0
+            if sequential:
+                res = await self.trigger_bird(bid, reason="election", trigger_text=prompt,
+                                              run_in_background=False, force=True)
+                tallied += 1 if getattr(res, "activated", False) else 0
+            else:
+                pending.append(asyncio.create_task(
+                    self.trigger_bird(bid, reason="election", trigger_text=prompt,
+                                      run_in_background=False, force=True)))
             _ = timeout_per_bird
+        if pending:
+            results = await asyncio.gather(*pending, return_exceptions=True)
+            tallied += sum(1 for res in results
+                           if not isinstance(res, BaseException) and getattr(res, "activated", False))
         vs = self.shifts.vote_state()
         winner = self.shifts.close_vote()
         if winner:

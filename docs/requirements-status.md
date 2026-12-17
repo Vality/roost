@@ -15,10 +15,12 @@ clause is missing, the test coverage is thin, or the knob is not wired) · **MIS
 | Round 1 (opening brief) | 46 | 46 | 0 | 0 |
 | Round 2 (v0.2 list) | 8 (+ sub-clauses) | 8 | 0 | 0 |
 
-As of **v0.7.0** every traced item in both rounds is DONE. (At v0.2.0 this table read
-41 done / 4 partial / 1 missing; v0.3.0 closed the hardening partials — per-tool
-permissions, classifier gate — v0.4.0 closed sandbox `user`/`desktop` and the systemd
-install, v0.7.0 added the reuse decision note and the stretch IRC chat-client bridge.)
+As of **v0.9.0** every traced item in both rounds is DONE, feature-complete and
+verified (v0.7.0 closed the last two: the reuse decision note and the stretch IRC
+chat-client bridge; v0.8.0 added operations/resilience; v0.9.0 swept dead config and
+re-ran the full trace — see `docs/0.9.0-notes.md`). At v0.2.0 this table read 41
+done / 4 partial / 1 missing; v0.3.0 closed the hardening partials, v0.4.0 sandbox
+`user`/`desktop` + systemd install.
 
 ## Round 1 — opening brief
 
@@ -174,9 +176,17 @@ install, v0.7.0 added the reuse decision note and the stretch IRC chat-client br
   rate limits on mutating API requests and a separate login limit (operator key and
   logout exempt); multi-session concurrency tests and a prompt-size /
   prefix-stability regression test.
-- **Tests** — 329 non-live + 12 live by v0.8.0 (v0.7.0 added `tests/test_bridge.py`
-  19 and `tests/test_sprint5_extensibility.py` 13; v0.8.0 adds
-  `tests/test_sprint6_persistence.py` 20 and `tests/test_sprint6_resilience.py` 10).
+- **Bug sweep** (v0.9.0) — all 7 previously-dead config knobs are wired or removed
+  (`auth.allow_login_command`, `auth.default_role`, `sandbox.desktop_vnc` +
+  `desktop_vnc_port` (real x11vnc), `shifts.sequential_model_loading`,
+  `shift_queue_max`, `ssh.default_approval_seconds` via `!ssh approve <id> default`;
+  `sandbox.bwrap_bind_mode` removed); regression tests in
+  `tests/test_sprint7_dead_config.py`. No TODO/FIXME markers in `src/`.
+- **Tests** — 336 non-live + 12 live by v0.9.0, 25 test files (v0.7.0 added
+  `tests/test_bridge.py` 19 and `tests/test_sprint5_extensibility.py` 13; v0.8.0
+  added `tests/test_sprint6_persistence.py` 20 and `tests/test_sprint6_resilience.py`
+  10; v0.9.0 adds `tests/test_sprint7_dead_config.py` 7). `ruff` clean; plugin
+  `tsc --noEmit` clean.
 
 ## Gaps ranked (what a next sprint would take)
 

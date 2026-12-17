@@ -36,7 +36,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--host", default=None)
     sp.add_argument("--port", type=int, default=None)
 
-    sub.add_parser("acp", help="run the ACP stdio endpoint")
+    sp = sub.add_parser("acp", help="run the ACP endpoint (stdio by default, or a unix socket)")
+    sp.add_argument("--socket", default=None,
+                    help="serve ACP on a unix-domain socket instead of stdio; peer OS users "
+                         "are identified by uid (SO_PEERCRED)")
 
     sp = sub.add_parser("status", help="print the room and bird status")
     sp.add_argument("--json", action="store_true")
@@ -119,11 +122,16 @@ def cmd_serve(args: argparse.Namespace) -> int:
 def cmd_acp(args: argparse.Namespace) -> int:
     from .acp_agent import run_acp_stdio
     roost = make_roost(args.config)
+    socket_path = getattr(args, "socket", None)
 
     async def _main():
         await roost.start()
         try:
-            await run_acp_stdio(roost)
+            if socket_path:
+                from .acp_agent import run_acp_unix_socket
+                await run_acp_unix_socket(roost, socket_path)
+            else:
+                await run_acp_stdio(roost)
         finally:
             await roost.stop()
 

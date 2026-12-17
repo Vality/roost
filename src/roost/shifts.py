@@ -286,13 +286,24 @@ class ShiftManager:
                 return None
             return None
         if policy == "election":
-            # the scheduler just lets time pass; `Roost.run_election` is the driver.
-            # when the shift block expires we flip to the next shift by rotation as a
-            # fallback, so an election that nobody runs does not stall the roost.
-            if remaining is not None and remaining <= 0:
+            # the scheduler drives elections (see Scheduler.tick / election_due); here we
+            # only flip to the next shift by rotation as a fallback if nobody ran one, so
+            # an election that fails does not stall the roost.
+            if remaining is not None and remaining <= 0 and not self.vote_state().open:
                 return self.rotate(now)
             return None
         return None
+
+    def election_due(self, now: datetime | None = None) -> bool:
+        """True when policy is `election`, the block expired and no election is running."""
+        if not self.enabled:
+            return False
+        if (self.cfg.policy or "").lower() != "election":
+            return False
+        if self.vote_state().open:
+            return False
+        remaining = self.time_to_next_shift(now)
+        return remaining is not None and remaining <= 0
 
     # --- voting -------------------------------------------------------------------------
 

@@ -38,6 +38,7 @@ class Scheduler:
         self._in_flight: set[asyncio.Task] = set()
         self._nudges = 0
         self._stop_event: asyncio.Event | None = None
+        self._election_running = False
 
     # --- timing helpers ---------------------------------------------------------------
 
@@ -137,6 +138,13 @@ class Scheduler:
         # shifts: rotate / open a vote / elect when due, then deliver the queue for the new shift
         if self.roost.shifts.enabled:
             try:
+                if self.roost.shifts.election_due() and not self._election_running:
+                    # an election can take a long span (election_span_seconds): run it in the
+                    # background so the scheduler keeps nudging while the birds vote.
+                    self._election_running = True
+                    task = asyncio.create_task(self._run_election_bg())
+                    self._in_flight.add(task)
+                    task.add_done_callback(self._in_flight.discard)
                 new_shift = self.roost.shifts.maybe_rotate()
                 if new_shift:
                     await self.deliver_shift_queue()
@@ -157,6 +165,18 @@ class Scheduler:
         if sent and self.roost.mode in ("timer", "concurrent", "fast"):
             await self.roost.emit("nudged", birds=sent, mode=self.roost.mode)
         return sent
+
+    async def _run_election_bg(self) -> None:
+        try:
+            await self.roost.run_election()
+        except Exception:
+            log.exception("scheduled election failed")
+        finally:
+            self._election_running = False
+            try:
+                await self.deliver_shift_queue()
+            except Exception:
+                log.exception("queue delivery after scheduled election failed")
 
     async def deliver_shift_queue(self) -> int:
         """Deliver queued inputs to the birds of the currently active shift.

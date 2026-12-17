@@ -363,3 +363,27 @@ async def test_acp_initialize_meta_key_grants_admin():
     agent3 = RoostAcpAgent(r)
     await agent3.initialize(protocol_version=1)
     assert agent3._client_identity.role == "viewer"
+
+
+@pytest.mark.asyncio
+async def test_login_password_never_reaches_the_event_log():
+    """The password must not be stored anywhere: not in the feed, not in events, not in kv."""
+    from roost.auth import ANONYMOUS
+    from roost.config import ClassifierConfig, default_config
+    from roost.core import Roost
+    from roost.providers import FakeProvider
+    cfg = default_config()
+    cfg.store_path = ":memory:"
+    cfg.classifier = ClassifierConfig(enabled=False)
+    r = Roost(cfg, fake=FakeProvider(default=lambda req: None))
+    secret = "sup3r-secret-passphrase-xyz"
+    rep = await r.commands.handle(f"!login alice {secret}", identity=ANONYMOUS)
+    assert "Signed in as `alice`" in rep
+    # create a user via !users add as admin too
+    await r.commands.handle(f"!users add bob member {secret}-bob", identity=r.auth.login_password("alice", secret))
+    # search the whole sqlite database for the secret
+    dump = "\n".join(r.store._conn.iterdump())
+    assert secret not in dump, "the password leaked into the store"
+    # the redacted rest is what got logged
+    evs = [e for e in r.store.list_events(limit=50) if e.get("kind") == "command"]
+    assert any(e.get("data", {}).get("rest") == "[redacted]" for e in evs)

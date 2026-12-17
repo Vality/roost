@@ -779,6 +779,46 @@ async def _tool_task_delete(ctx: ToolContext, args: dict[str, Any]) -> ToolResul
     return ToolResult(ok=True, content=f"removed task #{tid}", data={"task_id": tid})
 
 
+# --- blog tools -------------------------------------------------------------------------
+
+
+async def _tool_blog_draft(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    if ctx.roost is None:
+        return ToolResult(ok=False, error="the blog is only available inside a running roost")
+    if not ctx.roost.blog.enabled:
+        return ToolResult(ok=True, content="The roost blog is not enabled.", data={"enabled": False})
+    title = str(args.get("title", "")).strip()
+    body = str(args.get("body", "")).strip()
+    if not title or not body:
+        return ToolResult(ok=False, error="blog_draft needs `title` and `body` (markdown)")
+    try:
+        entry = await ctx.roost.blog_draft(ctx.bird_id, title, body, channel=ctx.channel)
+    except ValueError as exc:
+        return ToolResult(ok=False, error=str(exc))
+    return ToolResult(ok=True, content=(
+        f"Drafted blog entry #{entry.id}: *{entry.title}* (slug `{entry.slug}`). It is pending "
+        "the operator's review — they may annotate it and will approve or reject it before it is "
+        "published."), data={"entry_id": entry.id, "slug": entry.slug, "status": entry.status})
+
+
+async def _tool_blog_list(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    if ctx.roost is None:
+        return ToolResult(ok=False, error="the blog is only available inside a running roost")
+    b = ctx.roost.blog
+    if not b.enabled:
+        return ToolResult(ok=True, content="The roost blog is not enabled.", data={"enabled": False})
+    entries = b.list()
+    if not entries:
+        return ToolResult(ok=True, content="No blog entries yet. Use `blog_draft` to write one.",
+                          data={"entries": []})
+    lines = []
+    for e in entries[:30]:
+        extra = f" — editor note: {e.annotation[:120]}" if e.annotation else ""
+        lines.append(f"- #{e.id} [{e.status}] `{e.slug}` by {e.author_id}: {e.title}{extra}")
+    return ToolResult(ok=True, content="\n".join(lines),
+                      data={"entries": [e.to_dict() for e in entries[:30]]})
+
+
 def _as_int(v: Any) -> int | None:
     try:
         return int(str(v).lstrip("#"))
@@ -1005,6 +1045,14 @@ def default_tools() -> ToolRegistry:
                   "default is your own shift). A call can start a vote once enough birds have called it, "
                   "or you can vote while a vote is open (e.g. at the end of a shift).",
                   _obj({"shift": {"type": "string"}}), _tool_shift_vote, category="shifts"))
+    r.register(Tool("blog_draft", "Draft a blog post for the roost's blog. The operator reviews "
+                  "every entry, may annotate it, and approves or rejects it before anything is "
+                  "published. Provide a `title` and a markdown `body`.",
+                  _obj({"title": {"type": "string"}, "body": {"type": "string"}}, ["title", "body"]),
+                  _tool_blog_draft, category="blog"))
+    r.register(Tool("blog_list", "List the roost's blog entries and their status (pending/approved/"
+                  "published/rejected), with any editor notes.",
+                  _obj({}), _tool_blog_list, category="blog"))
     r.register(Tool("yield", "End your activation now, optionally with a short reason. Use this when "
                   "you have nothing further to say or do this turn.",
                   _obj({"reason": {"type": "string"}}), _tool_yield, category="control"))

@@ -87,6 +87,14 @@ class BlogNoteIn(BaseModel):
     text: str
 
 
+class SetupSayIn(BaseModel):
+    text: str
+
+
+class SetupSaveIn(BaseModel):
+    path: str | None = None
+
+
 class SshApproveIn(BaseModel):
     seconds: int = 0
 
@@ -604,6 +612,35 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
         if req is None:
             raise HTTPException(404, "no pending request with that id")
         return {"ok": True, "request": req.__dict__}
+
+    # --- setup (team builder) -------------------------------------------------------------
+
+    @app.get("/api/setup", dependencies=[Depends(need("control"))])
+    async def setup_status() -> dict[str, Any]:
+        active = roost.setup.active()
+        return {"enabled": bool(roost.cfg.setup.enabled), "active": active,
+                "summary": roost.setup.show() if active else "No setup interview is active."}
+
+    @app.post("/api/setup/start", dependencies=[Depends(need("control"))])
+    async def setup_start(identity: Any = Depends(need("control"))) -> dict[str, Any]:
+        reply = await roost.commands.cmd_setup("", identity=identity)
+        return {"ok": True, "reply": reply}
+
+    @app.post("/api/setup/say", dependencies=[Depends(need("control"))])
+    async def setup_say(body: SetupSayIn, identity: Any = Depends(need("control"))) -> dict[str, Any]:
+        reply = await roost.commands.cmd_setup(body.text, identity=identity)
+        return {"ok": True, "reply": reply}
+
+    @app.post("/api/setup/save", dependencies=[Depends(need("control"))])
+    async def setup_save(body: SetupSaveIn | None = None,
+                         identity: Any = Depends(need("control"))) -> dict[str, Any]:
+        ok, msg = roost.setup.save(body.path if body else None)
+        return {"ok": ok, "message": msg}
+
+    @app.post("/api/setup/cancel", dependencies=[Depends(need("control"))])
+    async def setup_cancel(identity: Any = Depends(need("control"))) -> dict[str, Any]:
+        roost.setup.cancel()
+        return {"ok": True}
 
     # --- blog ----------------------------------------------------------------------------
 

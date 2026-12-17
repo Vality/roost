@@ -105,7 +105,7 @@ Source: `.claude/jam/REQUIREMENTS-v2-VERBATIM.md`.
   next shift when shifts are enabled. For `election`, the model-loading profile
   is sequential (one model at a time). — reversible: yes
 - [2026-12-16T13:34:00Z] **Team builder.** A dedicated interactive "steward" agent
-  (`roost setup` / `!setup` / `team_builder` tool) interviews the user, drafts a
+  (`roost setup` / `!setup` / `/api/setup`) interviews the user, drafts a
   `roost.yaml`, validates it with a config validator, and writes it (with a
   backup). Users can still hand-edit the file. — reversible: yes
 - [2026-12-16T13:34:00Z] **Classifier adds discovery hints.** The classifier

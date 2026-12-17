@@ -35,6 +35,22 @@ reads an optional `EnvironmentFile` at `%h/.config/roost/env` (put
 A system-wide unit works the same way with `User=roost` and a dedicated
 unprivileged account (`useradd --system --home /var/lib/roost roost`).
 
+## Identity, keys and approvals
+
+- `server.token` / `ROOST_TOKEN` is the **operator/admin key** for HTTP clients and
+  ACP (`initialize` meta `key`). Keep it in the `EnvironmentFile` (`chmod 600`).
+- Users sign in with `!login <password>` (or `POST /api/login`); passwords are stored
+  only as salted scrypt hashes and forgotten after verification.
+- `auth.os_users` pins roles for local accounts when clients connect to
+  `roost acp --socket <path>`; the socket's permissions (0660) plus `SO_PEERCRED`
+  are the OS-level identity check. Run the ACP socket server as the agents' account.
+- SSH borrowing: `ssh.hosts[].key_path` must be readable by the service user (the
+  roost process) and not by anything the birds run. The key is copied to a `0600`
+  temp file for each run and deleted afterwards. Approvals come from an operator
+  (`!ssh approve`, `/api/ssh/approve`); `ssh.timeout_seconds` bounds each command.
+- Blog publishing: `blog.output_dir` must be writable and `blog.generator_command`
+  runs in its parent directory. The generator runs with the service user's rights.
+
 ## Configuration checklist
 
 - `server.host`: `127.0.0.1` unless clients on other hosts need it; if you bind

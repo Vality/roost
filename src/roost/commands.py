@@ -46,6 +46,8 @@ HELP_TEXT = """Roost commands:
 - `!login <password>` (or `!login <name> <password>`) — sign in; the password is verified and forgotten (never stored). Until then a session is read-only
 - `!logout` — back to read-only
 - `!users [list|add <name> <role> <password>|role <name> <role>]` — user management (operator/admin)
+- `!setup` — start the team-builder interview (a one-off steward builds & validates a config)
+- `!setup <answer>` — answer the steward; `!setup show`, `!setup fix`, `!setup save`, `!setup cancel`
 - `!start` / `!stop` — start / stop the scheduler loop
 - `@bird <text>` — (no `!`) mention a bird to trigger it immediately"""
 
@@ -613,6 +615,41 @@ class CommandHandler:
             await self.roost.add_task_note(tid, note.strip(), author_id=author)
             reply += " (note added)"
         return reply
+
+    async def cmd_setup(self, rest: str, **kw) -> str:
+        """`!setup` — the team-builder interview agent (steward) that builds a roost.yaml."""
+        r = self.roost
+        if not r.cfg.setup.enabled:
+            return "The setup steward is disabled (set `setup.enabled: true`)."
+        rest = (rest or "").strip()
+        parts = rest.split(None, 1)
+        sub = parts[0].lower() if parts else ""
+        arg = parts[1].strip() if len(parts) > 1 else ""
+        if rest == "" or sub in ("start", "new", "restart"):
+            from .setup import StewardSession
+            r.setup._persist(StewardSession(r.router, r.cfg))
+            reply = await r.setup.ask(
+                "Hello! I'm the setup steward. I'll help you design your roost team through a "
+                "short interview. What is the roost for — what should the birds work on, and what "
+                "name should it have?")
+            return ("Starting a setup interview (the steward is a one-off agent; your draft is "
+                    "kept from now on until you `/save` or `/cancel`).\n\n" + reply
+                    + "\n\nNext: `!setup <your answer>`, `!setup show`, `!setup fix`, "
+                      "`!setup save`, `!setup cancel`.")
+        if sub == "show":
+            return r.setup.show()
+        if sub in ("save", "write"):
+            ok, msg = r.setup.save(arg or None)
+            return msg
+        if sub == "fix":
+            return await r.setup.fix()
+        if sub == "cancel":
+            r.setup.cancel()
+            return "Setup interview cancelled; no config was written."
+        # anything else is an answer to the steward
+        if not r.setup.active():
+            return "No setup interview is active. Start one with `!setup`."
+        return await r.setup.ask(rest)
 
     async def cmd_tasks(self, rest: str, **kw) -> str:
         """Alias for `!task list`."""

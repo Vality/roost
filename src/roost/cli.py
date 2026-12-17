@@ -61,6 +61,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("doctor", help="print the effective configuration and environment checks")
     sp.add_argument("--json", action="store_true")
 
+    sp = sub.add_parser("setup", help="interactive team builder: interview the steward and write a roost.yaml")
+    sp.add_argument("--out", default=None, help="where to write the config (default: --config path)")
+    sp.add_argument("--yes", action="store_true", help="write without asking for confirmation")
+
     return p
 
 
@@ -285,6 +289,74 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     return 0
 
 
+async def _setup_interview(roost: Roost, out_path: str, assume_yes: bool) -> int:
+    """Terminal interview with the setup steward. Reads answers from stdin."""
+    from .setup import StewardSession, save_config_dict, validate_config_dict
+
+    session = StewardSession(roost.router, roost.cfg)
+    loop = asyncio.get_running_loop()
+    opener = ("Hello! I'm the setup steward. I'll help you design your roost team. What is the "
+              "roost for — what should the birds work on, and what should it be called?")
+    # the steward "speaks" first; the operator's first line is the answer to this
+    session.history.append({"role": "assistant", "content": opener})
+    print(f"steward: {opener}")
+
+    async def read_line(prompt: str = "you: ") -> str | None:
+        print(prompt, end="", flush=True)
+        line = await loop.run_in_executor(None, sys.stdin.readline)
+        return line.strip() if line else None
+
+    line = await read_line()
+    while True:
+        if line is None:
+            return 0
+        if line in ("/quit", "/exit", "/cancel"):
+            print("(setup cancelled; nothing written)")
+            return 0
+        if line in ("/show", ""):
+            if line == "/show":
+                print(session.summary())
+            line = await read_line()
+            continue
+        if line in ("/fix",):
+            reply = await session.fix()
+        elif line in ("/save", "/write"):
+            if session.draft is None:
+                print("(no draft yet — answer the steward first)")
+                line = await read_line()
+                continue
+            problems = validate_config_dict(session.draft)
+            if problems:
+                print("(the draft has problems:)\n- " + "\n- ".join(problems))
+                line = await read_line()
+                continue
+            break
+        else:
+            reply = await session.send(line)
+        print(f"steward: {reply}")
+        if session.draft is not None and not validate_config_dict(session.draft):
+            if assume_yes:
+                break
+            ans = await read_line("Write this config? [y/N] ")
+            if ans and ans.lower() in ("y", "yes"):
+                break
+            line = await read_line()
+            continue
+        line = await read_line()
+    if session.draft is None:
+        return 1
+    saved = save_config_dict(session.draft, out_path)
+    print(f"wrote {saved}")
+    return 0
+
+
+def cmd_setup(args: argparse.Namespace) -> int:
+    roost = make_roost(args.config)
+    out = args.out or args.config
+    # encourage interactive use: no scheduler, single steward conversation
+    return asyncio.run(_setup_interview(roost, out, args.yes))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -295,6 +367,7 @@ def main(argv: list[str] | None = None) -> int:
     fn = {
         "init": cmd_init, "serve": cmd_serve, "acp": cmd_acp, "status": cmd_status,
         "send": cmd_send, "run": cmd_run, "repl": cmd_repl, "doctor": cmd_doctor,
+        "setup": cmd_setup,
     }.get(args.command)
     if fn is None:
         parser.print_help()

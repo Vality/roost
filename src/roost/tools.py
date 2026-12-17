@@ -786,6 +786,69 @@ def _as_int(v: Any) -> int | None:
         return None
 
 
+# --- ssh borrow tools ------------------------------------------------------------------
+
+
+def _ssh_mgr(ctx: ToolContext):
+    return ctx.extra.get("ssh")
+
+
+async def _tool_ssh_hosts(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    mgr = _ssh_mgr(ctx)
+    if mgr is None or not mgr.enabled:
+        return ToolResult(ok=True, content="No SSH hosts are configured for borrowing.",
+                          data={"hosts": []})
+    lines = []
+    for h in mgr.hosts.values():
+        win = mgr.window_remaining(h.name)
+        state = f"approved for {win}s more" if win else "needs approval per command"
+        lines.append(f"- {h.name}: {h.target()} (port {h.port}) — {state}"
+                     + (f" — {h.description}" if h.description else ""))
+    return ToolResult(ok=True, content="\n".join(lines),
+                      data={"hosts": [h.to_dict() for h in mgr.hosts.values()]})
+
+
+async def _tool_ssh_run(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """Ask to run a command on a remote host. Requires an operator approval.
+
+    If the host has an active approval window the command runs immediately (async);
+    otherwise a pending request is recorded and the operator is asked to approve it.
+    """
+    mgr = _ssh_mgr(ctx)
+    if mgr is None or not mgr.enabled:
+        return ToolResult(ok=False, error="SSH borrowing is not enabled on this roost")
+    host = str(args.get("host", "")).strip()
+    command = str(args.get("command", "")).strip()
+    if not host or not command:
+        return ToolResult(ok=False, error="ssh_run needs `host` and `command`")
+    if host not in mgr.hosts:
+        return ToolResult(ok=False, error=f"unknown host {host!r}; known: {', '.join(mgr.hosts)}")
+    timeout = args.get("timeout")
+    try:
+        timeout = int(timeout) if timeout is not None else None
+    except (TypeError, ValueError):
+        timeout = None
+    if mgr.window_active(host):
+        res = await mgr.run(host, command, bird_id=ctx.bird_id, timeout=timeout)
+        return ToolResult(ok=True, content=(
+            f"Approved (time window, {mgr.window_remaining(host)}s left). Running on {host} in the "
+            f"background as task #{res['task_id']} (timeout {res['timeout']}s). Use `bgtask_list` "
+            "next activation to read the output."), data={"task_id": res["task_id"], "host": host})
+    # no window: create a pending request the operator must approve
+    req = mgr.request(host, command, ctx.bird_id)
+    if ctx.roost is not None:
+        await ctx.roost._emit_event("ssh_request", ctx.bird_id, request=req.id, host=host,
+                                    command=command[:300])
+        await ctx.roost.post_system_message(
+            f"SSH approval requested (#{req.id}) by {ctx.bird_id}: run on {host}: `{command[:160]}`. "
+            f"Operator: `!ssh approve {req.id}` (one-off), `!ssh approve {req.id} 15m` (window), or "
+            f"`!ssh deny {req.id}`.", channel=ctx.channel)
+    return ToolResult(ok=True, content=(
+        f"Approval requested (#{req.id}) to run on {host}. The operator must approve before it "
+        f"runs; you will see the result as a background task when approved."),
+        data={"request_id": req.id, "pending": True})
+
+
 # --- shift tools -----------------------------------------------------------------------
 
 
@@ -925,6 +988,16 @@ def default_tools() -> ToolRegistry:
     r.register(Tool("task_delete", "Remove a task from the board (use for duplicates or mistakes; prefer "
                   "status 'cancelled' for a task that was deliberately dropped).",
                   _obj({"id": {"type": "integer"}}, ["id"]), _tool_task_delete, category="tasks"))
+    r.register(Tool("ssh_hosts", "List the remote hosts the roost may borrow an SSH key for "
+                  "(approval state, remaining approval window).",
+                  _obj({}), _tool_ssh_hosts, category="ssh"))
+    r.register(Tool("ssh_run", "Ask to run a shell command on a remote host using a borrowed SSH key. "
+                  "Needs operator approval the first time (one-off or a time window); once approved, "
+                  "the command runs asynchronously in the background — read its output with "
+                  "`bgtask_list` next activation. Give a `timeout` (seconds) for long commands.",
+                  _obj({"host": {"type": "string"}, "command": {"type": "string"},
+                        "timeout": {"type": "integer"}}, ["host", "command"]),
+                  _tool_ssh_run, category="ssh", gated=True))
     r.register(Tool("shift_status", "Check the current shift: who is on it, and how long until the next "
                   "shift (when shifts are enabled).",
                   _obj({}), _tool_shift_status, category="shifts"))

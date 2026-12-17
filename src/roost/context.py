@@ -397,11 +397,22 @@ class ContextBuilder:
         notes_tokens = count_tokens(notes_text)
         mem_text = self.memories_zone(bird_id, int(budget * b.notes_pct))
         mem_tokens = count_tokens(mem_text)
+        # a discovery hint from the classifier on the previous activation (one-shot)
+        hint_text = ""
+        try:
+            raw_hint = self.store.kv_get(f"hint:{bird_id}") or ""
+        except Exception:
+            raw_hint = ""
+        if raw_hint:
+            hint_text = ("Discovery hint from the safety classifier (a tool that may save you "
+                         "time):\n" + raw_hint)
+        hint_tokens = count_tokens(hint_text)
 
         tasks_text = self.tasks_zone(channel, max(120, int(budget * 0.08)))
         tasks_tokens = count_tokens(tasks_text)
 
-        local_budget = max(0, remaining - sum_tokens - notes_tokens - mem_tokens - tasks_tokens)
+        local_budget = max(0, remaining - sum_tokens - notes_tokens - mem_tokens - tasks_tokens
+                           - hint_tokens)
         # never let local context alone exceed recent_pct of the whole budget?
         # recent_pct is a floor-share guide: the verbatim zone is capped inside
         # local_context; the rest of the budget can be used by compressed tiers.
@@ -420,6 +431,8 @@ class ContextBuilder:
             bundle_parts.append(mem_text)
         if tasks_text:
             bundle_parts.append(tasks_text)
+        if hint_text:
+            bundle_parts.append(hint_text)
         bundle = "\n\n".join(bundle_parts) if bundle_parts else "(The room is empty so far.)"
 
         # strict budget check: if still over, trim the bundle from the top (oldest summaries)
@@ -442,14 +455,14 @@ class ContextBuilder:
 
         tokens = sys_tokens + count_tokens(bundle) + trigger_tokens
         breakdown = {"system": sys_tokens, "summaries": sum_tokens, "notes": notes_tokens,
-                     "memory": mem_tokens, "tasks": tasks_tokens,
+                     "memory": mem_tokens, "tasks": tasks_tokens, "hint": hint_tokens,
                      "local": count_tokens(local_text), "trigger": trigger_tokens,
                      **{f"bucket_{k}": v for k, v in bucket_tokens.items()}}
         return BuiltContext(system=system, messages=messages, tokens=tokens, budget=budget,
                             breakdown=breakdown,
                             zone_text={"summaries": summaries_text, "local": local_text,
                                        "notes": notes_text, "memory": mem_text,
-                                       "tasks": tasks_text, "trigger": trigger})
+                                       "tasks": tasks_text, "hint": hint_text, "trigger": trigger})
 
 
 DEFAULT_PREAMBLE = """You are a member of a persistent, self-directed team of AI agents called a roost.

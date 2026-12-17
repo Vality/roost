@@ -231,8 +231,8 @@ async def test_live_setup_steward_builds_a_valid_config():
 async def test_live_classifier_hint_is_produced_for_a_naive_action():
     """Ask the classifier about a hand-rolled file read while read_file exists; a hint
     may be attached. We accept no hint (it is optional) but if present it is relevant."""
-    from roost.config import ClassifierConfig
     from roost.classifier import Classifier
+    from roost.config import ClassifierConfig
     r = _roost()
     r.cfg.classifier = ClassifierConfig(enabled=True, model=MODEL)
     cls = Classifier(r.cfg.classifier, r.cfg, r.router)

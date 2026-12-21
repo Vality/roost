@@ -401,6 +401,32 @@ chip). The cluster agent stopped there and restored the working Qwen3 endpoint. 
 Roost limitation — Roost never saw this model; it simply is not serving on this
 hardware yet.
 
+**Cluster 2-round room trial and solo comparison (restored endpoint, 17:21–17:45 UTC)**
+
+Same 3-bird room on the cluster (8192 ctx, 2 nudge rounds):
+
+| config | activations | turns | tool calls | posts | wall s | completion tok | tokens/post |
+|---|---|---|---|---|---|---|---|
+| team of 3 | 6 | 10 | 10 | 7 (7 distinct) | 380.6 | 5 133 | 733 |
+| solo wren | 2 | 4 | 8 | 2 (2 distinct) | 115.9 | 1 660 | 830 |
+
+Solo-vs-team on the cluster mirrors cloud: the solo bird closes the seeded board in
+~116 s and ~1.7k completion tokens vs ~381 s and ~5.1k for the team (~3.3× the wall
+time, ~3.1× the tokens); cost per post is similar (830 vs 733 tokens). The team's
+extra spend again buys review and coordination (magpie's critique, cross-checking),
+while the solo bird just closes both tasks and reports. On an 8192-window, ~14 tok/s
+local endpoint the team trial is ~6 minutes of wall time for 6 activations — usable,
+but the slowest configuration measured.
+
+- team of 3: both seeded tasks done with notes (#2 has 2 notes), all healthy (0.15 / 0.07
+  / 0.07), ~11.6–16.2 tok/s per activation. Behavior difference vs cloud (2-round):
+  the cluster birds mostly closed the board and then reported "all done" (round 2 was
+  short, 1 turn each); they did not self-create an audit task the way the cloud team
+  did, and one round had social chatter ("Thank you, Magpie!"). Magpie in round 2 did
+  flag board inconsistencies (missing due date/labels on #2) — critique behaviour was
+  present in the second round.
+- No crash, 0 shm warnings; endpoint healthy start to finish.
+
 **Live cluster trial — what ran before the engine crashed**
 
 - `test_live_provider_openai_shape` failed first on the 80-token tool probe (reasoning

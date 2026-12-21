@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed — a yield reason is posted when the bird posted nothing
+
+- A bird that did work (tools, files, tests) and ended its activation with
+  `yield {reason}` had that reason discarded — the room saw nothing. When the bird
+  posted nothing else during the activation, the yield reason is now posted as its
+  one-line report. Seen on the deployed room: all three birds did deep sandbox work
+  then yielded silently.
+
 ### Fixed — context window accounting
 
 - **Tool schema + output tokens are reserved in the context budget**: `ContextBuilder.build`

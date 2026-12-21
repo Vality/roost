@@ -441,3 +441,42 @@ def test_read_only_reconnaissance_with_yield_is_not_an_empty_turn():
         d2.record("magpie", "", acted=False, progress=False, tool_calls=0)
     score2, why2 = d2.score("magpie")
     assert score2 >= 0.8 and why2 in ("empty turns", "consecutive turns without progress")
+
+
+@pytest.mark.asyncio
+async def test_yield_reason_is_posted_when_the_bird_posted_nothing():
+    """A bird that did work (tool calls) and ended with `yield: {reason}` has said
+    something the room should hear; the reason must not be discarded."""
+    from roost.models import ToolCall
+
+    def work_then_yield(reason: str):
+        def turn(req):
+            return ModelTurn(tool_calls=[
+                ToolCall(id="t1", name="task_list", arguments={}),
+                ToolCall(id="t2", name="yield", arguments={"reason": reason})], stop_reason="tool_use")
+        return turn
+
+    r, _ = make_roost(default=work_then_yield("checked the sandbox: tests pass 12/12"))
+    res = await r.trigger_bird("wren", reason="nudge")
+    await r.stop()
+    assert res.outcome == "yielded"
+    posts = [m for m in r.store.list_messages() if m.author_type == "bird" and m.author_id == "wren"]
+    assert posts, "yield reason should be posted when nothing else was"
+    assert "tests pass 12/12" in posts[-1].text
+
+
+@pytest.mark.asyncio
+async def test_yield_reason_not_posted_when_the_bird_already_said_something():
+    from roost.models import ToolCall
+
+    def say_then_yield(req):
+        return ModelTurn(tool_calls=[
+            ToolCall(id="s1", name="say", arguments={"text": "my report"}),
+            ToolCall(id="y1", name="yield", arguments={"reason": "internal note"})],
+            stop_reason="tool_use")
+
+    r, _ = make_roost(default=say_then_yield)
+    await r.trigger_bird("wren", reason="nudge")
+    await r.stop()
+    posts = [m for m in r.store.list_messages() if m.author_type == "bird" and m.author_id == "wren"]
+    assert len(posts) == 1 and posts[0].text == "my report"

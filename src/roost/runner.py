@@ -322,6 +322,7 @@ class AgentRunner:
         deadline = started + budget_s
         warned = False
         posts_this_activation: list[Message] = []
+        yield_reason = ""
         acted = False
         progressed = False
         text_acc: list[str] = []
@@ -426,6 +427,8 @@ class AgentRunner:
                         acted = True
                     if result.data.get("yield"):
                         yielded = True
+                        if tc.name == "yield":
+                            yield_reason = str(result.data.get("reason") or "").strip()
                 await self._emit_activity("tool_result", bird_id, tool=tc.name, ok=result.ok,
                                           preview=(result.content or result.error or "")[:300])
                 payload = result.content if result.ok else f"ERROR: {result.error or 'failed'}"
@@ -445,6 +448,16 @@ class AgentRunner:
         else:
             res.outcome = res.outcome if res.outcome != "done" else "max_turns"
 
+        # A bird that worked (tools, files, tests) and then `yield`ed with a reason has
+        # said something the room should hear. If it posted nothing this activation, the
+        # yield reason becomes its one-line report instead of being discarded — otherwise
+        # a full activation of real work leaves the room blind.
+        if res.outcome == "yielded" and yield_reason and not posts_this_activation:
+            msg = await self._post(channel, bird_id, yield_reason, mentions=[], trigger=inp.reason)
+            if msg is not None:
+                posts_this_activation.append(msg)
+                res.messages.append(msg)
+                text_acc.append(yield_reason)
         # providers that report no usage at all: fall back to the local context estimate,
         # charged once per turn (each turn resends the same context plus tool results)
         if res.usage.prompt_tokens == 0 and res.turns > 0:

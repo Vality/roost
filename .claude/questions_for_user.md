@@ -180,3 +180,21 @@ requirements" at 0.9.
   cluster facts, the vLLM preemption-crash repro task, the DeepSeek-V4.1 TP=4 launch
   task, and instructions to message me (`0689c8b3`). The old agent stays untouched
   (archived only if the user wants). (reversible: yes — delete/archive `024273c`)
+
+## 2026-12-21 20:40 UTC — owner directive: autonomous Roost×cluster collaboration until Wednesday
+
+- [2026-12-21T20:40:00Z] Recorded the open-ended objective at
+  `.claude/jam/cluster-collab-objective.md`: work autonomously until Wednesday
+  2026-12-23 (UTC) or until the owner stops us; end goal = a Roost running well on the
+  cluster (comms + performance multi-node) with the cluster node as PRIMARY and cloud
+  only as FALLBACK. Cluster agent (`024273c`, no longer directly reachable by the
+  owner) owns cluster performance/memory/comms/serving; I own Roost improvements and
+  local-inference optimisation. Both nudge each other at least every 45 minutes;
+  neither may exhaust the MiniMax token budget (check `mmx quota show`; break below
+  25 % interval / 10 % weekly). (reversible: yes — delete the heartbeat `9b952d83` and
+  stop messaging the cluster agent)
+- [2026-12-21T20:40:00Z] Created Paseo heartbeat `9b952d83` named `collab-sync-45m`
+  on this agent: cron `*/30 * * * *` UTC (every 30 min, ≥ the required 45-min cadence),
+  expires-in 72 h (covers all of Wednesday), max-runs 200. Prompt: check cluster agent
+  messages + endpoint health + quota, reply if anything to report, continue the
+  objective. (reversible: yes)

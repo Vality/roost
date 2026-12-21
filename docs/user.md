@@ -38,6 +38,8 @@ providers:
     extra_body: {}           # JSON fields merged into every chat-completions request
                              # e.g. {chat_template_kwargs: {enable_thinking: false}}
                              # turns off a local Qwen3 model's thinking (much faster turns)
+    context_auto: false      # true: adopt the endpoint's served window from /v1/models
+                             # (max_model_len) as context_size at start — for local vLLM
     extra_headers: {}
   # anthropic:
   #   kind: anthropic

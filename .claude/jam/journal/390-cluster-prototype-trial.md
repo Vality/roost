@@ -95,3 +95,28 @@ Docs: `docs/live-validation.md` (cluster trial + benchmark section, clean cloud 
 numbers, crash evidence), `docs/user.md` / `docs/architecture.md` (concurrency cap),
 `CHANGELOG.md` `[Unreleased]`. Commits `6523caa`, `5907b15`, `8dc4e0c`, `098dd71`,
 `eb3178f`, `65b18f3`, `978c4d3`, `4983954`, `35a6ac1`, `771ccdf` on `main` (pushed).
+
+
+## Update — 2026-12-21 15:55 UTC: cluster trial completed on the fixed endpoint
+
+Cluster agent's crash diagnosis (5 negative arms) ended with the fix
+`--compilation-config '{"cudagraph_mode":"NONE"}'` (torch.compile on, cudagraphs
+off; the hang was in the CUDA/HIP graph capture/replay path). It gave a 60-minute
+window on the Qwen3-32B TP=4 endpoint (8093, 8192 ctx, <=4 concurrent).
+
+- Raw throughput (tool probe OK): 16.9 / 31.5 / 56.8 tok/s aggregate at conc 1/2/4
+  (cloud DeepSeek-Flash: 66.6 / 148.0 / 278.8).
+- 3-bird room trial (8192 ctx, 1 nudge, 265 s): 8 turns, 5 tool calls, 2 posts, all
+  healthy, ~14 tok/s per activation; #2 done with a note, #1 in_progress with a note.
+  No crash, 0 shm warnings. vLLM reports no cached_tokens in usage (server-side prefix
+  cache hit ~55 %), so cache-hit ratio is not client-measurable on this backend.
+- Live suite: first run passed 5 then failed the classifier test — a Roost bug on
+  reasoning-parser endpoints (the `qwen3` parser spent the classifier's 160-token
+  budget on thinking -> no JSON -> fail closed, blocking `ls -la`). Fixed:
+  `ClassifierConfig.max_tokens` / `max_tokens_retry` (1024) + one retry on an
+  unparseable reply; verified live; then 7/7 remaining tests and a clean full run
+  **12/12 in 751.9 s** passed on the cluster.
+- Released v0.9.3 (classifier retry + cluster trial docs); deployed room restarted on
+  v0.9.3.
+- Cluster agent is now taking the GPUs for the DeepSeek-V4.1-Flash TP=4 attempt
+  (port 8097, ~75 min NFS load); it will message when it is up or concluded.

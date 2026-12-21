@@ -118,3 +118,19 @@ Quota at 20:39 UTC: interval 87 %, weekly 69 % → continue.
   (the topology that works) or an RCCL topology XML.
 - 8093 up and healthy throughout; no restarts planned. Room on :8788 healthy
   (turns_by_provider {node: 6}, fallbacks 0).
+
+### 2026-12-21 22:45 UTC — Thread 2 headline: RDMA is slower than Socket at decode message size
+
+- 2-node RCCL all-reduce, RDMA (`usb4_rdma1696`, 40Gb/s rail) vs Socket (`enp98s0`,
+  10GbE), per message size: **10 KB 0.422 vs 0.114 ms (RDMA 3.7× slower)**;
+  40 KB 0.484 vs 0.164; 160 KB 0.396 vs 0.260; 640 KB 0.775 vs 0.663;
+  2.5 MB 2.35 vs 2.46; 4 MB 3.54 (1.19 GB/s) vs 3.90 (1.07); 64 MB 51.3 (1.31 GB/s)
+  vs 60.9 (1.10). **Crossover ≈ 1 MB.**
+- TP decode per-layer all-reduce is 10 KB → moving comms onto RDMA would *hurt*
+  single-stream decode. RDMA works and is verified (module, provider, symmetric
+  naming, 9.7–19 Gb/s per rail), but it is a **bandwidth story, not a latency one**
+  (matters for prefill / large-message collectives, not token decode).
+- The real lever for TP=4 single-stream is **TP width**: earlier TP=2 = 17.4 tok/s
+  vs TP=4 = 16.7 tok/s, because TP=4 pays ~2× the all-reduce latency. Implication for
+  Roost: prefer TP=2 for single-stream latency-sensitive serving if the model fits in
+  2 nodes; TP=4 buys aggregate throughput (concurrency), not per-stream speed.

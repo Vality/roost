@@ -2,6 +2,37 @@
 
 ## [Unreleased]
 
+### Added — harness benchmark & cluster trial tooling
+
+- **`scripts/bench_harness.py`**: measures an OpenAI-compatible endpoint raw (latency
+  and tokens/s at concurrency 1..N, tool-call probe) and inside a live 3-bird Roost
+  room (per-activation wall time, turns, tool calls, tokens, cache hits, task-board
+  progress, health); writes JSON + a markdown summary.
+- **`tests/test_live.py` / `scripts/calibrate.py`** accept `ROOST_LIVE_CONTEXT_SIZE`,
+  `ROOST_LIVE_ACTIVATION_SECONDS`, `ROOST_LIVE_MAX_OUTPUT_TOKENS` so they can target a
+  smaller-context local endpoint.
+- **`docs/live-validation.md`**: local inference cluster trial notes (Qwen3-32B-W4A16
+  TP=4) and cloud-vs-cluster harness numbers.
+
+### Fixed — issues found live on the inference cluster
+
+- **Slash-bearing model ids are passed through verbatim** (`config.route`,
+  `providers.resolve`): only a configured provider name or an `openai`/`anthropic`
+  kind prefix is stripped, so ids like `/home/vality/models/Qwen3-32B-W4A16` or
+  `Qwen/Qwen3-32B` are no longer truncated at the first `/`.
+- **vLLM reasoning field**: the OpenAI provider reads `message.reasoning` as well as
+  `reasoning_content`.
+- **Provider outages no longer trip the degeneracy cooldown**: an activation that fails
+  before any model turn (HTTP error / transport outage) is not recorded in the
+  degeneracy detector.
+- **Read-only + `yield` is not an "empty turn"**: `TurnRecord` carries the tool-call
+  count, so a bird that inspected the board and yielded is not penalised.
+- **Prompt tokens are summed per turn** from provider usage (local context estimate is
+  a fallback only), fixing an impossible cache-hit ratio (`cached_tokens` used to be
+  summed per turn while `prompt_tokens` was counted once per activation).
+- The live tool-call round trip uses `max_tokens=600` so reasoning-parser endpoints do
+  not spend the whole budget on thinking and return no tool call.
+
 ### Added — documentation website
 
 - **MkDocs Material static site** built from `docs/` (`mkdocs.yml`, strict build),

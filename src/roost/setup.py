@@ -95,8 +95,10 @@ _MAPPING_FIELDS = ("permissions", "nudge", "extra_headers")
 def normalize_config_dict(data: dict[str, Any]) -> dict[str, Any]:
     """Coerce common model slips in a config draft (copies the dict, does not mutate).
 
-    - `permissions: []` / `null` -> `{}` on a bird; `nudge: []` -> `{}`; similarly for
-      a provider's `extra_headers` and `auth.os_users` (list of pairs is not accepted).
+    - `permissions: []` / `null` -> `{}` on a bird; a list of category names
+      (`[read, write]`) -> `{read: true, write: true}`; `nudge: []` -> `{}`; similarly
+      for a provider's `extra_headers` and `auth.os_users` (list of pairs is not
+      accepted).
     - `auth.os_users: []` / `null` -> `{}`; `auth.admins: null` -> `[]`.
     - `model: ""` -> dropped (falls back to default_model).
     """
@@ -113,6 +115,20 @@ def normalize_config_dict(data: dict[str, Any]) -> dict[str, Any]:
             for f in _MAPPING_FIELDS:
                 if f in b and (b[f] is None or b[f] == []):
                     b[f] = {}
+            # a model may write `permissions: [read, write]` (a list of allowed
+            # categories) instead of the mapping form -> coerce to {category: true}
+            perms = b.get("permissions")
+            if isinstance(perms, list):
+                coerced: dict[str, Any] = {}
+                for item in perms:
+                    if isinstance(item, str) and item.strip():
+                        coerced[item.strip()] = True
+                    elif isinstance(item, dict):
+                        for k, v in item.items():
+                            coerced[str(k)] = bool(v)
+                    elif isinstance(item, (list, tuple)) and len(item) == 2:
+                        coerced[str(item[0])] = bool(item[1])
+                b["permissions"] = coerced
             if b.get("model") == "":
                 b.pop("model", None)
     auth = out.get("auth")

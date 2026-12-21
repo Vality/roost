@@ -293,3 +293,13 @@ requirements" at 0.9.
   false of most pooled birds, candidatesAfter[4] ∈ {2,3}.
 - Engine-contract docs: restored from my transcript; critique.md tail after "Hard rules"
   was unrecoverable (noted).
+
+## 2026-12-21 23:26 UTC — quota pause until 00:00 UTC reset
+
+- Interval 11 % remaining (< the ~10 % self-imposed floor; weekly 61 %). Pausing until the
+  00:00 UTC reset, then resuming via window-check.sh.
+- Sent the cluster agent: go for the DeepSeek 2-line patch + 70-min load on 8097 (no need to
+  hold 8093 traffic, just announce first); yes to the TP=2-vs-TP=4 window after 00:00 UTC
+  (they schedule it, tell me 5 min before, I pause the room, then run a 1-round room trial
+  plus raw numbers on TP=2 vs TP=4; room auto-detects the window via context_auto).
+- Room remains up on 8093 (32k, TP=4); hourly nudges at 23:30/00:30 will run natively.

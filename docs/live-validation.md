@@ -564,7 +564,9 @@ to `context_size: 32768` / `max_output_tokens: 1024` / `prompt_budget_pct: 0.70`
 the room resumed. First wave: 3 activations done (2/3/5 turns, 136–176 s), clean
 posts, no errors, no fallbacks, no leaked markup. Thinking-off
 (`extra_body.chat_template_kwargs.enable_thinking=false`) still works and tool calls
-still parse.
+still parse. **Full live suite passes 12/12 on the 32k endpoint**
+(`/var/tmp/roost-live-cluster-32k.log`, 21:57–22:08 UTC, with the setup-steward
+validation fixes).
 
 Restart hazard from the cluster agent: after the RDMA module is loaded, NCCL sees the
 `usb4_rdma*` devices and tries IB for 4-node, failing "Could not find NET with id 0";

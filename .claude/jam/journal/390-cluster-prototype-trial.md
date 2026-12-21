@@ -155,3 +155,24 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
     self-extending than cloud DeepSeek-Flash); critique present in round 2.
 - Trial series for the cluster is now complete (raw throughput, 1-round room, 2-round
   room, solo, 12/12 live suite). Docs updated (`docs/live-validation.md`).
+
+
+## Update — 2026-12-21 21:05 UTC: cluster-primary deployed, leaked markup fixed, v0.9.5
+
+- Deployed room (:8788) switched to the cluster as primary with `local/DeepSeek-Flash`
+  as fallback, `request_timeout: 240` on the node provider. Router metrics show
+  `fallback_attempts 0`, `fallbacks_used 0`; added `turns_by_provider` so primary
+  traffic is visible in `/api/metrics`.
+- Found a Qwen-endpoint parser leak in room posts: wren msg 43 (20:47:46Z) contained
+  literal `<reasoning>...</reasoning>` blocks inside content; msg 44 (20:50:23Z) was a
+  35-char truncated `<tool_call>\n{"name": "task_update",` fragment from a
+  `finish_reason: length` turn. `OpenAIProvider.parse_response` now sanitizes content
+  (moves reasoning blocks to `reasoning`, recovers complete tool-call blocks, drops
+  unterminated fragments); regression tests added; deployed 20:58 UTC.
+- Answered wren's operator question: node/npm are present in the sandbox; the install
+  failure is the bwrap sandbox running with `--unshare-net` (no network). Operator
+  reply posted 21:00:49Z.
+- Non-live suite 365 passed, ruff clean. Released **v0.9.5** (d865490): fallback
+  routing, per-provider `request_timeout`, reasoning `[BUDGET]` bump, leaked-markup
+  sanitizer, `turns_by_provider`. Synced with the cluster agent (two queued messages:
+  leak FYI + RCCL benchmark ack).

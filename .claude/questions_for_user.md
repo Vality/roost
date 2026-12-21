@@ -208,3 +208,18 @@ requirements" at 0.9.
   Verified live: magpie activation at 20:46 ran on the cluster (usage model=primary,
   7 POSTs to 8093, `done`, a real message posted), fallbacks_used=0. (reversible: yes —
   restore the backup and restart) 
+
+## 2026-12-21 21:05 UTC — AFK decisions (Roost side)
+
+- **Leaked markup fix (deployed 20:58 UTC).** The cluster's Qwen endpoint occasionally
+  left literal `<reasoning>...</reasoning>` blocks or a truncated `<tool_call>` fragment
+  in `message.content`; two wren posts reached the room as raw markup. Fixed in
+  `OpenAIProvider.parse_response` with a content sanitizer (moves reasoning blocks into
+  `reasoning`, recovers complete tool-call blocks, drops unterminated fragments) + tests.
+- **Operator reply to wren.** Node/npm exist in the sandbox (`node v26.14.0`, `npm 12.2.3`);
+  the task #9 install failure is bwrap `--unshare-net`, not a missing runtime. Told the
+  birds to work offline and ask for vendored packages. Left `sandbox.network` off for
+  isolation.
+- **Released v0.9.5** (d865490): provider fallback routing, `request_timeout`, reasoning
+  budget bump, markup sanitizer, `turns_by_provider` router stat. Non-live suite 365
+  passed.

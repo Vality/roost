@@ -192,7 +192,7 @@ run:
   warning_seconds: 15        # inject the expiry warning this close to the end
   max_turns_per_activation: 16
   max_tool_calls_per_activation: 24
-  concurrent_max: 3
+  concurrent_max: 3          # hard cap on simultaneous activations (all triggers)
   cooldown_seconds: 300
   degenerate_threshold: 0.8
   degenerate_window: 4
@@ -466,6 +466,11 @@ bridge:
 | `alternating` | one bird at a time, round-robin |
 | `time_blocked` | birds take turns in blocks of `run.turn_seconds` |
 | `concurrent` | every due bird runs concurrently, at most `concurrent_max` at once |
+
+`concurrent_max` is also a **global** cap on simultaneously running activations —
+scheduler nudges, `@mention` cascades and commands alike — so a small local endpoint
+never sees more concurrent model requests than this (set it to `1` for a serialized
+room; `0` disables the cap).
 
 `!pause` / `paused_all` stops the scheduler from nudging anyone; a bird's own
 `paused` flag stops that bird. An explicit `@mention` or `!trigger` overrides a

@@ -91,6 +91,13 @@ class AgentRunner:
         self.hooks = hooks or ActivationHooks()
         self._locks: dict[str, asyncio.Lock] = {}
         self._cancels: dict[str, asyncio.Event] = {}
+        # global cap on simultaneously running activations (across all birds and all
+        # triggers: scheduler, @mention, commands). Mention cascades cannot bypass it, so
+        # a small local endpoint never sees more concurrent model requests than this.
+        cap = int(getattr(cfg.run, "concurrent_max", 0) or 0)
+        self._global_cap = cap
+        self._active = 0
+        self._cap_waiters: list[asyncio.Future] = []
 
     def lock(self, bird_id: str) -> asyncio.Lock:
         if bird_id not in self._locks:
@@ -104,6 +111,25 @@ class AgentRunner:
 
     def request_cancel(self, bird_id: str) -> None:
         self.cancel_event(bird_id).set()
+
+    async def _acquire_slot(self) -> None:
+        """Wait for a global activation slot (no-op when concurrent_max <= 0)."""
+        if self._global_cap <= 0:
+            return
+        while self._active >= self._global_cap:
+            fut: asyncio.Future = asyncio.get_running_loop().create_future()
+            self._cap_waiters.append(fut)
+            await fut
+        self._active += 1
+
+    def _release_slot(self) -> None:
+        if self._global_cap <= 0:
+            return
+        self._active = max(0, self._active - 1)
+        if self._cap_waiters and self._active < self._global_cap:
+            fut = self._cap_waiters.pop(0)
+            if not fut.done():
+                fut.set_result(None)
 
     # --- helpers ----------------------------------------------------------------------
 
@@ -179,30 +205,36 @@ class AgentRunner:
             res.outcome = "skipped"
             res.error = "already running"
             return res
-        async with lock:
-            cancel = self.cancel_event(bird_id)
-            cancel.clear()
-            try:
-                await self._run_loop(inp, res, started, cancel)
-            except asyncio.CancelledError:
-                res.outcome = "cancelled"
-                raise
-            except ProviderError as exc:
-                res.outcome = "error"
-                res.error = str(exc)
-                log.warning("activation of %s failed: %s", bird_id, exc)
-                await self._set_state(bird_id, state="idle", error_count=(st.error_count if st else 0) + 1)
-                await self._event("activation_error", bird_id, error=str(exc))
-            except Exception as exc:  # never let an activation crash the scheduler
-                log.exception("activation of %s crashed", bird_id)
-                res.outcome = "error"
-                res.error = f"{type(exc).__name__}: {exc}"
-                await self._set_state(bird_id, state="idle")
-                await self._event("activation_error", bird_id, error=res.error)
-            finally:
-                res.duration_ms = int((time.monotonic() - started) * 1000)
-                await self._emit_activity("activation_end", bird_id, outcome=res.outcome,
-                                          duration_ms=res.duration_ms)
+        # global activation cap: wait for a slot before touching the model
+        await self._acquire_slot()
+        try:
+            async with lock:
+                cancel = self.cancel_event(bird_id)
+                cancel.clear()
+                try:
+                    await self._run_loop(inp, res, started, cancel)
+                except asyncio.CancelledError:
+                    res.outcome = "cancelled"
+                    raise
+                except ProviderError as exc:
+                    res.outcome = "error"
+                    res.error = str(exc)
+                    log.warning("activation of %s failed: %s", bird_id, exc)
+                    await self._set_state(bird_id, state="idle",
+                                          error_count=(st.error_count if st else 0) + 1)
+                    await self._event("activation_error", bird_id, error=str(exc))
+                except Exception as exc:  # never let an activation crash the scheduler
+                    log.exception("activation of %s crashed", bird_id)
+                    res.outcome = "error"
+                    res.error = f"{type(exc).__name__}: {exc}"
+                    await self._set_state(bird_id, state="idle")
+                    await self._event("activation_error", bird_id, error=res.error)
+                finally:
+                    res.duration_ms = int((time.monotonic() - started) * 1000)
+                    await self._emit_activity("activation_end", bird_id, outcome=res.outcome,
+                                              duration_ms=res.duration_ms)
+        finally:
+            self._release_slot()
         return res
 
     async def _run_loop(self, inp: ActivationInput, res: ActivationResult, started: float,

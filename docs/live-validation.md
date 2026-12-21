@@ -274,8 +274,23 @@ repeated.
   window): request went to `Waiting`, `shm_broadcast` reported no block for 60 s ×4,
   then `RPC call to sample_tokens timed out` → `EngineDeadError`. Not a Roost fault and
   not concurrency (>4 was never used); the cluster agent is investigating the GPU hang.
-- The full cluster live suite and cluster room benchmark remain to be run once the
-  endpoint is relaunched.
+- The cluster endpoint was relaunched at 12:18 UTC (same scripts, `hermes` tool parser +
+  `qwen3` reasoning parser) and **two-bird room trial** proved further:
+  - provider shape tests (OpenAI text + tool call, Anthropic): PASS
+  - single-bird activation (`say` tool): PASS — wren posted, 440 completion tokens
+  - two-bird room: both birds posted, then the engine died on the next turn with the
+    same `Running: 2 reqs, Waiting: 1 reqs` → `sample_tokens` timeout → `EngineDeadError`
+    signature (concurrency 2, ~4–8k context, no Triton JIT warning beforehand). So the
+    hang reproduces at concurrency 2, not just long context; this is a vLLM/ROCm engine
+    issue on the cluster, not a Roost fault.
+- After the second crash the API-server process lingered holding ~110 GB per node; the
+  exact PIDs this session started were stopped and all four nodes returned to
+  ~1 GB used / 120 GB free.
+- A cloud live-suite run after the usage-accounting fix also exposed one steward slip:
+  `auth.os_users: [operator]` (a list) failed validation — `normalize_config_dict` now
+  coerces a list of names into the mapping.
+- The full cluster live suite and cluster room benchmark remain to be run once a stable
+  endpoint exists.
 
 ## Reproduce
 

@@ -354,3 +354,57 @@ async def test_runner_passes_tool_call_count_to_detector():
     h = r.bird_health("magpie")
     assert h is not None and h.healthy and h.state != "cooldown"
     assert h.score < 0.8
+
+
+@pytest.mark.asyncio
+async def test_global_activation_cap_bounds_simultaneous_model_turns():
+    """run.concurrent_max caps simultaneous activations across all birds and triggers
+    (scheduler nudges, @mentions, commands), so a small local endpoint never sees more
+    concurrent model requests than configured — mention cascades cannot bypass it."""
+    from roost.models import ModelRequest
+
+    class SlowFake(FakeProvider):
+        def __init__(self):
+            super().__init__()
+            self.current = 0
+            self.peak = 0
+
+        async def turn(self, req: ModelRequest) -> ModelTurn:
+            self.current += 1
+            self.peak = max(self.peak, self.current)
+            await asyncio.sleep(0.05)
+            self.current -= 1
+            return ModelTurn(text="ok")
+
+    def make(cap: int) -> tuple[Roost, SlowFake]:
+        cfg = default_config()
+        cfg.store_path = ":memory:"
+        cfg.classifier = ClassifierConfig(enabled=False)
+        cfg.run.default_interval_seconds = 3600
+        cfg.run.concurrent_max = cap
+        for b in cfg.birds:
+            b.nudge = {}
+        fake = SlowFake()
+        return Roost(cfg, fake=fake), fake
+
+    # cap = 1: three birds triggered at once run strictly one after another
+    r, fake = make(1)
+    try:
+        await asyncio.gather(*(r.trigger_bird(b, reason="nudge")
+                               for b in ("wren", "sparrow", "magpie")))
+    finally:
+        await r.stop()
+    assert fake.peak == 1, f"expected serial activations, saw peak {fake.peak}"
+
+    # cap = 2: never more than two model turns in flight
+    r2, fake2 = make(2)
+    try:
+        await asyncio.gather(*(r2.trigger_bird(b, reason="nudge")
+                               for b in ("wren", "sparrow", "magpie")))
+    finally:
+        await r2.stop()
+    assert fake2.peak == 2, f"expected peak 2, saw {fake2.peak}"
+
+    # a waiting activation still completes (is not dropped)
+    state = r.store.get_bird_state("magpie")
+    assert state is not None

@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added — global activation concurrency cap
+
+- `run.concurrent_max` is now a **global** cap on simultaneous activations across every
+  trigger path (scheduler nudge, `@mention` cascade, command), enforced by `AgentRunner`
+  with a FIFO slot queue. Waiting activations are queued, not dropped. `0` disables it.
+  Useful for small local endpoints: the inference-cluster trial crashed its vLLM engine
+  at 2–3 concurrent requests, and mention cascades previously bypassed the scheduler's
+  cap.
+
 ### Added — harness benchmark & cluster trial tooling
 
 - **`scripts/bench_harness.py`**: measures an OpenAI-compatible endpoint raw (latency

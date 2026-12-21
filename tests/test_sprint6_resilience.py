@@ -342,9 +342,14 @@ async def test_runner_passes_tool_call_count_to_detector():
     """A read-only + yield activation (tool calls, no mutation) must not be scored empty."""
     from roost.models import ToolCall
 
+    counter = {"n": 0}
+
     def scout_then_yield(req):
+        counter["n"] += 1
+        # distinct reasons so the repetition component stays out of this test
         return ModelTurn(tool_calls=[ToolCall(id="c1", name="task_list", arguments={}),
-                                     ToolCall(id="c2", name="yield", arguments={"reason": "looked"})],
+                                     ToolCall(id="c2", name="yield",
+                                              arguments={"reason": f"looked at the board, pass {counter['n']}"})],
                          stop_reason="tool_use")
 
     r, fake = make_roost(default=scout_then_yield)

@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import asyncio as _asyncio
 import json
 import logging
 import re
@@ -601,6 +602,7 @@ class ProviderRouter:
         """Router status for /api/metrics and diagnostics."""
         return {
             "providers": sorted(self.cfg.providers),
+            "context_size": {name: p.context_size for name, p in self.cfg.providers.items()},
             "routes": {name: {"provider": r.provider, "model": r.model,
                               "fallbacks": list(r.fallbacks)}
                        for name, r in self.cfg.model_routes.items()},
@@ -617,3 +619,46 @@ class ProviderRouter:
         for p in self._instances.values():
             await p.aclose()
         self._instances.clear()
+
+
+async def detect_context_size(provider: BaseProvider, model_id: str | None = None,
+                              timeout: float = 5.0) -> tuple[int | None, str]:
+    """Ask an OpenAI-compatible endpoint for its served context window.
+
+    Reads GET {base_url}/v1/models and looks for `max_model_len` (vLLM), or
+    `context_window` / `max_input_tokens` on the matching model entry (or the first
+    entry when there is only one). Returns (None, reason) when the endpoint does not
+    advertise it — callers keep the configured `context_size`."""
+    base = (provider.cfg.base_url or "").rstrip("/")
+    if not base:
+        return None, "no base_url"
+    url = base + "/v1/models"
+    headers = provider._headers()
+    headers.setdefault("Authorization", f"Bearer {provider.cfg.resolved_key()}")
+    try:
+        client = provider._http()
+        resp = await _asyncio.wait_for(client.get(url, headers=headers), timeout=timeout)
+        if resp.status_code >= 400:
+            return None, f"HTTP {resp.status_code}"
+        data = resp.json()
+    except Exception as exc:
+        return None, str(exc)[:120]
+    entries = data.get("data") if isinstance(data, dict) else None
+    if not isinstance(entries, list) or not entries:
+        return None, "no models in /v1/models"
+    cands = [e for e in entries if isinstance(e, dict)]
+    pick = None
+    if model_id:
+        pick = next((e for e in cands if e.get("id") == model_id), None)
+        if pick is None and "/" in model_id:
+            tail = model_id.rsplit("/", 1)[-1]
+            pick = next((e for e in cands if e.get("id") == tail), None)
+    if pick is None and len(cands) == 1:
+        pick = cands[0]
+    if pick is None:
+        return None, "model not listed"
+    for key in ("max_model_len", "context_window", "max_input_tokens", "max_context_length"):
+        v = pick.get(key)
+        if isinstance(v, (int, float)) and v > 0:
+            return int(v), key
+    return None, "no context field in /v1/models entry"

@@ -706,6 +706,7 @@ class Roost:
             "default_model": self.cfg.default_model,
             "router": (self.router.stats_snapshot()
                        if hasattr(self.router, "stats_snapshot") else None),
+            "context_detect": getattr(self, "_context_detect", None),
             "humans": self.cfg.humans,
             "channels": [{"id": c.id, "name": c.display_name(), "cwd": c.cwd,
                           "description": c.description} for c in self.cfg.channels],
@@ -731,8 +732,43 @@ class Roost:
     async def start(self) -> None:
         import time as _time
         self._started_monotonic = _time.monotonic()
+        await self.detect_context_sizes()
         await self.scheduler.start()
         await self.bridge.start()
+
+    async def detect_context_sizes(self) -> dict[str, Any]:
+        """For providers with `context_auto`, read the served context window from the
+        endpoint (`/v1/models`) and update `context_size` in place.
+
+        Keeps the room within whatever window the endpoint actually serves across
+        restarts (a local vLLM moved 8k -> 32k -> 40k) without editing config. The
+        advertised value is only applied when it differs and is sane (>= 2048 tokens
+        and <= 2_000_000); on any error the configured `context_size` is kept."""
+        from .providers import detect_context_size
+        results: dict[str, Any] = {}
+        for name, pc in self.cfg.providers.items():
+            if not getattr(pc, "context_auto", False):
+                continue
+            if self.router.fake is not None:
+                continue
+            try:
+                _, provider, model = self.router.resolve(name)
+            except Exception as exc:
+                results[name] = {"ok": False, "reason": str(exc)[:120]}
+                continue
+            size, how = await detect_context_size(provider, model or None)
+            if size and 2048 <= size <= 2_000_000:
+                old = pc.context_size
+                pc.context_size = int(size)
+                results[name] = {"ok": True, "context_size": int(size), "from": how,
+                                 "previous": old, "changed": int(size) != int(old)}
+                if int(size) != int(old):
+                    log.info("provider %s context_size %s -> %s (from %s)", name, old,
+                             size, how)
+            else:
+                results[name] = {"ok": False, "reason": how, "context_size": pc.context_size}
+        self._context_detect = results
+        return results
 
     async def stop(self) -> None:
         await self.scheduler.stop()

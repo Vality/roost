@@ -510,3 +510,14 @@ def test_provider_extra_body_is_merged_into_the_openai_payload():
     req = ModelRequest(model="m", system="", messages=[ChatMessage(role="user", content="hi")])
     p = prov.build_payload(req)
     assert p["chat_template_kwargs"] == {"enable_thinking": False}
+
+
+def test_openai_strips_yield_tags_and_control_tokens_from_content():
+    """Qwen can emit <yield>...</yield> and chat-template control tokens as text."""
+    prov = OpenAIProvider(ProviderConfig(kind="openai", base_url="http://x", api_key="k"))
+    t1 = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
+        "content": "Done with task #1.\n\n<yield>\nNo further tasks require action.\n</yield>"}}]})
+    assert "<yield>" not in t1.text and "</yield>" not in t1.text and "Done with task #1." in t1.text
+    t2 = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
+        "content": "<|start-of-text|>Reported the finding to the room."}}]})
+    assert t2.text == "Reported the finding to the room."

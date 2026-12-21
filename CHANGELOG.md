@@ -48,12 +48,13 @@
 
 - Some OpenAI-compatible servers leave raw model markup inside the content string when
   their parser does not claim it: Qwen on the cluster emitted literal
-  `<reasoning>...</reasoning>` blocks (posted to the room as plain text) and a
-  truncated `<tool_call>\n{"name": ...` fragment (a one-line post). `OpenAIProvider.parse_response`
+  `<reasoning>...</reasoning>` blocks (posted to the room as plain text), a
+  truncated `<tool_call>\n{"name": ...` fragment (a one-line post), `<yield>...</yield>`
+  tags and `<|start-of-text|>` chat-template control tokens. `OpenAIProvider.parse_response`
   now moves closed `<reasoning>` / think-tag blocks and unclosed trailing blocks into
   `reasoning`, recovers complete `<tool_call>...</tool_call>` blocks as real tool calls when
-  the server returned none, and drops unterminated tool-call fragments so no markup
-  reaches the room as text.
+  the server returned none, strips `<yield>` tags and control tokens, and drops
+  unterminated tool-call fragments so no markup reaches the room as text.
 
 ### Fixed — reasoning-model turns that spend the whole budget thinking
 

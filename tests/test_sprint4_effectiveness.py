@@ -543,3 +543,29 @@ async def test_bird_that_worked_then_stopped_silently_gets_one_report_ask():
     posts = [m for m in r.store.list_messages() if m.author_type == "bird" and m.author_id == "wren"]
     assert posts and "2 tasks open" in posts[-1].text
     assert res.outcome in ("yielded", "done")
+
+
+@pytest.mark.asyncio
+async def test_plan_only_announcement_gets_one_act_push_before_posting():
+    """A zero-tool turn that only says 'I'll investigate X' is pushed to act once;
+    the follow-up's actual finding is what gets posted."""
+    from roost.models import ToolCall
+
+    calls = {"n": 0}
+
+    def plan_then_work(req):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return ModelTurn(text="I'll investigate the failing test right away.")
+        if calls["n"] == 2:
+            return ModelTurn(tool_calls=[ToolCall(id="t1", name="task_list", arguments={})],
+                             stop_reason="tool_use")
+        return ModelTurn(text="Found it: task #8 is still todo and has no tests.")
+
+    r, _ = make_roost(default=plan_then_work)
+    res = await r.trigger_bird("wren", reason="nudge")
+    await r.stop()
+    posts = [m for m in r.store.list_messages() if m.author_type == "bird" and m.author_id == "wren"]
+    assert calls["n"] == 3, "the plan-only turn must be pushed to act"
+    assert len(posts) == 1 and "Found it" in posts[0].text
+    assert res.outcome == "done"

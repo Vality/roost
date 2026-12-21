@@ -280,3 +280,16 @@ requirements" at 0.9.
 - Added `providers.<name>.context_auto` (reads `max_model_len` from `/v1/models` at
   start and adopts it as `context_size`); enabled on the deployed node provider
   (detected 32768). `--no-thinking` now also applies to the raw bench layer.
+
+## 2026-12-21 23:10 UTC — AFK decisions (validator owned by operator; schema correction)
+
+- The birds kept overwriting `check-birds.mjs` (twice broken with `require`/ESM errors and
+  bad logic). I now keep the good copy at `/var/tmp/operator-check-birds.mjs`, restore
+  it into the sandbox when clobbered, and told the birds not to edit it without asking.
+- Sandbox `data/birds.json` now has the right top-level shape (version 1, epochUtc,
+  pool 14, days[2] partial) from sparrow. Remaining FAILs: fields named `sourceUrl`
+  instead of `source`, clues are sentence fragments not facts. Posted msg 105 with the
+  exact per-day JSON shape and the requirement that each clue be true of the answer and
+  false of most pooled birds, candidatesAfter[4] ∈ {2,3}.
+- Engine-contract docs: restored from my transcript; critique.md tail after "Hard rules"
+  was unrecoverable (noted).

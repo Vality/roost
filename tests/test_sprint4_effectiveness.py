@@ -569,3 +569,29 @@ async def test_plan_only_announcement_gets_one_act_push_before_posting():
     assert calls["n"] == 3, "the plan-only turn must be pushed to act"
     assert len(posts) == 1 and "Found it" in posts[0].text
     assert res.outcome == "done"
+
+
+@pytest.mark.asyncio
+async def test_plan_only_after_tool_work_gets_report_push_instead_of_act():
+    """A bird that already ran tools then ends with a plan announcement is asked to
+    report what it found (not pushed to do more work)."""
+    from roost.models import ToolCall
+
+    calls = {"n": 0}
+
+    def plan(req):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return ModelTurn(tool_calls=[ToolCall(id="t1", name="task_list", arguments={})],
+                             stop_reason="tool_use")
+        if calls["n"] == 2:
+            return ModelTurn(text="I'm looking into the board to see what is next.")
+        return ModelTurn(text="Checked the board: #8 and #11 are in progress.")
+
+    r, _ = make_roost(default=plan)
+    res = await r.trigger_bird("wren", reason="nudge")
+    await r.stop()
+    posts = [m for m in r.store.list_messages() if m.author_type == "bird" and m.author_id == "wren"]
+    assert calls["n"] == 3
+    assert len(posts) == 1 and "Checked the board" in posts[0].text
+    assert res.outcome == "done"

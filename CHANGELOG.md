@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+_Nothing yet._
+
+## [0.9.2] — 2026-12-21
+
 ### Fixed — a yield reason is posted when the bird posted nothing
 
 - A bird that did work (tools, files, tests) and ended its activation with

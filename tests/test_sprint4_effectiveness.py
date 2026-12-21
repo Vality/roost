@@ -510,3 +510,36 @@ async def test_bare_yield_is_rejected_and_the_last_text_is_still_posted():
     posts = [m for m in r.store.list_messages() if m.author_type == "bird" and m.author_id == "wren"]
     assert posts and "tests pass 12/12" in posts[-1].text
     assert calls["n"] == 2, "a bare yield must return an error and let the bird continue"
+
+
+@pytest.mark.asyncio
+async def test_bird_that_worked_then_stopped_silently_gets_one_report_ask():
+    """A bird that called tools and then ended with an empty no-tool turn is asked once
+    to report what it did; if it then posts, the room hears it."""
+    from roost.models import ToolCall
+
+    calls = {"n": 0}
+    prompts: list[str] = []
+
+    def work_then_empty_then_report(req):
+        calls["n"] += 1
+        prompts.append(req.messages[-1].text())
+        if calls["n"] == 1:
+            return ModelTurn(tool_calls=[ToolCall(id="t1", name="task_list", arguments={})],
+                             stop_reason="tool_use")
+        if calls["n"] == 2:
+            return ModelTurn(text="")  # stops silently after doing work
+        if calls["n"] == 3:
+            return ModelTurn(tool_calls=[ToolCall(id="t2", name="say",
+                                                  arguments={"text": "checked the board: 2 tasks open"})],
+                             stop_reason="tool_use")
+        return ModelTurn(text="done")
+
+    r, _ = make_roost(default=work_then_empty_then_report)
+    res = await r.trigger_bird("wren", reason="nudge")
+    await r.stop()
+    assert calls["n"] == 4, "the bird should get exactly one wrap-up turn then finish"
+    assert any("[REPORT]" in p for p in prompts)
+    posts = [m for m in r.store.list_messages() if m.author_type == "bird" and m.author_id == "wren"]
+    assert posts and "2 tasks open" in posts[-1].text
+    assert res.outcome in ("yielded", "done")

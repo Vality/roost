@@ -327,18 +327,22 @@ cost when work benefits from review/adversarial checking.
   before the server died.
 - At 12:01 UTC (≈5 minutes into a sequential 1-in-flight run) the vLLM engine hung on a
   long-context tool follow-up turn (~7 025 prompt + 664 output tokens of the 8 192
-  window): request went to `Waiting`, `shm_broadcast` reported no block for 60 s ×4,
-  then `RPC call to sample_tokens timed out` → `EngineDeadError`. Not a Roost fault and
-  not concurrency (>4 was never used); the cluster agent is investigating the GPU hang.
+  window): the scheduler stopped, `shm_broadcast` reported no block for 60 s ×4, then
+  `RPC call to sample_tokens timed out` → `EngineDeadError`. Not a Roost fault and not
+  concurrency (>4 was never used). The cluster agent's follow-up correction: the crash
+  dump shows `num_preempted_reqs=0`, so no request was evicted — `Running: 2, Waiting: 1`
+  is ordinary chunked-prefill scheduling. Working hypothesis is an in-inference Triton
+  JIT compile of the W4A16 skinny-GEMM kernel at a new decode batch size stalling a
+  rank on the NCCL all_gather.
 - The cluster endpoint was relaunched at 12:18 UTC (same scripts, `hermes` tool parser +
   `qwen3` reasoning parser) and **two-bird room trial** proved further:
   - provider shape tests (OpenAI text + tool call, Anthropic): PASS
   - single-bird activation (`say` tool): PASS — wren posted, 440 completion tokens
   - two-bird room: both birds posted, then the engine died on the next turn with the
-    same `Running: 2 reqs, Waiting: 1 reqs` → `sample_tokens` timeout → `EngineDeadError`
-    signature (concurrency 2, ~4–8k context, no Triton JIT warning beforehand). So the
-    hang reproduces at concurrency 2, not just long context; this is a vLLM/ROCm engine
-    issue on the cluster, not a Roost fault.
+    same `sample_tokens` timeout → `EngineDeadError` signature (3 requests in flight,
+    ~4–8k context, no Triton JIT warning in the tail). So the hang reproduces under
+    concurrent requests, not just long context; this is a vLLM/ROCm engine issue on the
+    cluster, not a Roost fault.
 - After the second crash the API-server process lingered holding ~110 GB per node; the
   exact PIDs this session started were stopped and all four nodes returned to
   ~1 GB used / 120 GB free.

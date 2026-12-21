@@ -393,7 +393,11 @@ regression test in `tests/test_sprint6_resilience.py`.
   batched RDNA decode (Arm C), RDNA attention kernels (`TRITON_ATTN`, Arm D). Cost:
   eager loses torch.compile/cudagraphs, so decode throughput is lower than the earlier
   99.7 tok/s aggregate; the cluster agent is profiling the original config for the
-  exact stuck kernel. The W4A16 quantized linear path was common to every hanging arm. Evidence:
+  exact stuck kernel. The W4A16 quantized linear path was common to every hanging arm.
+  **Surgical fix:** `--compilation-config '{"cudagraph_mode":"NONE"}'` keeps
+  torch.compile on and disables only CUDA/HIP graph capture — confirmed with two
+  load tests (65+ then 103 requests at up to 4 concurrent, 0 `shm_broadcast` warnings,
+  0 errors). This is the config the Roost trial runs against. Evidence:
   `/var/tmp/gpu-hang-evidence.md` on the head node. This is a vLLM/ROCm engine issue
   on the cluster, not a Roost fault; the cluster agent continues the diagnosis.
 - The cluster endpoint was relaunched at 12:18 UTC (same scripts, `hermes` tool parser +

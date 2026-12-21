@@ -388,6 +388,19 @@ bird that called tools ends without posting, the runner asks it once for a repor
 all three birds posted substantive reports (sparrow on #6 recon, magpie's disk check,
 wren's correction on #5) and the room continued working the board.
 
+**DeepSeek-V4.1-Flash TP=4 on the cluster — where it stands (2026-12-21)**
+
+The earlier OOM was solved: the model loaded (68.72 GiB, 4 054 s from NFS) with
+`--gpu-memory-utilization 1.0 --max-num-batched-tokens 512 --language-model-only
+--enable-expert-parallel --enforce-eager`. The profile run then failed on a new gate:
+"Sparse attention indexer ROCm path requires AITER or a supported native architecture
+(gfx950)". The `aiter` tree on the box is CDNA-only (gfx942/950/1250), so this is not a
+flag flip — it needs a patch to the indexer gate and op registration, and the
+`ROCM_FLASHMLA_SPARSE_DSV41` backend is itself unproven on gfx1151 (the cluster's
+chip). The cluster agent stopped there and restored the working Qwen3 endpoint. Not a
+Roost limitation — Roost never saw this model; it simply is not serving on this
+hardware yet.
+
 **Live cluster trial — what ran before the engine crashed**
 
 - `test_live_provider_openai_shape` failed first on the 80-token tool probe (reasoning

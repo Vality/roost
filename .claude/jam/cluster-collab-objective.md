@@ -84,3 +84,22 @@ Quota at 20:39 UTC: interval 87 %, weekly 69 % → continue.
   or this objective, so forwarded to the cluster agent as a **non-urgent** item
   (why DeepSeek-V4.1-Flash is listed with a small context; whether max_model_len /
   max_position_embeddings / rope scaling / KV budget allows ~1M).
+
+### 2026-12-21 22:16–22:25 UTC — 8093 OOM incident (RCCL benchmark on a serving node)
+
+- 8093 went down 22:16:39 UTC: the cluster agent ran a 512 MB RCCL bandwidth test on
+  head↔tb2 while the endpoint served live traffic; host RAM OOM-killed the vLLM worker
+  on thunderbird2 (not cudagraph, not the model). Nodes cleaned and the 32k endpoint
+  relaunched; verified back 22:21 (max_model_len 32768, thinking-off OK). Lesson:
+  **no memory benchmarks while 8093 serves.**
+- Roost response: room paused via `/api/pause` at 22:21 on the warning, in-flight
+  activations cancelled by service restart (they had fallen back to cloud: 27 fallback
+  turns on the local provider), 8093 verified, room resumed 22:21:43. First wave after
+  recovery: 3 activations done (77–103 s), clean posts, no errors, no fallbacks.
+- Roost fix from the incident: transport errors (connection refused) used to retry
+  4× with 2/4/8 s backoff (~14 s/turn) before fallback; now one brief retry then
+  ProviderError, so fallback fires in <1 s (test added; 374 non-live tests pass).
+- Also fixed after the 32k thinking-on trial: `<yield>...</yield>` tags and
+  `<|start-of-text|>` control tokens were posted as text → stripped.
+- 32k thinking-on room trial: 3 activations, 8 turns, 9 tool calls, 3 posts, 271.7 s,
+  3663 completion tok (1221/post). Thinking-off comparison trial running.

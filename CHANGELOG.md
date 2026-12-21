@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+_Nothing yet._
+
+## [0.9.1] — 2026-12-21
+
 ### Added — global activation concurrency cap
 
 - `run.concurrent_max` is now a **global** cap on simultaneous activations across every
@@ -41,6 +45,14 @@
   summed per turn while `prompt_tokens` was counted once per activation).
 - The live tool-call round trip uses `max_tokens=600` so reasoning-parser endpoints do
   not spend the whole budget on thinking and return no tool call.
+- **Steward normalizer coerces a list of `auth.os_users` names into a mapping** (a live
+  steward run emitted `auth.os_users: [operator]`, which failed validation).
+- **Hosted-service live trial**: the deployed room on :8788 was restarted on current
+  `main` and worked a real two-task board end-to-end (wren wrote a README line, magpie
+  reviewed it and found a weakness).
+- **Solo vs team harness comparison**: one bird closes a seeded two-task board in ~24 s
+  and ~2 000 completion tokens; the 3-bird team takes ~100 s and ~10 000 but
+  self-creates an audit task and cross-checks evidence (cost per post is the same).
 
 ### Added — documentation website
 

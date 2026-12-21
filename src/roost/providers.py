@@ -15,7 +15,7 @@ from typing import Any
 import httpx
 
 from .config import ProviderConfig, RoostConfig
-from .models import ContentBlock, ModelRequest, ModelTurn, ToolCall, Usage
+from .models import ContentBlock, ModelRequest, ModelTurn, ToolCall, Usage, utcnow
 
 log = logging.getLogger("roost.providers")
 
@@ -400,6 +400,10 @@ class ProviderRouter:
         self.fake = fake
         self._instances: dict[str, BaseProvider] = {}
         self._lock_ready = True
+        self.stats: dict[str, Any] = {
+            "fallback_attempts": 0, "fallbacks_used": 0, "by_provider": {},
+            "last_fallback_at": None, "last_fallback_from": None, "last_error": None,
+        }
 
     def _make(self, name: str, pc: ProviderConfig) -> BaseProvider:
         if self.fake is not None:
@@ -439,12 +443,69 @@ class ProviderRouter:
             self._instances[name] = self._make(name, pc)
         return name, self._instances[name], model
 
+    def resolve_chain(self, model_ref: str | None) -> list[tuple[str, BaseProvider, str]]:
+        """All (provider_name, provider, model_id) targets for a request: the primary
+        first, then the route's `fallbacks` in order (deduplicated).
+
+        Each fallback entry is itself a model ref — `provider/model`, a route name, or a
+        bare model id — resolved with the same rules as the primary.
+        """
+        name, provider, model = self.resolve(model_ref)
+        chain: list[tuple[str, BaseProvider, str]] = [(name, provider, model)]
+        route = self.cfg.model_routes.get(model_ref or "")
+        for fb in (route.fallbacks if route else []):
+            try:
+                fname, fprov, fmodel = self.resolve(str(fb))
+            except Exception:  # a malformed fallback entry must not break the primary
+                log.warning("ignoring malformed fallback %r on route %r", fb, model_ref)
+                continue
+            if any(fname == c[0] and fmodel == c[2] for c in chain):
+                continue
+            chain.append((fname, fprov, fmodel))
+        return chain
+
     async def turn(self, req: ModelRequest) -> ModelTurn:
-        _, provider, model = self.resolve(req.model)
-        req2 = ModelRequest(model=model, system=req.system, messages=req.messages, tools=req.tools,
-                            max_tokens=req.max_tokens, temperature=req.temperature,
-                            thinking=req.thinking)
-        return await provider.turn(req2)
+        """Send the request to the primary provider; on a ProviderError fall through
+        the route's fallbacks in order. Fallback use is counted in `self.stats`."""
+        chain = self.resolve_chain(req.model)
+        last: ProviderError | None = None
+        for i, (name, provider, model) in enumerate(chain):
+            req2 = ModelRequest(model=model, system=req.system, messages=req.messages,
+                                tools=req.tools, max_tokens=req.max_tokens,
+                                temperature=req.temperature, thinking=req.thinking)
+            try:
+                turn = await provider.turn(req2)
+            except ProviderError as exc:
+                last = exc
+                if i < len(chain) - 1:
+                    self.stats["fallback_attempts"] += 1
+                    self.stats["last_fallback_at"] = utcnow()
+                    self.stats["last_fallback_from"] = name
+                    self.stats["last_error"] = str(exc)[:300]
+                    log.warning("provider %s failed (%s); trying fallback %s",
+                                name, str(exc)[:160], chain[i + 1][0])
+                    continue
+                raise
+            if i > 0:
+                self.stats["fallbacks_used"] += 1
+                self.stats["by_provider"][name] = self.stats["by_provider"].get(name, 0) + 1
+            return turn
+        raise last or ProviderError("no provider in chain succeeded")
+
+    def stats_snapshot(self) -> dict[str, Any]:
+        """Router status for /api/metrics and diagnostics."""
+        return {
+            "providers": sorted(self.cfg.providers),
+            "routes": {name: {"provider": r.provider, "model": r.model,
+                              "fallbacks": list(r.fallbacks)}
+                       for name, r in self.cfg.model_routes.items()},
+            "fallback_attempts": self.stats["fallback_attempts"],
+            "fallbacks_used": self.stats["fallbacks_used"],
+            "by_provider": dict(self.stats["by_provider"]),
+            "last_fallback_at": self.stats["last_fallback_at"],
+            "last_fallback_from": self.stats["last_fallback_from"],
+            "last_error": self.stats["last_error"],
+        }
 
     async def aclose(self) -> None:
         for p in self._instances.values():

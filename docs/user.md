@@ -41,6 +41,12 @@ providers:
 # a model id may be written "provider/model" or mapped by a route
 model_routes:
   # fast: {provider: local, model: DeepSeek-Flash}
+  # primary -> cloud fallback (ordered; each entry is provider/model, a route name,
+  # or a bare model id; tried in order only on a provider/transport error):
+  # primary:
+  #   provider: node
+  #   model: /home/vality/models/Qwen3-32B-W4A16
+  #   fallbacks: ["cloud/DeepSeek-Flash"]
 
 channels:
   - id: general

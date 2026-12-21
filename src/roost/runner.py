@@ -563,6 +563,8 @@ class AgentRunner:
                       f"`!resume {bird_id}` / `!clear {bird_id}`.")
             await self._post_system(channel, notice)
         await self._set_state(bird_id, **updates)
+        # stamp the wall time before accounting so usage/events carry a real duration
+        res.duration_ms = int((time.monotonic() - started) * 1000)
         # token accounting per activation (for /api/metrics and `roost usage`)
         try:
             self.store.add_usage(bird_id, model_ref, prompt_tokens=res.usage.prompt_tokens,

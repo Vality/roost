@@ -379,3 +379,19 @@ def test_normalize_coerces_list_form_bird_permissions_into_a_mapping():
     assert n["birds"][0]["permissions"] == {"write": True, "read": True}
     assert n["birds"][1]["permissions"] == {"read": True}
     assert validate_config_dict(draft) == []
+
+
+def test_normalize_fixes_default_provider_pointing_at_the_single_provider_kind():
+    from roost.setup import normalize_config_dict
+    draft = {"name": "Poem Roost", "default_provider": "openai",
+             "providers": {"default": {"kind": "openai", "api_key_env": "OPENAI_API_KEY"}},
+             "birds": [{"id": "poet", "name": "Wingbeat", "role": "maker", "prompt": "write"}]}
+    n = normalize_config_dict(draft)
+    assert n["default_provider"] == "default"
+    assert validate_config_dict(draft) == []
+    # a real mismatch (two providers, unknown default) is still reported
+    bad = {"name": "x", "default_provider": "nope",
+           "providers": {"a": {"kind": "openai"}, "b": {"kind": "anthropic"}},
+           "birds": [{"id": "p", "name": "P", "role": "m", "prompt": "write"}]}
+    assert any("default_provider" in p for p in validate_config_dict(bad))
+

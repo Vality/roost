@@ -156,6 +156,14 @@ def normalize_config_dict(data: dict[str, Any]) -> dict[str, Any]:
             if isinstance(pv, dict) and ("extra_headers" in pv and
                                          (pv["extra_headers"] is None or pv["extra_headers"] == [])):
                 pv["extra_headers"] = {}
+        # a model may set `default_provider: openai` while naming the single provider
+        # entry something generic (`default`, `main`) or its kind -> point it at the key
+        dp = out.get("default_provider")
+        if isinstance(dp, str) and dp and len(provs) == 1 and dp not in provs:
+            (only_key, only_val), = provs.items()
+            kind = only_val.get("kind") if isinstance(only_val, dict) else None
+            if only_key in ("default", "main", "primary", "llm") or kind == dp:
+                out["default_provider"] = only_key
     return out
 
 

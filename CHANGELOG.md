@@ -11,8 +11,11 @@
 ### Fixed — setup steward output with list-form `permissions`
 
 - The live setup steward can write `permissions: [write, read]` (a list of category
-  names) on a bird; `normalize_config_dict` now coerces it to `{write: true, read: true}`
-  so the draft validates. (Seen in the cluster live suite: 11/12, the only failure.)
+  names) on a bird, and `default_provider: openai` while naming the single provider
+  entry `default`; `normalize_config_dict` now coerces the list to
+  `{write: true, read: true}` and points a single-provider default at its actual key,
+  so the draft validates. (Seen in the cluster live suite: 11/12 — both slips fixed
+  and the steward test re-run passing against the cluster.)
 
 ### Changed — a plan-only announcement is pushed to act once instead of posted
 

@@ -698,6 +698,8 @@ class Roost:
             "blog": self.blog.status(),
             "bridge": self.bridge.status(),
             "default_model": self.cfg.default_model,
+            "router": (self.router.stats_snapshot()
+                       if hasattr(self.router, "stats_snapshot") else None),
             "humans": self.cfg.humans,
             "channels": [{"id": c.id, "name": c.display_name(), "cwd": c.cwd,
                           "description": c.description} for c in self.cfg.channels],

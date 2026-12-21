@@ -35,10 +35,16 @@ class ProviderConfig(BaseModel):
 
 
 class ModelRoute(BaseModel):
-    """How a model id maps to a provider. `model` is the request model id."""
+    """How a model id maps to a provider. `model` is the request model id.
+
+    `fallbacks` is an ordered list of `provider/model` (or `provider` + route name)
+    targets to try when the primary provider fails with a ProviderError — e.g. a
+    local node as primary with a cloud endpoint as the fallback.
+    """
 
     provider: str
     model: str
+    fallbacks: list[str] = Field(default_factory=list)
 
 
 class BudgetConfig(BaseModel):

@@ -2,7 +2,16 @@
 
 ## [Unreleased]
 
-_Nothing yet._
+### Added — provider fallback routing (`model_routes.<name>.fallbacks`)
+
+- A `ModelRoute` can list ordered `fallbacks` (each a `provider/model` ref, a route
+  name, or a bare model id). `ProviderRouter.turn` tries the primary provider first and,
+  on a `ProviderError` (connection failure, HTTP error, timeout), falls through the
+  fallbacks in order. Built for a local cluster node as **primary** with a cloud
+  endpoint as **fallback**.
+- Router stats (`fallback_attempts`, `fallbacks_used`, `by_provider`,
+  `last_fallback_at/from`, `last_error`, and the configured routes) are exposed in
+  `GET /api/metrics` (`router`), `GET /api/roost` (`router`), and `ProviderRouter.stats_snapshot()`.
 
 ## [0.9.4] — 2026-12-21
 

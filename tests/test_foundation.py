@@ -348,3 +348,97 @@ def test_openai_thinking_maps_to_reasoning_effort():
     assert prov.build_payload(req)["reasoning_effort"] == "medium"
     req2 = ModelRequest(model="m", system="", messages=[ChatMessage(role="user", content="hi")], thinking="off")
     assert "reasoning_effort" not in prov.build_payload(req2)
+
+
+# --- provider fallback routing -----------------------------------------------------------
+
+
+def _fallback_cfg():
+    """Two providers: 'node' (primary) and 'cloud' (fallback), with a route."""
+    from roost.config import ModelRoute, ProviderConfig, default_config
+    cfg = default_config()
+    cfg.providers["node"] = ProviderConfig(kind="openai", base_url="http://node:8093",
+                                           context_size=8192, max_output_tokens=1024)
+    cfg.providers["cloud"] = ProviderConfig(kind="openai", base_url="http://cloud:4000")
+    cfg.model_routes["primary"] = ModelRoute(
+        provider="node", model="/home/vality/models/Qwen3-32B-W4A16",
+        fallbacks=["cloud/DeepSeek-Flash"])
+    return cfg
+
+
+def test_route_fallbacks_parse_and_resolve_chain():
+    from roost.providers import ProviderRouter
+    cfg = _fallback_cfg()
+    r = ProviderRouter(cfg)
+    assert cfg.model_routes["primary"].fallbacks == ["cloud/DeepSeek-Flash"]
+    chain = r.resolve_chain("primary")
+    assert [(c[0], c[2]) for c in chain] == [
+        ("node", "/home/vality/models/Qwen3-32B-W4A16"),
+        ("cloud", "DeepSeek-Flash"),
+    ]
+    # a ref with no route has no fallbacks: just the primary
+    assert len(r.resolve_chain("cloud/DeepSeek-Flash")) == 1
+    # duplicate fallbacks (same provider+model as the primary) are dropped
+    cfg.model_routes["dup"] = cfg.model_routes["primary"].model_copy(
+        update={"fallbacks": ["node//home/vality/models/Qwen3-32B-W4A16", "cloud/DeepSeek-Flash"]})
+    chain2 = ProviderRouter(cfg).resolve_chain("dup")
+    assert len(chain2) == 2
+
+
+def test_router_falls_back_on_provider_error_and_counts_it():
+    """Primary raises ProviderError -> the fallback answer is returned and counted."""
+    from roost.providers import FakeProvider, ProviderError, ProviderRouter
+
+    class Flaky(FakeProvider):
+        def __init__(self, fail: bool):
+            super().__init__()
+            self.fail = fail
+            self.seen: list[str] = []
+
+        async def turn(self, req):
+            self.seen.append(req.model)
+            if self.fail:
+                raise ProviderError("node down", status=503)
+            return ModelTurn(text="cloud answer")
+
+    r = ProviderRouter(_fallback_cfg())
+    r._instances["node"] = Flaky(True)
+    r._instances["cloud"] = Flaky(False)
+    turn = asyncio.run(r.turn(ModelRequest(model="primary", system="", messages=[])))
+    assert turn.text == "cloud answer"
+    snap = r.stats_snapshot()
+    assert snap["fallback_attempts"] == 1 and snap["fallbacks_used"] == 1
+    assert snap["by_provider"] == {"cloud": 1}
+    assert snap["last_fallback_from"] == "node"
+    assert r._instances["cloud"].seen == ["DeepSeek-Flash"]
+
+
+def test_router_returns_primary_answer_without_fallback_when_healthy():
+    from roost.providers import FakeProvider, ProviderRouter
+
+    class Ok(FakeProvider):
+        async def turn(self, req):
+            return ModelTurn(text=f"from {req.model}")
+
+    r = ProviderRouter(_fallback_cfg())
+    r._instances["node"] = Ok()
+    r._instances["cloud"] = Ok()
+    turn = asyncio.run(r.turn(ModelRequest(model="primary", system="", messages=[])))
+    assert turn.text == "from /home/vality/models/Qwen3-32B-W4A16"
+    assert r.stats_snapshot()["fallbacks_used"] == 0
+
+
+def test_router_raises_when_all_fallbacks_fail():
+    from roost.providers import FakeProvider, ProviderError, ProviderRouter
+
+    class Down(FakeProvider):
+        async def turn(self, req):
+            raise ProviderError("down", status=503)
+
+    r = ProviderRouter(_fallback_cfg())
+    r._instances["node"] = Down()
+    r._instances["cloud"] = Down()
+    with pytest.raises(ProviderError):
+        asyncio.run(r.turn(ModelRequest(model="primary", system="", messages=[])))
+    snap = r.stats_snapshot()
+    assert snap["fallback_attempts"] == 1 and snap["fallbacks_used"] == 0

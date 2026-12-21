@@ -680,6 +680,8 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
                                          if hasattr(roost.store, "schema_version") else None)},
             "rate_limit": {"per_minute": int(roost.cfg.server.rate_limit_per_minute or 0)},
             "bridge": roost.bridge.status() if hasattr(roost, "bridge") else None,
+            "router": (roost.router.stats_snapshot()
+                       if hasattr(roost.router, "stats_snapshot") else None),
         }
 
     @app.get("/", response_class=HTMLResponse)

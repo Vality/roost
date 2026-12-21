@@ -546,3 +546,62 @@ def test_provider_transport_errors_fail_fast_for_fallback():
     assert calls["n"] == 2, "transport errors retry once briefly then give up"
     assert elapsed < 3.0, f"transport failure took {elapsed:.1f}s; should fail fast"
     asyncio.run(client.aclose())
+
+
+def test_context_auto_reads_max_model_len_from_v1_models():
+    """A provider with context_auto adopts the endpoint's advertised window."""
+    import httpx
+
+    from roost.config import default_config
+    from roost.providers import ProviderRouter
+
+    calls = {"n": 0}
+
+    def handler(request):
+        calls["n"] += 1
+        if request.url.path.endswith("/v1/models"):
+            return httpx.Response(200, json={"data": [{"id": "qwen-local",
+                                                        "max_model_len": 65536}]})
+        return httpx.Response(200, json={"choices": [{"finish_reason": "stop",
+                                                      "message": {"content": "ok"}}]})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    cfg = default_config()
+    cfg.providers = {"node": cfg.providers["local"].model_copy(update={
+        "base_url": "http://node:8093", "context_size": 8192, "context_auto": True})}
+    cfg.default_provider = "node"
+    cfg.model_routes = {}
+    cfg.default_model = "qwen-local"
+    cfg.channels[0].cwd = "/var/tmp"
+    cfg.birds = []
+    from roost.core import Roost
+    r = Roost(cfg, router=ProviderRouter(cfg, client=client))
+    res = asyncio.run(r.detect_context_sizes())
+    assert res["node"]["ok"] and res["node"]["context_size"] == 65536
+    assert cfg.providers["node"].context_size == 65536
+    assert r.router.stats_snapshot()["context_size"] == {"node": 65536}
+
+
+def test_context_auto_keeps_configured_size_when_endpoint_does_not_advertise():
+    import httpx
+
+    from roost.config import default_config
+    from roost.core import Roost
+    from roost.providers import ProviderRouter
+
+    def handler(request):
+        if request.url.path.endswith("/v1/models"):
+            return httpx.Response(200, json={"data": [{"id": "m"}]})
+        return httpx.Response(500)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    cfg = default_config()
+    cfg.providers = {"node": cfg.providers["local"].model_copy(update={
+        "base_url": "http://node:8093", "context_size": 32768, "context_auto": True})}
+    cfg.default_provider = "node"
+    cfg.model_routes = {}
+    cfg.default_model = "m"
+    r = Roost(cfg, router=ProviderRouter(cfg, client=client))
+    res = asyncio.run(r.detect_context_sizes())
+    assert res["node"]["ok"] is False and res["node"]["context_size"] == 32768
+    assert cfg.providers["node"].context_size == 32768

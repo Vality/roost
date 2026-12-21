@@ -29,6 +29,11 @@ class ProviderConfig(BaseModel):
     # (e.g. {"chat_template_kwargs": {"enable_thinking": false}} to turn off a local
     # reasoning model's thinking, or vendor-specific options). Top-level keys here win.
     extra_body: dict[str, Any] = Field(default_factory=dict)
+    # read the endpoint's served context window (`max_model_len` / `max_input_tokens`)
+    # from GET {base_url}/v1/models at start and use it as `context_size`. Off by
+    # default: a huge advertised cloud limit (e.g. 1M) would blow up the prompt budget.
+    # Built for local vLLM endpoints whose window changes across restarts (8k -> 32k).
+    context_auto: bool = False
 
     def resolved_key(self) -> str:
         if self.api_key:

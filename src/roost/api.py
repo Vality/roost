@@ -682,6 +682,7 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
             "bridge": roost.bridge.status() if hasattr(roost, "bridge") else None,
             "router": (roost.router.stats_snapshot()
                        if hasattr(roost.router, "stats_snapshot") else None),
+            "context_detect": getattr(roost, "_context_detect", None),
         }
 
     @app.get("/", response_class=HTMLResponse)

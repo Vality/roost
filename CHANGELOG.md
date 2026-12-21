@@ -2,7 +2,16 @@
 
 ## [Unreleased]
 
-_Nothing yet._
+### Added — `providers.<name>.context_auto` (adopt the endpoint's served window)
+
+- A provider marked `context_auto: true` reads the endpoint's served context window
+  (`max_model_len` / `context_window` / `max_input_tokens` from `GET /v1/models`) at
+  start and uses it as `context_size`, so the room fits whatever window a local vLLM
+  endpoint serves across restarts (8k → 32k → 40k) without editing config. Off by
+  default (a 1M cloud limit would blow up the prompt budget). Falls back to the
+  configured `context_size` when the endpoint does not advertise one.
+  Detection results are shown in `/api/metrics` (`context_detect`) and
+  `/api/roost`; router stats expose `context_size` per provider.
 
 ## [0.9.6] — 2026-12-21
 

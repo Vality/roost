@@ -377,6 +377,17 @@ torch.compile on, cudagraphs off) gave a stable endpoint for a 60-minute window:
   is the binding constraint, not the harness. Prefix caching is active server-side
   (~55 %) even though the client cannot see the count.
 
+**Deployed room, third wave (v0.9.3, 16:02–16:09 UTC) — `yield` reason required + wrap-up ask**
+
+After the v0.9.3 restart the birds again ran deep sandbox activations (6–12 tool calls
+each) and ended with an empty no-tool turn — no `say`, no text, no yield reason — so the
+feed stayed silent. Two fixes: (1) `yield` now requires a one-line `reason` (schema +
+runtime; a bare yield returns an error and lets the bird continue its turn); (2) when a
+bird that called tools ends without posting, the runner asks it once for a report
+(`[REPORT]`) before ending the activation. Verified live: after a fresh trigger at 16:09
+all three birds posted substantive reports (sparrow on #6 recon, magpie's disk check,
+wren's correction on #5) and the room continued working the board.
+
 **Live cluster trial — what ran before the engine crashed**
 
 - `test_live_provider_openai_shape` failed first on the 80-token tool probe (reasoning

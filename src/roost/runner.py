@@ -324,6 +324,7 @@ class AgentRunner:
         posts_this_activation: list[Message] = []
         yield_reason = ""
         report_asked = False
+        budget_bumped = False
         acted = False
         progressed = False
         text_acc: list[str] = []
@@ -382,6 +383,21 @@ class AgentRunner:
             # spoken through the `say` tool this activation; then the activation ends.
             if not turn.tool_calls:
                 txt = (turn.text or "").strip()
+                # A reasoning-model endpoint can spend the whole output budget on its
+                # thinking and return no text and no tool calls (stop_reason max_tokens).
+                # Give it one more turn with a larger budget instead of ending the
+                # activation empty-handed.
+                if (not txt and turn.stop_reason == "max_tokens" and not budget_bumped
+                        and turn_idx < max_turns - 1):
+                    budget_bumped = True
+                    bumped = min(int(max_out * 2), int(max_out) + 2048)
+                    max_out = bumped if bumped > int(max_out or 0) else max_out
+                    messages.append(ChatMessage(role="user", content=(
+                        "[BUDGET] Your reply hit the output token limit before you produced "
+                        "an answer (the thinking may have used it all). Answer shorter now: "
+                        "post your result with `say` or plain text, then stop.")))
+                    res.usage.completion_tokens += 0
+                    continue
                 said_nothing = not any(m.author_type == "bird" and m.author_id == bird_id
                                        for m in posts_this_activation)
                 if txt:

@@ -660,7 +660,7 @@ _PLAN_ANNOUNCE_RE = re.compile(
 def _looks_like_plan_only(text: str) -> bool:
     """True when a short no-tool message reads only as an announcement of intent."""
     t = (text or "").strip()
-    if not t or len(t) > 400:
+    if not t or len(t) > 800:
         return False
     if "?" in t:
         return False

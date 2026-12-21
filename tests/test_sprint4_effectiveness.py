@@ -595,3 +595,14 @@ async def test_plan_only_after_tool_work_gets_report_push_instead_of_act():
     assert calls["n"] == 3
     assert len(posts) == 1 and "Checked the board" in posts[0].text
     assert res.outcome == "done"
+
+
+def test_plan_only_detector_handles_longer_announcements():
+    from roost.runner import _looks_like_plan_only
+    text = ("I'll analyze task #14 improvements opportunities next — focusing specifically on "
+            "mission clarity verification scenarios outlined previously (#12) alongside existing "
+            "tool syntax correctness checks already defined. " * 3)
+    assert len(text) > 400
+    assert _looks_like_plan_only(text)
+    assert not _looks_like_plan_only("I've added task #14 and closed it.")
+    assert not _looks_like_plan_only("I'll check — is this the right file?")

@@ -37,3 +37,7 @@ straight to the part you need.
 - [Paseo plugin](paseo-plugin.md) — the workspace panel and its RPCs.
 - [Release notes (0.9.0)](0.9.0-notes.md) — what v0.9.0 means, how to try it, known
   limits, a joint-testing checklist.
+- [Live validation](live-validation.md) — actual runs (cloud + local inference cluster),
+  what they found and what was fixed.
+- [Harness benchmarks](benchmarks.md) — throughput and team-vs-solo room trials:
+  cloud DeepSeek-Flash vs a 4-node Qwen3-32B cluster.

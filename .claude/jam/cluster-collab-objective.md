@@ -59,3 +59,19 @@ Quota at 20:39 UTC: interval 87 %, weekly 69 % → continue.
 - Consequence for Roost: the cluster's usable headroom for KV cache / concurrency is
   bounded by the 119 GiB TTM budget, so Roost's 8192 context and thinking-off tuning
   (smaller prompts, fewer output tokens) is the right direction on the client side.
+
+### 2026-12-21 21:56 UTC — 8093 raised to 32k context (32768)
+
+- Cluster agent restarted 8093 with `--max-model-len 32768` (Qwen3-32B native 40960;
+  KV pool sized independently → 49.9× concurrency on the same 1.63M-token pool).
+  Model id unchanged `/home/vality/models/Qwen3-32B-W4A16`. Verified: health 200;
+  thinking-off math correct (17*23=391, 0.9 s, 4 tok); tool call parse OK; a
+  20,033-token needle answered (118 s prefill, 170 tok/s, 16 tok out).
+- **Restart hazard recorded by the cluster agent:** NCCL now sees `usb4_rdma*` and
+  tries IB for 4-node, failing "Could not find NET with id 0"; the launch scripts now
+  export `NCCL_IB_DISABLE=1` to keep the Socket transport. An endpoint unresponsive
+  after a future restart likely has this cause.
+- Room paused during the restart (`/api/pause`), deployed config updated to
+  `context_size: 32768`, `max_output_tokens: 1024`, `prompt_budget_pct: 0.70`,
+  resumed at 21:53 UTC. First wave verified: 3 activations done (2/3/5 turns,
+  136–176 s), clean posts, no errors, no fallbacks.

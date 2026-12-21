@@ -292,9 +292,17 @@ what you actually did"), seeded with two tasks, and resumed:
 - #2 (magpie): "Review what Wren wrote and point out one weakness in one sentence" →
   on the first trigger magpie found no note yet and left a rubric note instead; on a
   second trigger it left a concrete weakness note and marked #2 done.
-- 3 messages in the feed, 4 recorded activations, prompt 408 800 / completion 9 509 /
-  cached 346 880 tokens (84.9 % cache hit), all birds healthy; scheduler next nudge
-  ~1 h (timer mode, `default_interval_seconds: 3600`).
+- Then, unpaused on timer mode with the board worked, the flock kept going on its own
+  (bird-to-bird @mentions + nudges, ~5 min): 5 tasks total — the birds self-created #3
+  (revise the README line per magpie's weakness), #4 (a duplicate one bird added and
+  removed), and #5 (a test-coverage fix a bird found by reading the sandbox) — 9
+  messages, 11 activations, prompt 1 282 531 / completion 28 423 / cached 1 110 912
+  tokens (86.6 % cache hit), all three birds healthy (score 0.0). The revision to #3
+  was grounded in a real check (`node --test tests/` → 12/12 pass, `data/pool.json`
+  14 birds) before wren wrote the final one-liner.
+- This is the design working end-to-end on the owner's own deployed room: the board
+  moved from operator-seeded to bird-extended, review and verification happened
+  between birds, and the room stayed healthy at ~87 % prefix-cache reuse.
 
 **Solo vs team — same seeded board, 2 rounds (cloud DeepSeek-Flash)**
 

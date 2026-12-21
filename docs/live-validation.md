@@ -382,9 +382,18 @@ regression test in `tests/test_sprint6_resilience.py`.
   (`vllm/v1/worker/utils.py:1009`) over address runs from `_block_copy_runs()` — this
   only runs for a resumed request with a cached prefix, i.e. exactly the two follow-ups
   (7 025 and 6 346 computed tokens). Next arm: `--no-enable-prefix-caching`, then
-  `--enforce-eager`. What remains common to every hanging arm: the W4A16 quantized
-  linear path (INC gs128 `wvSplitK_int4_g` / `triton_w4a16_skinny_fmt_kernel`), the
-  bf16 `lm_head` GEMM, and the waiting-request admission on a cached prefix. Evidence:
+  `--enforce-eager`, then `--no-enable-prefix-caching`. **Verdict: `--enforce-eager`
+  is the fix.** The same 8-minute load test (ramp 1→4 concurrent, mixed prompts, tools)
+  served 47/47 requests, 0 HTTP errors, 0 `shm_broadcast` warnings, 0 timeouts, up to 4
+  concurrent, with prefix caching on (35 % hit — so the copy-on-write block copy ran and
+  was fine). `--enforce-eager` disables torch.compile + CUDA/HIP graph capture
+  (`cudagraph_mode FULL_AND_PIECEWISE` by default) + JIT warmup, so the hang is in the
+  graph capture/replay path: a graph-captured kernel that never returns. Ruled out:
+  Triton JIT (cold cache), the `lm_head` skinny guard (Arm A), `max-num-seqs 1` /
+  batched RDNA decode (Arm C), RDNA attention kernels (`TRITON_ATTN`, Arm D). Cost:
+  eager loses torch.compile/cudagraphs, so decode throughput is lower than the earlier
+  99.7 tok/s aggregate; the cluster agent is profiling the original config for the
+  exact stuck kernel. The W4A16 quantized linear path was common to every hanging arm. Evidence:
   `/var/tmp/gpu-hang-evidence.md` on the head node. This is a vLLM/ROCm engine issue
   on the cluster, not a Roost fault; the cluster agent continues the diagnosis.
 - The cluster endpoint was relaunched at 12:18 UTC (same scripts, `hermes` tool parser +

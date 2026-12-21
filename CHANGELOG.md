@@ -2,7 +2,14 @@
 
 ## [Unreleased]
 
-_Nothing yet._
+### Changed — `yield` requires a one-line reason
+
+- The `yield` tool's `reason` is now required (schema + runtime check). A bare `yield`
+  returns an error to the bird so it can continue its turn instead of ending the
+  activation silently; a bird that did work and stopped without posting still has its
+  yield reason (or last line of text) posted as its report. Observed on the deployed
+  room: three birds made 7–12 tool calls each, then yielded with no reason and no text,
+  leaving the feed silent.
 
 ## [0.9.3] — 2026-12-21
 

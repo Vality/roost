@@ -691,7 +691,14 @@ async def _tool_bgtask_list(ctx: ToolContext, args: dict[str, Any]) -> ToolResul
 
 async def _tool_yield(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     reason = str(args.get("reason", "")).strip()
-    return ToolResult(ok=True, content=f"yielded{': ' + reason if reason else ''}",
+    if not reason:
+        # The reason is required so a bird that worked and then stopped still tells the
+        # room what it did. The activation still ends (data.yield) so the bird is not
+        # trapped in a loop; the runner falls back to the bird's last text if any.
+        return ToolResult(ok=False,
+                          error="yield needs a one-line `reason` (what you did or found this turn)",
+                          data={"yield": True, "reason": ""})
+    return ToolResult(ok=True, content=f"yielded: {reason}",
                       data={"yield": True, "reason": reason})
 
 
@@ -1151,9 +1158,10 @@ def default_tools() -> ToolRegistry:
     r.register(Tool("blog_list", "List the roost's blog entries and their status (pending/approved/"
                   "published/rejected), with any editor notes.",
                   _obj({}), _tool_blog_list, category="blog"))
-    r.register(Tool("yield", "End your activation now, optionally with a short reason. Use this when "
-                  "you have nothing further to say or do this turn.",
-                  _obj({"reason": {"type": "string"}}), _tool_yield, category="control"))
+    r.register(Tool("yield", "End your activation now with a one-line reason saying what you did or "
+                  "found (posted to the room if you did not post anything this turn).",
+                  _obj({"reason": {"type": "string"}}, ["reason"]), _tool_yield,
+                  category="control"))
     r.register(Tool("set_intent", "Record in one line what you are doing / plan to do next (shown in "
                   "the room's status view), then stop this activation.",
                   _obj({"intent": {"type": "string"}}, ["intent"]), _tool_done, category="control"))

@@ -26,3 +26,20 @@ State at recording: Qwen3-32B-W4A16 TP=4 endpoint up on http://192.168.0.67:8093
 (`cudagraph_mode: NONE`, torch.compile on); DeepSeek-V4.1 parked at the aiter/gfx950
 indexer gate; engram non-mmap offload + USB4 RDMA module research under way.
 Quota at 20:39 UTC: interval 87 %, weekly 69 % → continue.
+
+## Progress log
+
+### 2026-12-21 21:16 UTC — RDMA milestone from the cluster agent
+
+- 2-node RCCL all_reduce over `usb4_rdma` works: 64 MiB × 30 → **1.30 GB/s busbw**
+  vs 1.10 GB/s over Socket on 10GbE (1.18×); counters confirm 15.5M RDMA WRs, 0 errors.
+- perftest on one 40 Gb/s rail: 9.5–11 Gb/s per QP, 19 Gb/s with 2 QPs.
+- 4-node RCCL fails/hangs: `usb4_rdmaN` device names follow per-node probe order so the
+  same name is not the same link, and 1–2 mesh links intermittently hit HELLO timeout
+  (-110) on reload. Options: name-by-peer patch in the module, or 4-node with all links
+  up and aligned names. Endpoint 8093 untouched. Next on their side: Thread 1 engram
+  offload analysis.
+- Roost side: thinking-off via `extra_body` is live on the deployed node provider
+  (probe 214 tok/24.7 s → 44 tok/5.7 s); 8192-window tuning (23-tool allowlist,
+  prompt_budget_pct 0.78, max_output_tokens 768); duration_ms fix; collapse_repeats fix;
+  room-health.sh; suite 368 passed, ruff clean.

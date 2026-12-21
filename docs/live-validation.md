@@ -332,6 +332,16 @@ gave a yield reason, its yield reason (or its last line of text) is now posted a
 one-line report. A bird that yielded with literally no text and no reason still stays
 silent (the degeneracy detector's job).
 
+**8192-window cloud trial after the reserve fix**
+
+Same 3-bird room on cloud DeepSeek-Flash with `context_size=8192` and
+`max_output_tokens=1024` — the cluster endpoint's shape (three activations, 13 turns,
+12 tool calls, 2 posts, 27.0 s, prompt 69 104 / completion 2 755 / cached 57 472
+tokens = 83.2 % hit ratio, all healthy, both seeded tasks done with notes). The
+context builder's reserve for the tool schema + output keeps every turn inside the
+window; `get_model_info`-style small-window configurations are now covered by the
+regression test in `tests/test_sprint6_resilience.py`.
+
 **Live cluster trial — what ran before the engine crashed**
 
 - `test_live_provider_openai_shape` failed first on the 80-token tool probe (reasoning
@@ -359,7 +369,12 @@ silent (the degeneracy detector's job).
   jumping to `Running: 0, Waiting: 3` and never stepping again (GPU 100 %, 17 GB/s DRAM
   reads). With `max-num-seqs 1` the batched decode kernel never runs, so that lead is
   dead too; the trigger now looks like the scheduler admitting the next waiting request
-  after a finish (chunked prefill of a long prompt), not steady-state decode. Next arms:
+  after a finish (chunked prefill of a long prompt), not steady-state decode. Arm C's
+  dump shows the admitted request on a ~6.3k cached prefix
+  (`num_computed_tokens=[6346], num_output_tokens=[398]`), matching both earlier
+  crashes. The RDNA attention **pre-fill** kernel also uses split-KV arrival counters,
+  and `_serve_mixed()` runs decodes + a freshly admitted request on the prefill kernel
+  (`0 < nd < nseq`) — so the spin suspect is the prefill/mixed path. Next arms:
   `--attention-backend TRITON_ATTN`, `--enforce-eager`. Evidence:
   `/var/tmp/gpu-hang-evidence.md` on the head node. This is a vLLM/ROCm engine issue
   on the cluster, not a Roost fault; the cluster agent continues the diagnosis.

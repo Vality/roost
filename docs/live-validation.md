@@ -530,6 +530,19 @@ can be posted as room text. Regression tests:
 `test_openai_recovers_leaked_tool_call_markup_from_content`. Deployed on :8788 at
 20:58 UTC and the room's subsequent activations posted clean prose.
 
+## Health check for the deployed room
+
+`scripts/room-health.sh` prints a one-command health snapshot of a running server
+(server ok/running, per-bird state/health/last activation, router
+`turns_by_provider` / `fallback_attempts` / `fallbacks_used`, and whether the newest
+messages contain leaked `<reasoning>` / `tool_call` / think-tag markup). Exit 0 =
+healthy, 1 = attention. Run it after every deploy or sync cycle:
+
+```bash
+bash ~/code/roost/scripts/room-health.sh
+bash ~/code/roost/scripts/room-health.sh --json
+```
+
 ## Reproduce
 
 ```bash

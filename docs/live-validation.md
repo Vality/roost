@@ -555,6 +555,22 @@ do not show up on a 32k cloud endpoint, all now fixed/tuned:
    `duration_ms` was stamped in the `finally` after they were written; now stamped
    before. `/api/metrics` `avg_activation_ms` shows real values (e.g. 113675).
 
+## 32k window on the cluster endpoint (2026-12-21 21:53 UTC)
+
+After the cluster agent raised 8093 from `--max-model-len 8192` to `32768` (KV pool
+sized independently → ~50× concurrency on the same 1.63M-token pool; model id
+unchanged), the deployed room was paused during the restart, the node provider updated
+to `context_size: 32768` / `max_output_tokens: 1024` / `prompt_budget_pct: 0.70`, and
+the room resumed. First wave: 3 activations done (2/3/5 turns, 136–176 s), clean
+posts, no errors, no fallbacks, no leaked markup. Thinking-off
+(`extra_body.chat_template_kwargs.enable_thinking=false`) still works and tool calls
+still parse.
+
+Restart hazard from the cluster agent: after the RDMA module is loaded, NCCL sees the
+`usb4_rdma*` devices and tries IB for 4-node, failing "Could not find NET with id 0";
+the launch scripts now export `NCCL_IB_DISABLE=1` to keep the Socket transport. An
+unresponsive endpoint after a future restart likely has this cause.
+
 ## Health check for the deployed room
 
 `scripts/room-health.sh` prints a one-command health snapshot of a running server

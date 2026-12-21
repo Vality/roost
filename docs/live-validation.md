@@ -212,11 +212,86 @@ On Wren's task #1 sentence: accurate, but it leaves out the human operator and t
 
 </details>
 
+
+## Local inference cluster trial — Qwen3-32B-W4A16 TP=4 (2026-12-21)
+
+During a two-day collaboration with the local-inference-cluster agent, the four-node
+thunderbird cluster (`192.168.0.67`, `.200`, `.98`, `.80`) served Qwen3-32B-W4A16
+(auto-round W4A16, TP=4, vLLM 0.36, `max_model_len=8192`) at
+`http://192.168.0.67:8093/v1` (model id `/home/vality/models/Qwen3-32B-W4A16`, no
+auth). Roost was pointed at it as a separate provider (`kind: openai`, no LiteLLM).
+
+### What the cluster run exposed (all fixed, with regression tests)
+
+| Issue | Effect | Fix |
+|---|---|---|
+| Model refs with a slash were truncated at the first `/` unless the head was a configured provider | `/home/vality/models/Qwen3-32B-W4A16` became `home/vality/...` → HTTP 404 | only strip a configured provider name or an `openai`/`anthropic` kind prefix; pass anything else through verbatim (`config.route`, `providers.resolve`) |
+| vLLM's reasoning parser emits thinking in `message.reasoning`, not `reasoning_content` | reasoning silently dropped | read either field |
+| A provider outage (HTTP 500 / connection refused) was recorded as an empty turn | the whole flock entered a degeneracy cooldown exactly when the endpoint came back | activations that fail before any model turn (`error`/`timeout`, 0 turns) no longer feed the degeneracy detector |
+| A read-only + `yield` activation was scored as an "empty turn" | a bird that inspected the board and yielded got a cooldown | `TurnRecord` carries the tool-call count; any tool call means the turn was not empty |
+| Prompt tokens were counted once per activation while cached tokens were summed per turn | impossible cache-hit ratio (>800 %), undercounted spend | prompt tokens are summed per turn from provider usage (local estimate is a fallback only) |
+
+The live tool-call round trip in `tests/test_live.py` now uses `max_tokens=600` so a
+reasoning-parser endpoint does not spend the entire budget on thinking and return no
+tool call.
+
+### Harness benchmark — cloud baseline vs cluster
+
+`scripts/bench_harness.py` measures an endpoint raw (latency / tokens-per-second at
+concurrency 1..N, tool-call probe) and inside a live 3-bird Roost room (per-activation
+wall time, turns, tool calls, tokens, cache hits, task-board progress, health).
+
+**Raw endpoint throughput**
+
+| backend | conc | latency p50 | aggregate tok/s | per-request tok/s |
+|---|---|---|---|---|
+| cloud DeepSeek-Flash (LiteLLM :4000) | 1 | 2.05 s | 66.6 | 66.6 |
+| cloud DeepSeek-Flash (LiteLLM :4000) | 2 | 1.67 s | 148.0 | 74.0 |
+| cloud DeepSeek-Flash (LiteLLM :4000) | 4 | 1.88 s | 278.8 | 69.7 |
+| cluster Qwen3-32B-W4A16 TP=4 (:8093) | 1 | 11.97 s | 16.7 | 16.7 |
+| cluster Qwen3-32B-W4A16 TP=4 (:8093) | 2 | 12.75 s | 31.3 | 15.7 |
+| cluster Qwen3-32B-W4A16 TP=4 (:8093) | 4 | 14.11 s | 56.6 | 14.2 |
+| cluster Qwen3-32B-W4A16 TP=4 (:8093) | 8* | 15.83 s | 100.2 | 12.5 |
+
+\* measured once before the cluster agent's concurrency ceiling of 4 was known; not
+repeated.
+
+**Live 3-bird room trial — cloud DeepSeek-Flash (after the accounting fix)**
+
+- 3 trigger rounds, 13 turns, 13 tool calls, 4 posts (4 distinct), 66.5 s
+- prompt 81 629 tokens, completion 3 962, cached 62 592 (77.5 % hit ratio)
+- both seeded tasks completed with notes; a third task (#3) was created by the birds
+- per-activation: wren 35.9 s / 6 turns, sparrow 23.0 s / 5 turns, magpie 7.5 s / 2 turns
+
+**Live cluster trial — what ran before the engine crashed**
+
+- `test_live_provider_openai_shape` failed first on the 80-token tool probe (reasoning
+  budget) — fixed to 600; `test_live_anthropic_shape` and the real
+  `say`-tool activation (`test_live_runner_tool_loop_and_say`) **passed** on the cluster
+  before the server died.
+- At 12:01 UTC (≈5 minutes into a sequential 1-in-flight run) the vLLM engine hung on a
+  long-context tool follow-up turn (~7 025 prompt + 664 output tokens of the 8 192
+  window): request went to `Waiting`, `shm_broadcast` reported no block for 60 s ×4,
+  then `RPC call to sample_tokens timed out` → `EngineDeadError`. Not a Roost fault and
+  not concurrency (>4 was never used); the cluster agent is investigating the GPU hang.
+- The full cluster live suite and cluster room benchmark remain to be run once the
+  endpoint is relaunched.
+
 ## Reproduce
 
 ```bash
 cd ~/code/roost
-.venv/bin/python -m pytest tests/ -m "not live" -q     # 267 tests, no network
+.venv/bin/python -m pytest tests/ -m "not live" -q     # 349 tests, no network
 .venv/bin/python -m pytest tests/test_live.py -s -q    # 12 live tests; needs LiteLLM at :4000
 .venv/bin/python scripts/calibrate.py --out /var/tmp/roost-calibration.md
+# cluster / any OpenAI-compatible endpoint:
+ROOST_LIVE_BASE_URL=http://192.168.0.67:8093 \
+ROOST_LIVE_MODEL=/home/vality/models/Qwen3-32B-W4A16 \
+ROOST_LIVE_CONTEXT_SIZE=8192 ROOST_LIVE_MAX_OUTPUT_TOKENS=1024 \
+  .venv/bin/python -m pytest tests/test_live.py -q -m live
+.venv/bin/python scripts/bench_harness.py \
+  --base-url http://192.168.0.67:8093 \
+  --model /home/vality/models/Qwen3-32B-W4A16 \
+  --label cluster-qwen3-32b --concurrency 1,2,4 --nudges 1 \
+  --out /var/tmp/bench-cluster.json
 ```

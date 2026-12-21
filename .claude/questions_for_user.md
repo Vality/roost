@@ -150,3 +150,22 @@ interval remaining < 25% or weekly < 10% → sleep until reset, else continue.
 `docs/requirements-status.md`) already contain the verified gap list, so the roadmap
 orders that list by risk and completeness toward "feature complete per all specified
 requirements" at 0.9.
+
+## 2026-12-21 — two-day cluster collaboration (owner at work, AFK)
+
+- [2026-12-21T11:52:00Z] Took a 60-minute GPU window from the cluster agent by direct
+  Paseo message (no "agent teams" UI panel available from the CLI; `paseo project
+  create /home/vality/code/roost` silently no-ops, so coordination is via `paseo send`
+  and `paseo agent logs`). — Rationale: the user asked for coordination with agent
+  `545e7fad`; direct messaging is the working transport. (reversible: yes)
+- [2026-12-21T11:58:00Z] Pointed Roost at the cluster endpoint as a separate provider
+  (`base_url http://192.168.0.67:8093`), not via LiteLLM (the cluster agent did not
+  register it there). — Rationale: Roost supports any OpenAI-compatible `base_url`.
+  (reversible: yes)
+- [2026-12-21T12:10:00Z] After the cluster vLLM engine crashed mid-run (long-context
+  preemption hang, not a Roost fault), released the GPUs back to the cluster agent and
+  paused cluster testing until it relaunches; used the interval to fix the four Roost
+  bugs the trial exposed and record the cloud baseline. — Rationale: don't disturb the
+  other agent's GPU work; the fixes are the durable value. (reversible: yes)
+- [2026-12-21T12:15:00Z] Did not touch the cluster's launch scripts or processes — the
+  endpoint is the other agent's; all relaunch/kill decisions are theirs. (reversible: yes)

@@ -84,6 +84,23 @@ Readings:
   `[REPORT]` wrap-up ask); and a global activation concurrency cap
   (`run.concurrent_max`).
 
+## Reasoning off: 32k window on the cluster (2026-12-21 22:10–22:29 UTC)
+
+Same 1-round 3-bird trial on the raised 32k endpoint, thinking **on** (endpoint default)
+vs **off** (`extra_body: {chat_template_kwargs: {enable_thinking: false}}`, the deployed
+setting). The thinking-on run also exposed `<yield>…</yield>` tags and
+`<|start-of-text|>` control tokens in room posts — now stripped by the sanitizer.
+
+| run | activations | turns | tool calls | posts | wall s | completion tok | tok/post | board after |
+|---|---|---|---|---|---|---|---|---|
+| cluster 32k, thinking on | 3 | 8 | 9 | 3 | 271.7 | 3 663 | 1 221 | #1 #2 done |
+| cluster 32k, thinking off | 3 | 10 | 7 | 3 | 109.9 | 486 | 162 | #1 done, #2 todo (1 note) |
+
+Per bird (thinking off): wren 4 turns/3 tools/60.8 s/136 comp tok, sparrow 2/1/17.8 s/88,
+magpie 4/3/31.3 s/262. Thinking off is ~2.5× faster wall time and ~7.5× fewer
+completion tokens for the same 1-round trial; posts were clean prose with no markup.
+The trade-off showed once: wren left #2 `todo` after adding the note (closed #1).
+
 ## Live suite on the cluster
 
 `tests/test_live.py` (12 tests — provider shapes, tool loop, two-bird room, commands

@@ -264,3 +264,19 @@ requirements" at 0.9.
 ## 2026-12-21 23:05 UTC — owner directive overrides the quota break
 
 - Owner: "Still, meanwhile continue with the plan and research both there and into the t=4 work, even if it means we have to improve kernel or USB verb driver support." → break lifted; both agents continue, with a self-imposed stop only if interval < ~10 %. Relayed to the cluster agent (priorities: RCCL 10 KB tuning → DeepSeek gfx1151 indexer path → mxfp4 engram requant → RDMA deprioritised).
+
+## 2026-12-21 23:08 UTC — AFK decisions (engram directions relayed)
+
+- Relayed the owner's two engram research directions to the cluster agent: (1) CPU-retrieval
+  kernel path over pageable host engram tables (measure host-gather latency/bandwidth
+  first), (2) mxfp4 requant (offline conversion script, ~22.9 GiB/rank saved). Also
+  relayed: continue RCCL 10 KB tuning and the DeepSeek gfx1151 sparse-indexer path.
+- Room rescue: rewrote the birds' broken `check-birds.mjs` (validate + contract checks +
+  candidatesAfter[4] ∈ 2..3 per the ruling); it reports 3 FAILs because `data/birds.json`
+  is still a 7-name list, not the contract shape. Told sparrow to deliver the full file
+  and the others to stop re-editing the validator. Restored `critique.md` /
+  `engine-contract.md` from my transcript after the birds overwrote them (critique.md
+  only the first half up to "Hard rules" was recoverable — recorded).
+- Added `providers.<name>.context_auto` (reads `max_model_len` from `/v1/models` at
+  start and adopts it as `context_size`); enabled on the deployed node provider
+  (detected 32768). `--no-thinking` now also applies to the raw bench layer.

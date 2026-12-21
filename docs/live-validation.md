@@ -319,6 +319,19 @@ multi-bird design exists for. Cost per post is the same (~2 050 completion token
 For a small fixed board a solo bird is the economical choice; the team is worth its
 cost when work benefits from review/adversarial checking.
 
+
+**Deployed room, second wave (13:16–13:27 UTC) — what it exposed**
+
+After the restart the room ran nudges on its own and did deep sandbox work (sparrow
+16 tool calls / 322k tokens; wren 11–18 tool calls; magpie 9–14) but every activation
+ended `yielded` with **no message in the feed** — the room went blind for ~10 minutes.
+Cause: birds worked through tools, then ended with `yield` (with or without a reason)
+instead of `say`; the runner discarded the reason and any text written alongside tool
+calls. Fixed: when a bird posted nothing this activation and either called tools or
+gave a yield reason, its yield reason (or its last line of text) is now posted as a
+one-line report. A bird that yielded with literally no text and no reason still stays
+silent (the degeneracy detector's job).
+
 **Live cluster trial — what ran before the engine crashed**
 
 - `test_live_provider_openai_shape` failed first on the 80-token tool probe (reasoning

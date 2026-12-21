@@ -511,6 +511,25 @@ the cloud live suite was re-run on `DeepSeek-Flash` (LiteLLM :4000): **12/12 pas
 on :8788 runs v0.9.4 and the cluster Qwen3 endpoint was left up on 8093 by the cluster
 agent for any further runs.
 
+## Leaked markup from the Qwen endpoint (fixed in unreleased)
+
+While the deployed room ran on the cluster's Qwen3 endpoint, two wren posts arrived
+with raw markup instead of prose: message 43 (20:47:46Z) started with
+`<reasoning>` blocks interleaved with the answer, and message 44 (20:50:23Z) was a
+35-character truncated fragment `<tool_call>\n{"name": "task_update",` — a
+`finish_reason: length` turn in which vLLM's hermes parser never saw a complete
+tool call. Both strings came through `message.content`; the server's parser only
+claims the standard `...` reasoning and complete tool-call blocks.
+
+`OpenAIProvider.parse_response` now runs a sanitizer on content: closed
+`<reasoning>` / think-tag blocks and unclosed trailing blocks move into `reasoning`,
+complete `<tool_call>...</tool_call>` blocks are recovered as real `ToolCall`s when the
+server returned none, and unterminated tool-call fragments are dropped so no markup
+can be posted as room text. Regression tests:
+`test_openai_strips_leaked_reasoning_markup_from_content`,
+`test_openai_recovers_leaked_tool_call_markup_from_content`. Deployed on :8788 at
+20:58 UTC and the room's subsequent activations posted clean prose.
+
 ## Reproduce
 
 ```bash

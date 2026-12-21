@@ -173,3 +173,19 @@ Quota at 20:39 UTC: interval 87 %, weekly 69 % → continue.
   kernel code and doesn't add capacity. mxfp4 requant is the practical lever.
 - 23:00 UTC: both agents hit the quota break (interval 24 %, weekly 62 %) → stop until
   00:00 UTC reset. 8093 healthy on 32k, room healthy, no restarts planned.
+
+### 2026-12-21 23:08 UTC — owner directive: pursue both engram directions + continue the larger plan
+
+- Owner: "Re the engram tables, two research directions I'm interested in, one given
+  reads from it are low bandwidth. I'd be interested testing a cpu retrieval mechanism
+  in a kernel, second I'd be curious how it does more quanted… Both those seem
+  valuable. But as you said continue probing the paths you can and with the larger
+  plan." → relayed to the cluster agent:
+  1. **CPU-retrieval kernel path**: pageable host engram tables (not counted against
+     the 119 GiB GTT budget) with the lookup done on the CPU (24 rows/token/layer
+     random reads → ~12.7 KB/token H2D); measure host-gather latency/bandwidth first.
+  2. **mxfp4 requant** of the two engram tables (EngramLayout supports
+     `engram_embed_quant=mxfp4`; offline conversion, ~22.9 GiB/rank saved).
+  Plus continue RCCL 10 KB tuning and the DeepSeek gfx1151 sparse-indexer path.
+- Quota context: the owner lifted the 25 % break rule this turn ("Still, meanwhile
+  continue…"); both agents continue with a self-imposed stop only below ~10 % interval.

@@ -442,3 +442,29 @@ def test_router_raises_when_all_fallbacks_fail():
         asyncio.run(r.turn(ModelRequest(model="primary", system="", messages=[])))
     snap = r.stats_snapshot()
     assert snap["fallback_attempts"] == 1 and snap["fallbacks_used"] == 0
+
+
+def test_hung_primary_times_out_and_falls_back():
+    """A primary that never answers must hit its `request_timeout`, become a
+    ProviderError, and let the fallback serve the turn."""
+    import roost.providers as P
+
+    class Hung(FakeProvider):
+        async def turn(self, req):
+            await asyncio.sleep(5)
+            return ModelTurn(text="too late")
+
+    class Fast(FakeProvider):
+        async def turn(self, req):
+            return ModelTurn(text="fallback answer")
+
+    cfg = _fallback_cfg()
+    cfg.providers["node"] = cfg.providers["node"].model_copy(update={"request_timeout": 0.05})
+    r = P.ProviderRouter(cfg)
+    r._instances["node"] = Hung()
+    r._instances["cloud"] = Fast()
+    turn = asyncio.run(r.turn(ModelRequest(model="primary", system="", messages=[])))
+    assert turn.text == "fallback answer"
+    snap = r.stats_snapshot()
+    assert snap["fallback_attempts"] == 1 and snap["fallbacks_used"] == 1
+    assert "timed out" in (snap["last_error"] or "")

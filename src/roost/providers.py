@@ -466,15 +466,29 @@ class ProviderRouter:
 
     async def turn(self, req: ModelRequest) -> ModelTurn:
         """Send the request to the primary provider; on a ProviderError fall through
-        the route's fallbacks in order. Fallback use is counted in `self.stats`."""
+        the route's fallbacks in order. Fallback use is counted in `self.stats`.
+
+        A provider configured with `request_timeout` is wrapped in its own timeout, so a
+        hung primary (open connection, no reply) becomes a ProviderError and the
+        fallback gets its turn instead of the whole activation stalling."""
+        import asyncio as _asyncio
         chain = self.resolve_chain(req.model)
         last: ProviderError | None = None
         for i, (name, provider, model) in enumerate(chain):
             req2 = ModelRequest(model=model, system=req.system, messages=req.messages,
                                 tools=req.tools, max_tokens=req.max_tokens,
                                 temperature=req.temperature, thinking=req.thinking)
+            pcfg = self.cfg.providers.get(name) or getattr(provider, "cfg", None)
+            ptimeout = getattr(pcfg, "request_timeout", None) if pcfg is not None else None
             try:
-                turn = await provider.turn(req2)
+                if ptimeout and float(ptimeout) > 0:
+                    try:
+                        turn = await _asyncio.wait_for(provider.turn(req2), timeout=float(ptimeout))
+                    except TimeoutError as exc:
+                        raise ProviderError(
+                            f"provider {name} timed out after {float(ptimeout):.0f}s") from exc
+                else:
+                    turn = await provider.turn(req2)
             except ProviderError as exc:
                 last = exc
                 if i < len(chain) - 1:

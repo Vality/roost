@@ -33,6 +33,8 @@ providers:
     api_key: null
     context_size: 32768      # used to compute the prompt budget
     max_output_tokens: 2048
+    request_timeout: null    # seconds per request; a timeout becomes a provider error
+                             # (so a hung primary falls through to the route's fallbacks)
     extra_headers: {}
   # anthropic:
   #   kind: anthropic

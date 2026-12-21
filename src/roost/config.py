@@ -21,6 +21,10 @@ class ProviderConfig(BaseModel):
     context_size: int = 32768
     max_output_tokens: int = 2048
     extra_headers: dict[str, str] = Field(default_factory=dict)
+    # per-request timeout in seconds for this provider (None = the HTTP client default).
+    # A timeout is treated like a provider error, so a hung primary falls through to
+    # the route's fallbacks instead of stalling the activation.
+    request_timeout: float | None = None
 
     def resolved_key(self) -> str:
         if self.api_key:

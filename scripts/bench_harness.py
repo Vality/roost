@@ -52,10 +52,12 @@ def _post(base_url: str, payload: dict, timeout: float) -> tuple[dict | None, fl
 
 
 def raw_bench(base_url: str, model: str, concurrencies: list[int], per_conc: int,
-              max_tokens: int, timeout: float) -> dict:
+              max_tokens: int, timeout: float, no_thinking: bool = False) -> dict:
     """Sequential and concurrent chat completions; returns tokens/s and latencies."""
     base = {"model": model, "messages": [{"role": "user", "content": RAW_PROMPT}],
             "max_tokens": max_tokens, "temperature": 0.2}
+    if no_thinking:
+        base["chat_template_kwargs"] = {"enable_thinking": False}
 
     # probe: does the endpoint accept tools at all?
     tools = [{"type": "function", "function": {
@@ -64,6 +66,8 @@ def raw_bench(base_url: str, model: str, concurrencies: list[int], per_conc: int
                        "required": ["text"]}}}]
     probe_payload = {"model": model, "messages": [{"role": "user", "content": "Use the say tool to say hello."}],
                      "tools": tools, "max_tokens": 120, "temperature": 0.0}
+    if no_thinking:
+        probe_payload["chat_template_kwargs"] = {"enable_thinking": False}
     probe, pdt, perr = _post(base_url, probe_payload, timeout)
     tool_probe: dict = {"ok": False, "seconds": round(pdt, 2), "error": perr}
     if probe is not None:
@@ -322,7 +326,8 @@ def main() -> int:
     raw = None
     if not a.skip_raw:
         conc = [int(x) for x in a.concurrency.split(",") if x.strip()]
-        raw = raw_bench(a.base_url, a.model, conc, a.per_conc, a.raw_max_tokens, a.raw_timeout)
+        raw = raw_bench(a.base_url, a.model, conc, a.per_conc, a.raw_max_tokens, a.raw_timeout,
+                        no_thinking=a.no_thinking)
     room = None
     if not a.skip_room:
         room = asyncio.run(room_bench(a.base_url, a.model, a.nudges, None, a.tool_calls,

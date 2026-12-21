@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+_Nothing yet._
+
+## [0.9.3] — 2026-12-21
+
 ### Fixed — classifier budget on reasoning-parser endpoints
 
 - `ClassifierConfig.max_tokens` (default 160) and `max_tokens_retry` (default 1024):

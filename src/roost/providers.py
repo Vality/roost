@@ -80,6 +80,9 @@ def _content_to_anthropic(content: str | list[ContentBlock]) -> list[dict[str, A
 _REASONING_BLOCK_RE = re.compile(r"<reasoning>(.*?)</reasoning>", re.DOTALL | re.IGNORECASE)
 _THINK_BLOCK_RE = re.compile(r"<think>(.*?)</think>", re.DOTALL | re.IGNORECASE)
 _TOOL_CALL_BLOCK_RE = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.DOTALL)
+_YIELD_TAG_RE = re.compile(r"</?yield>", re.IGNORECASE)
+# stray chat-template control tokens a model can emit as text (LLaMA/Qwen style)
+_CTRL_TOKEN_RE = re.compile(r"<\|[a-z0-9_\- ]+\|>")
 
 
 def _split_leaked_markup(text: str, reasoning: str) -> tuple[str, str, list[dict[str, Any]]]:
@@ -128,6 +131,9 @@ def _split_leaked_markup(text: str, reasoning: str) -> tuple[str, str, list[dict
         if idx >= 0:
             extra.append(text[idx + len("<think>"):])
             text = text[:idx]
+    if "<yield>" in text.lower() or "</yield>" in text.lower():
+        text = _YIELD_TAG_RE.sub("", text)
+    text = _CTRL_TOKEN_RE.sub("", text)
     extra_reasoning = "\n".join(s.strip() for s in extra if s and s.strip())
     if extra_reasoning and reasoning:
         extra_reasoning = reasoning + "\n" + extra_reasoning
@@ -292,7 +298,9 @@ class OpenAIProvider(BaseProvider):
         reasoning = m.get("reasoning_content") or m.get("reasoning") or ""
         text = m.get("content") or ""
         if isinstance(text, str) and ("<reasoning>" in text.lower() or "<think>" in text.lower()
-                                      or "<tool_call>" in text or "</tool_call>" in text):
+                                      or "<tool_call>" in text or "</tool_call>" in text
+                                      or "<yield>" in text.lower()
+                                      or _CTRL_TOKEN_RE.search(text)):
             text, reasoning, leaked = _split_leaked_markup(text, reasoning)
             if leaked and not tcs:
                 for i, lc in enumerate(leaked):

@@ -442,7 +442,9 @@ class Roost:
                     "Read the room above and decide whether there is something useful to do, something to "
                     "say to the other birds, something to note, or a question to ask. You are not obliged "
                     "to chase the mission directly, and you may pursue your own objectives within the "
-                    "project. Prefer one concrete action or finding over a plan or a restatement. "
+                    "project. Prefer one concrete action or finding over a plan or a restatement: if you "
+                    "are about to reply with what you will do, do it with your tools first — read the "
+                    "files, check the board, run the check — and then report what you actually found. "
                     "If there is genuinely nothing worth doing, call `yield` with a one-line "
                     "reason rather than repeating yourself.")
         # requirement: whenever shifts are enabled, every activation knows the shift clock

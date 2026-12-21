@@ -503,6 +503,14 @@ but the slowest configuration measured.
 - The full cluster live suite and cluster room benchmark remain to be run once a stable
   endpoint exists.
 
+## v0.9.4 validation
+
+After v0.9.4 (yield reason required + one `[REPORT]` wrap-up ask + classifier retry),
+the cloud live suite was re-run on `DeepSeek-Flash` (LiteLLM :4000): **12/12 passed**
+(`/var/tmp/roost-live-cloud-1736.log`, 2026-12-21 17:35–17:43 UTC). The deployed room
+on :8788 runs v0.9.4 and the cluster Qwen3 endpoint was left up on 8093 by the cluster
+agent for any further runs.
+
 ## Reproduce
 
 ```bash

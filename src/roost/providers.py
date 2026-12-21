@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -74,6 +75,63 @@ def _content_to_anthropic(content: str | list[ContentBlock]) -> list[dict[str, A
         else:
             blocks.append({"type": "text", "text": b.text or ""})
     return blocks
+
+
+_REASONING_BLOCK_RE = re.compile(r"<reasoning>(.*?)</reasoning>", re.DOTALL | re.IGNORECASE)
+_THINK_BLOCK_RE = re.compile(r"<think>(.*?)</think>", re.DOTALL | re.IGNORECASE)
+_TOOL_CALL_BLOCK_RE = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.DOTALL)
+
+
+def _split_leaked_markup(text: str, reasoning: str) -> tuple[str, str, list[dict[str, Any]]]:
+    """Recover leaked reasoning/tool-call markup that a server parser left in `content`.
+
+    Some OpenAI-compatible servers only recognise `...` reasoning and the
+    standard tool-call format; a model trained on other markup can emit
+    `<reasoning>...</reasoning>` (or `<tool_call>...</tool_call>`) literally inside
+    the content string. That markup must not reach the room as plain text.
+
+    Returns (clean_text, extra_reasoning, parsed_tool_calls).
+    """
+    calls: list[dict[str, Any]] = []
+    extra: list[str] = []
+
+    def _take_tool(m: re.Match[str]) -> str:
+        body = m.group(1).strip()
+        try:
+            obj = json.loads(body)
+        except json.JSONDecodeError:
+            return ""
+        if isinstance(obj, dict) and isinstance(obj.get("name"), str):
+            calls.append({"name": obj["name"], "arguments": obj.get("arguments", obj.get("parameters", {}))})
+        return ""
+
+    if "<tool_call>" in text:
+        text = _TOOL_CALL_BLOCK_RE.sub(_take_tool, text)
+        # An unterminated opening tag is a truncated tool call: drop the fragment.
+        idx = text.find("<tool_call>")
+        if idx >= 0:
+            text = text[:idx]
+    if "<reasoning>" in text.lower():
+        extra.extend(m.group(1) for m in _REASONING_BLOCK_RE.finditer(text))
+        text = _REASONING_BLOCK_RE.sub("", text)
+        # Unclosed <reasoning> (e.g. truncated mid-thought): everything after it is thinking.
+        low = text.lower()
+        idx = low.find("<reasoning>")
+        if idx >= 0:
+            extra.append(text[idx + len("<reasoning>"):])
+            text = text[:idx]
+    if "<think>" in text.lower():
+        extra.extend(m.group(1) for m in _THINK_BLOCK_RE.finditer(text))
+        text = _THINK_BLOCK_RE.sub("", text)
+        low = text.lower()
+        idx = low.find("<think>")
+        if idx >= 0:
+            extra.append(text[idx + len("<think>"):])
+            text = text[:idx]
+    extra_reasoning = "\n".join(s.strip() for s in extra if s and s.strip())
+    if extra_reasoning and reasoning:
+        extra_reasoning = reasoning + "\n" + extra_reasoning
+    return text.strip(), extra_reasoning, calls
 
 
 def _parse_args(arguments: Any) -> dict[str, Any]:
@@ -228,7 +286,15 @@ class OpenAIProvider(BaseProvider):
         # OpenAI-style servers split thinking into `reasoning_content`; vLLM's reasoning
         # parsers emit it as `reasoning` — accept either.
         reasoning = m.get("reasoning_content") or m.get("reasoning") or ""
-        return ModelTurn(text=m.get("content") or "", reasoning=reasoning,
+        text = m.get("content") or ""
+        if isinstance(text, str) and ("<reasoning>" in text.lower() or "<think>" in text.lower()
+                                      or "<tool_call>" in text or "</tool_call>" in text):
+            text, reasoning, leaked = _split_leaked_markup(text, reasoning)
+            if leaked and not tcs:
+                for i, lc in enumerate(leaked):
+                    tcs.append(ToolCall(id=f"leaked_{i}", name=lc["name"],
+                                        arguments=_parse_args(lc.get("arguments"))))
+        return ModelTurn(text=text, reasoning=reasoning,
                          tool_calls=tcs, usage=usage, stop_reason=stop_map.get(stop, stop), raw=data)
 
     async def turn(self, req: ModelRequest) -> ModelTurn:

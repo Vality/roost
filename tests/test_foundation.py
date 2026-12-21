@@ -200,6 +200,36 @@ def test_openai_build_payload_and_parse():
     assert turn_v.text == "391" and turn_v.reasoning == "2 x 200 - 9"
 
 
+def test_openai_strips_leaked_reasoning_markup_from_content():
+    """A model can emit <reasoning> tags that the server parser leaves in content."""
+    prov = OpenAIProvider(ProviderConfig(kind="openai", base_url="http://x", api_key="k"))
+    turn = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
+        "content": "<reasoning>\nplan the work\n</reasoning>\n\nHere is the answer."}}]})
+    assert turn.text == "Here is the answer."
+    assert "plan the work" in turn.reasoning
+    # Closed think-tag blocks are also thinking, not room text.
+    turn2 = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
+        "content": "<thi" + "nk>thought\n</thi" + "nk>Answer"}}]})
+    assert turn2.text == "Answer" and "thought" in turn2.reasoning
+    # Unclosed <reasoning> (truncated mid-thought) leaves no text behind.
+    turn3 = prov.parse_response({"choices": [{"finish_reason": "length", "message": {
+        "content": "<reasoning>\nI was thinking about"}}]})
+    assert turn3.text == "" and "thinking about" in turn3.reasoning
+
+
+def test_openai_recovers_leaked_tool_call_markup_from_content():
+    """A truncated <tool_call> fragment must not be posted as text, and a complete one
+    is recovered as a real tool call when the server parser missed it."""
+    prov = OpenAIProvider(ProviderConfig(kind="openai", base_url="http://x", api_key="k"))
+    frag = prov.parse_response({"choices": [{"finish_reason": "length", "message": {
+        "content": '<tool_call>\n{"name": "task_update",'}}]})
+    assert frag.text == "" and frag.tool_calls == []
+    done = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
+        "content": 'pre <tool_call>\n{"name": "say", "arguments": {"text": "hi"}}\n</tool_call>'}}]})
+    assert done.text == "pre" and len(done.tool_calls) == 1
+    assert done.tool_calls[0].name == "say" and done.tool_calls[0].arguments == {"text": "hi"}
+
+
 def test_openai_multimodal_payload():
     prov = OpenAIProvider(ProviderConfig(kind="openai", base_url="http://x", api_key="k"))
     req = ModelRequest(model="m", system="s", messages=[ChatMessage(role="user", content=[

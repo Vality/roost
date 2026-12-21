@@ -126,7 +126,8 @@ def raw_bench(base_url: str, model: str, concurrencies: list[int], per_conc: int
 
 async def room_bench(base_url: str, model: str, nudges: int, out_path: str | None,
                      tool_calls_limit: int, turns_limit: int, activation_seconds: int,
-                     context_size: int, max_output_tokens: int) -> dict:
+                     context_size: int, max_output_tokens: int,
+                     birds: list[str] | None = None) -> dict:
     """Run a small live Roost trial and return structured metrics."""
     from roost.config import ClassifierConfig, SandboxConfig, default_config
     from roost.core import Roost
@@ -148,6 +149,8 @@ async def room_bench(base_url: str, model: str, nudges: int, out_path: str | Non
     cfg.mission = ("Keep the roost's task board honest: pick one small concrete task from the board, "
                    "do it or make real progress on it, and post one short, specific report to the room. "
                    "Do not repeat yourself; prefer acting over talking.")
+    chosen = birds or ["wren", "sparrow", "magpie"]
+    cfg.birds = [b for b in cfg.birds if b.id in chosen]
     for b in cfg.birds:
         b.nudge = {}
         b.model = model
@@ -155,18 +158,22 @@ async def room_bench(base_url: str, model: str, nudges: int, out_path: str | Non
     r = Roost(cfg)
     activations: list[dict] = []
     try:
+        # the same two seeded tasks for every configuration; in a solo room both go to
+        # the one bird so the comparison is like-for-like
+        solo = len(chosen) == 1
         await r.add_task(
             "Write a one-line haiku about a bird and add it as a note on this task",
             description="Use task_update to mark in_progress, then add your haiku as a note and mark done.",
-            assignee="wren", priority=1, labels=["bench", "writing"], due_at="24h",
-            author_id="operator")
+            assignee=chosen[0] if solo else "wren", priority=1, labels=["bench", "writing"],
+            due_at="24h", author_id="operator")
         await r.add_task(
             "Find one concrete improvement to this task description and append it as a note",
             description="Short and original; one note is enough.",
-            assignee="sparrow", priority=2, labels=["bench"], author_id="operator")
+            assignee=chosen[0] if solo else "sparrow", priority=2, labels=["bench"],
+            author_id="operator")
 
         for i in range(nudges):
-            for bird in ("wren", "sparrow", "magpie"):
+            for bird in chosen:
                 t0 = time.time()
                 res = await r.trigger_bird(bird, reason="nudge")
                 # a mention from another bird may have spawned a background activation of
@@ -198,7 +205,7 @@ async def room_bench(base_url: str, model: str, nudges: int, out_path: str | Non
                 "assignee": task.assignee, "notes": [n["text"][:200] for n in task.notes],
             })
         health = {}
-        for b in ("wren", "sparrow", "magpie"):
+        for b in chosen:
             h = r.bird_health(b)
             if h is not None:
                 health[b] = {"state": h.state, "healthy": h.healthy, "score": round(h.score, 2),
@@ -295,6 +302,8 @@ def main() -> int:
     p.add_argument("--skip-raw", action="store_true")
     p.add_argument("--skip-room", action="store_true")
     p.add_argument("--nudges", type=int, default=1)
+    p.add_argument("--birds", default="wren,sparrow,magpie",
+                   help="comma-separated bird ids to include in the room trial")
     p.add_argument("--turns", type=int, default=10)
     p.add_argument("--tool-calls", type=int, default=12)
     p.add_argument("--activation-seconds", type=int, default=180)
@@ -313,7 +322,8 @@ def main() -> int:
     if not a.skip_room:
         room = asyncio.run(room_bench(a.base_url, a.model, a.nudges, None, a.tool_calls,
                                       a.turns, a.activation_seconds, a.context_size,
-                                      a.max_output_tokens))
+                                      a.max_output_tokens,
+                                      birds=[x.strip() for x in a.birds.split(",") if x.strip()]))
     payload = {"label": label, "base_url": a.base_url, "model": a.model,
                "raw": raw, "room": room}
     md = render_markdown(label, raw, room)

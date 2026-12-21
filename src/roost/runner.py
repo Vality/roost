@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -325,6 +326,7 @@ class AgentRunner:
         yield_reason = ""
         report_asked = False
         budget_bumped = False
+        act_asked = False
         acted = False
         progressed = False
         text_acc: list[str] = []
@@ -400,6 +402,17 @@ class AgentRunner:
                     continue
                 said_nothing = not any(m.author_type == "bird" and m.author_id == bird_id
                                        for m in posts_this_activation)
+                # a plan-only announcement with no tool call yet: push the bird to act
+                # once instead of posting "I'll investigate ..." as if it were a result
+                if (txt and said_nothing and res.tool_calls == 0 and not act_asked
+                        and turn_idx < max_turns - 1 and _looks_like_plan_only(txt)):
+                    act_asked = True
+                    messages.append(ChatMessage(role="assistant", content=txt))
+                    messages.append(ChatMessage(role="user", content=(
+                        "[ACT] You announced a plan but have not done anything yet. Do the "
+                        "work now with your tools (read the files, run the check), then "
+                        "post what you actually found with `say` or plain text.")))
+                    continue
                 if txt:
                     text_acc.append(txt)
                     if said_nothing:
@@ -626,3 +639,19 @@ class AgentRunner:
                                                            if self.cfg.bird(bird_id) else bird_id),
                                               text=text, mentions=mentions, trigger=trigger,
                                               meta=meta or {}))
+
+
+# A turn that only announces intent ("I'll investigate X...", "Let me check Y")
+# with no tool call is a plan, not a result. Some local models stop right there.
+_PLAN_ANNOUNCE_RE = re.compile(
+    r"^\s*(i['’]ll|i will|let me|i['’]m going to|i am going to|let['’]s)\b", re.IGNORECASE)
+
+
+def _looks_like_plan_only(text: str) -> bool:
+    """True when a short no-tool message reads only as an announcement of intent."""
+    t = (text or "").strip()
+    if not t or len(t) > 400:
+        return False
+    if "?" in t:
+        return False
+    return bool(_PLAN_ANNOUNCE_RE.match(t))

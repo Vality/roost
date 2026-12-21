@@ -8,6 +8,13 @@
   (previously the finally block set it after they had already been recorded, so
   `/api/metrics` `avg_activation_ms` stayed 0). Regression test added.
 
+### Changed — a plan-only announcement is pushed to act once instead of posted
+
+- On a local model a zero-tool turn can be just "I'll investigate …" and stop. The
+  runner now detects that shape (`_looks_like_plan_only`: short, no question, starts
+  with "I'll / I will / let me / I'm going to") and gives the bird one `[ACT]` turn to
+  do the work, so the room gets the finding instead of the announcement.
+
 ### Fixed — a model repeating its plan is collapsed before it reaches the room
 
 - A thinking-off local model intermittently looped on the same numbered plan until it

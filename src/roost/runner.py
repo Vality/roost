@@ -218,7 +218,10 @@ class AgentRunner:
             bird_id, inp.trigger, now=now, trigger_content=inp.trigger_content)
         # remember whether a discovery hint was shown in THIS prompt (so we consume only that)
         shown_hint = bool(built.zone_text.get("hint"))
-        res.usage.prompt_tokens += built.tokens
+        # prompt tokens are summed per turn from the provider's usage report (each turn
+        # resends the whole conversation + tool schema, so a multi-turn activation's real
+        # prompt spend is the sum over turns, not the size of the first context build).
+        # `built.tokens` is only a fallback for providers that report no usage.
         await self._set_state(bird_id, state="thinking")
 
         # the conversation for the model: a bundle user message + the trigger user message
@@ -278,6 +281,7 @@ class AgentRunner:
                 await self._emit_activity("timeout", bird_id)
                 break
             res.turns += 1
+            res.usage.prompt_tokens += turn.usage.prompt_tokens
             res.usage.completion_tokens += turn.usage.completion_tokens
             res.usage.cached_tokens += turn.usage.cached_tokens
             if turn.reasoning:
@@ -354,6 +358,10 @@ class AgentRunner:
         else:
             res.outcome = res.outcome if res.outcome != "done" else "max_turns"
 
+        # providers that report no usage at all: fall back to the local context estimate,
+        # charged once per turn (each turn resends the same context plus tool results)
+        if res.usage.prompt_tokens == 0 and res.turns > 0:
+            res.usage.prompt_tokens = built.tokens * res.turns
         # if the loop ended without a final message and the bird only thought, keep its text as intent
         res.text = "\n".join(text_acc).strip()
         # a bird that ran out of budget without ever posting leaves the room blind: post a short
@@ -376,7 +384,14 @@ class AgentRunner:
         # through the `say` tool — the messages it posted (so a say-only loop is seen)
         said = res.text.strip() or "\n".join(m.text.strip() for m in posts_this_activation
                                               if m.text.strip())
-        self.detector.record(bird_id, said, acted, progress=progressed)
+        # An activation that failed before the model could produce anything (provider
+        # HTTP error, transport outage, hard timeout) says nothing about the bird's
+        # behaviour. Do not feed it to the degeneracy detector — otherwise a backend
+        # outage looks like an empty, repetitive bird and puts the whole flock into
+        # cooldown exactly when the endpoint comes back.
+        infrastructure_failure = res.outcome in ("error", "timeout") and res.turns == 0
+        if not infrastructure_failure:
+            self.detector.record(bird_id, said, acted, progress=progressed)
         degenerate, reason = self.detector.score(bird_id)
 
         st = self.store.get_bird_state(bird_id)

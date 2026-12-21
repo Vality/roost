@@ -397,3 +397,31 @@ def test_store_migrates_old_tasks_table_additively(tmp_path):
     t2 = s.get_task(t.id)
     assert t2.due_at == "2027-01-01T00:00:00Z" and t2.labels == ["legacy"]
     s.close()
+
+
+@pytest.mark.asyncio
+async def test_provider_outage_is_not_recorded_as_degenerate_behaviour():
+    """An activation that fails before any model turn (provider HTTP error / transport
+    outage) must not feed the degeneracy detector or trigger a cooldown — otherwise a
+    backend outage puts the whole flock in cooldown exactly when it comes back."""
+    from roost.providers import ProviderError
+
+    def boom(req):
+        raise ProviderError("provider HTTP 500: backend died", status=500)
+
+    r, _ = make_roost(default=boom)
+    res = await r.trigger_bird("wren", reason="nudge")
+    await r.stop()
+    assert res.outcome == "error" and res.turns == 0
+    h = r.bird_health("wren")
+    assert h is not None and h.healthy and h.state != "cooldown"
+    assert r.store.kv_get("cooldown:wren") in (None, "")
+    assert r.store.kv_get("cooldown_trips:wren") in (None, "", 0)
+
+    # a real model-produced empty/repetitive turn still counts as degenerate
+    r2, _ = make_roost(script=[])
+    for _ in range(4):
+        await r2.trigger_bird("wren", reason="nudge")
+    await r2.stop()
+    h2 = r2.bird_health("wren")
+    assert h2 is not None and not h2.healthy

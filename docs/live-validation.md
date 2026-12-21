@@ -354,11 +354,15 @@ silent (the degeneracy detector's job).
   prevent the hang, so that fall-through is not the cause. Current lead: gfx1151's
   attention backend `ROCM_RDNA_ATTN` selects a **batched decode kernel**
   (`rdna_decode_batch_*`, split-KV with arrival counters) only when `nseq > 1` — i.e.
-  the moment a second concurrent request arrives. Candidate mitigations being tested:
-  `--attention-backend TRITON_ATTN`, `--max-num-seqs 1`, `--enforce-eager`.
-  Evidence: `/var/tmp/gpu-hang-evidence.md` on the head node. This is a vLLM/ROCm
-  engine issue on the cluster, not a Roost fault; the cluster agent continues the
-  diagnosis. (Roost's `run.concurrent_max: 1` also keeps `nseq` at 1 client-side.)
+  the moment a second concurrent request arrives — but `--max-num-seqs 1` (Arm C) also
+  hung, after serving 14 requests over ~4 minutes at `Running: 1, Waiting: 2–3`, then
+  jumping to `Running: 0, Waiting: 3` and never stepping again (GPU 100 %, 17 GB/s DRAM
+  reads). With `max-num-seqs 1` the batched decode kernel never runs, so that lead is
+  dead too; the trigger now looks like the scheduler admitting the next waiting request
+  after a finish (chunked prefill of a long prompt), not steady-state decode. Next arms:
+  `--attention-backend TRITON_ATTN`, `--enforce-eager`. Evidence:
+  `/var/tmp/gpu-hang-evidence.md` on the head node. This is a vLLM/ROCm engine issue
+  on the cluster, not a Roost fault; the cluster agent continues the diagnosis.
 - The cluster endpoint was relaunched at 12:18 UTC (same scripts, `hermes` tool parser +
   `qwen3` reasoning parser) and **two-bird room trial** proved further:
   - provider shape tests (OpenAI text + tool call, Anthropic): PASS

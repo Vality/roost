@@ -8,6 +8,13 @@
   (previously the finally block set it after they had already been recorded, so
   `/api/metrics` `avg_activation_ms` stayed 0). Regression test added.
 
+### Fixed — a model repeating its plan is collapsed before it reaches the room
+
+- A thinking-off local model intermittently looped on the same numbered plan until it
+  hit `max_tokens`; the whole repeated blob was posted. `post_bird_message` now runs
+  `collapse_repeats` (near-duplicate paragraphs by word-trigram Jaccard >= 0.8 are
+  dropped) so a stuck turn posts one copy of its plan.
+
 ### Added — `providers.<name>.extra_body` (vendor/endpoint request options)
 
 - A provider can carry `extra_body` (a mapping) whose fields are merged into every

@@ -19,6 +19,30 @@ def _norm(text: str) -> list[str]:
     return re.findall(r"[a-z0-9]+", text.lower())
 
 
+def collapse_repeats(text: str, similarity: float = 0.8) -> str:
+    """Drop near-duplicate paragraphs from a message.
+
+    A model that gets stuck enumerating the same plan can emit the same block over and
+    over until the token budget runs out, and the whole thing becomes a room post.
+    Paragraph-shaped blocks (separated by blank lines) that are near-duplicates of an
+    earlier block (word-trigram Jaccard >= `similarity`) are removed. Text with no
+    repeated blocks is returned unchanged.
+    """
+    if not text or not text.strip():
+        return text
+    blocks = [b.strip() for b in re.split(r"\n\s*\n", text.strip()) if b.strip()]
+    if len(blocks) < 2:
+        return text
+    kept: list[str] = []
+    for b in blocks:
+        if any(jaccard_trigrams(b, k) >= similarity for k in kept):
+            continue
+        kept.append(b)
+    if len(kept) == len(blocks):
+        return text
+    return "\n\n".join(kept)
+
+
 def jaccard_trigrams(a: str, b: str) -> float:
     """Similarity of two texts by word-trigram Jaccard (0..1)."""
     ta, tb = _norm(a), _norm(b)

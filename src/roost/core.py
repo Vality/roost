@@ -380,6 +380,10 @@ class Roost:
                                 mentions: list[str] | None = None, trigger: str | None = None,
                                 author_name: str | None = None,
                                 meta: dict[str, Any] | None = None) -> Message:
+        from .health import collapse_repeats
+        # a model stuck in a planning loop can repeat the same block until the token
+        # budget runs out; collapse near-duplicate paragraphs before posting
+        text = collapse_repeats(text or "")
         name = author_name or (self.cfg.bird(bird_id).display_name() if self.cfg.bird(bird_id) else bird_id)
         # resolve @mentions written in the text
         found = self._resolve_mentions(text)

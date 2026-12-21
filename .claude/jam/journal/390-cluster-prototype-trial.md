@@ -194,3 +194,24 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   leaked-markup scan) and documented it.
 - Suite 367 passed, ruff clean. Unreleased now: duration fix, `extra_body`.
 
+
+## Update — 2026-12-21 22:30 UTC: 32k endpoint, OOM incident, v0.9.6
+
+- Cluster agent raised 8093 to `--max-model-len 32768` at 21:53 (room paused during the
+  restart, config updated to context_size 32768, resumed 21:53:43).
+- Live suite on the 32k endpoint: **12/12** (21:57–22:08 UTC) after two setup-normalizer
+  fixes (list-form `permissions`; `default_provider: openai` vs single provider key).
+- 32k room trials: thinking-on 3 acts / 8 turns / 271.7 s / 3663 comp tok; thinking-off
+  3 acts / 10 turns / 109.9 s / 486 comp tok (bench harness gained `--no-thinking`).
+- Leaked-markup sanitizer extended: `<yield>…</yield>` tags and `<|start-of-text|>`
+  control tokens stripped (seen in the thinking-on trial).
+- 22:16:39 8093 OOM (cluster agent's RCCL benchmark on a serving node): room paused
+  on warning, in-flight cloud-fallback activations cancelled, endpoint verified,
+  room resumed 22:21:43. Incident exposed a 14 s transport-retry stall before
+  fallback → transport errors now fail fast (one brief retry).
+- Plan-only guard broadened ("I'm looking into…", length cap 800) after 423-char
+  announcements slipped through; collapse_repeats on posting; duration_ms stamped
+  before accounting.
+- Suite 375 passed, ruff clean. Released **v0.9.6** (187c996). Quota 22:29 UTC:
+  interval 39 %, weekly 64 % → continue.
+

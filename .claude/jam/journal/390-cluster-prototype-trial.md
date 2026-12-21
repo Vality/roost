@@ -120,3 +120,19 @@ window on the Qwen3-32B TP=4 endpoint (8093, 8192 ctx, <=4 concurrent).
   v0.9.3.
 - Cluster agent is now taking the GPUs for the DeepSeek-V4.1-Flash TP=4 attempt
   (port 8097, ~75 min NFS load); it will message when it is up or concluded.
+
+
+## Update — 2026-12-21 16:10 UTC: deployed-room follow-up fixes (v0.9.4)
+
+After the cluster trial the deployed room (on v0.9.3, then v0.9.4) repeatedly showed the
+same failure: birds make 6–12 tool calls in the sandbox, then end the activation with an
+empty no-tool turn (no `say`, no text, no yield reason) and the feed stays silent.
+Two fixes, both verified live (after a fresh trigger at 16:09 all three birds posted
+real reports and the room kept working #5/#6):
+
+- `yield` now requires a one-line `reason` (tool schema + runtime check): a bare yield
+  returns an error to the bird, which can then continue its turn.
+- When a bird that called tools stops without posting, the runner gives it one explicit
+  `[REPORT]` wrap-up turn asking for a one-line summary before the activation ends.
+
+Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4.

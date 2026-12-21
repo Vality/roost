@@ -260,3 +260,7 @@ requirements" at 0.9.
   transcript: `engine-contract.md` 2573 B (complete); `critique.md` 2479 B (first half
   up to "Hard rules" — the tail after "Hard rules" was not captured; noted for repair).
   Operator ruling appended to both restored files.
+
+## 2026-12-21 23:05 UTC — owner directive overrides the quota break
+
+- Owner: "Still, meanwhile continue with the plan and research both there and into the t=4 work, even if it means we have to improve kernel or USB verb driver support." → break lifted; both agents continue, with a self-imposed stop only if interval < ~10 %. Relayed to the cluster agent (priorities: RCCL 10 KB tuning → DeepSeek gfx1151 indexer path → mxfp4 engram requant → RDMA deprioritised).

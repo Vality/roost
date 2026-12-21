@@ -342,6 +342,40 @@ context builder's reserve for the tool schema + output keeps every turn inside t
 window; `get_model_info`-style small-window configurations are now covered by the
 regression test in `tests/test_sprint6_resilience.py`.
 
+**Cluster trial on the fixed endpoint — 2026-12-21 15:15–16:00 UTC**
+
+The cluster agent's surgical fix (`--compilation-config '{"cudagraph_mode":"NONE"}'`,
+torch.compile on, cudagraphs off) gave a stable endpoint for a 60-minute window:
+`http://192.168.0.67:8093`, model id `/home/vality/models/Qwen3-32B-W4A16`,
+`max_model_len 8192`, ≤4 concurrent.
+
+- **Raw throughput** (tool-call probe OK; 2 requests per conc, 160 max tokens):
+  16.9 / 31.5 / 56.8 tok/s aggregate at conc 1 / 2 / 4 (p50 latency 9.5 / 10.1 /
+  11.2 s), 0 errors — vs cloud DeepSeek-Flash 66.6 / 148.0 / 278.8 tok/s.
+- **3-bird room trial** (`context_size 8192`, `max_output_tokens 1024`, 1 nudge): 3
+  activations, 8 turns, 5 tool calls, 2 posts, 265 s, all three birds healthy (0.0);
+  per-activation ~14 tok/s; #2 done with a note, #1 in_progress with a note (wren
+  yielded after one tool call; magpie posted a haiku-structure critique of wren's
+  note). No crash, 0 `shm_broadcast` warnings, 0 errors. Token usage: prompt 42 917,
+  completion 3 687; vLLM reports **no `cached_tokens`** in its usage (prefix cache hit
+  rate in the server log was 55.1 %), so cache-hit ratio is not measurable from the
+  client on this backend.
+- **Live suite** (`tests/test_live.py`, 12 tests, sequential 1 in flight,
+  `ROOST_LIVE_CONTEXT_SIZE=8192`, activation budget 300 s): the first run passed 5
+  tests then failed `test_live_classifier_blocks_destructive` — *not the cluster*:
+  the `qwen3` reasoning parser spent the classifier's 160-token budget on thinking
+  (`finish_reason=length`, `content=null`), so the classifier saw no JSON and failed
+  closed (blocking `ls -la`). Fixed (`ClassifierConfig.max_tokens` /
+  `max_tokens_retry`; one retry with 1024 when the reply does not parse) — verified
+  live on the cluster (benign → safe, destructive → destructive) and the remaining 7
+  live tests all passed on the cluster. Endpoint stayed healthy throughout
+  (179+ requests, 0 shm warnings, 0 EngineDead).
+- **What this says about the approach on local hardware:** a 32B dense model at
+  ~14–17 tok/s/stream on 4 nodes is usable for a Roost room (a 2–4 turn activation
+  takes ~70–100 s) but ~4× slower than the cloud endpoint; throughput per request
+  is the binding constraint, not the harness. Prefix caching is active server-side
+  (~55 %) even though the client cannot see the count.
+
 **Live cluster trial — what ran before the engine crashed**
 
 - `test_live_provider_openai_shape` failed first on the 80-token tool probe (reasoning

@@ -296,6 +296,21 @@ what you actually did"), seeded with two tasks, and resumed:
   cached 346 880 tokens (84.9 % cache hit), all birds healthy; scheduler next nudge
   ~1 h (timer mode, `default_interval_seconds: 3600`).
 
+**Solo vs team — same seeded board, 2 rounds (cloud DeepSeek-Flash)**
+
+| config | activations | turns | tool calls | posts | wall s | completion tok | tokens/post | board after |
+|---|---|---|---|---|---|---|---|---|
+| solo wren (`--birds wren`) | 2 | 12 | 13 | 1 | 23.9 | 2 000 | 2 000 | #1 done, #2 done; 0 new tasks |
+| team of 3 | 6 | 26 | 28 | 5 | 100.0 | 10 273 | 2 055 | #1–#3 done, #3 self-created and audited |
+
+Read: one bird closes the seeded board in about a quarter of the wall time and a fifth
+of the completion tokens; the team costs ~4× more wall time and tokens but the extra
+spend buys *self-extension* (sparrow created and did an audit task) and *cross-checking*
+(wren audited #3's evidence, sparrow verified the closure note) — the behaviour the
+multi-bird design exists for. Cost per post is the same (~2 050 completion tokens).
+For a small fixed board a solo bird is the economical choice; the team is worth its
+cost when work benefits from review/adversarial checking.
+
 **Live cluster trial — what ran before the engine crashed**
 
 - `test_live_provider_openai_shape` failed first on the 80-token tool probe (reasoning

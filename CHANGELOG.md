@@ -2,7 +2,20 @@
 
 ## [Unreleased]
 
-_Nothing yet._
+### Fixed — activation `duration_ms` was always 0 in usage/events
+
+- `res.duration_ms` is stamped before the usage row and activation event are written
+  (previously the finally block set it after they had already been recorded, so
+  `/api/metrics` `avg_activation_ms` stayed 0). Regression test added.
+
+### Added — `providers.<name>.extra_body` (vendor/endpoint request options)
+
+- A provider can carry `extra_body` (a mapping) whose fields are merged into every
+  OpenAI-compatible chat-completions payload. Built to turn off a local reasoning
+  model's thinking: `extra_body: {chat_template_kwargs: {enable_thinking: false}}`
+  on the cluster's Qwen3 endpoint cut a probe turn from 214 tokens/24.7 s to 44
+  tokens/5.7 s with clean prose and working tool calls — thinking was spending the
+  output budget and causing empty `max_tokens` turns on the 8192 window.
 
 ## [0.9.5] — 2026-12-21
 

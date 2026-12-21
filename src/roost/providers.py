@@ -262,6 +262,10 @@ class OpenAIProvider(BaseProvider):
         # per-bird thinking level: OpenAI-compatible reasoning_effort (when supported; ignored otherwise)
         if req.thinking and req.thinking not in ("off", ""):
             payload["reasoning_effort"] = req.thinking if req.thinking in ("low", "medium", "high") else "high"
+        extra = getattr(self.cfg, "extra_body", None) or {}
+        if isinstance(extra, dict):
+            for k, v in extra.items():
+                payload[k] = v
         return payload
 
     def parse_response(self, data: dict[str, Any]) -> ModelTurn:

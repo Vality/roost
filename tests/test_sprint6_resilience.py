@@ -301,3 +301,37 @@ def test_prompt_breakdown_does_not_grow_with_history():
     _ = json
     _ = ToolCall
     _ = Identity
+
+
+@pytest.mark.asyncio
+async def test_runner_sums_prompt_tokens_per_turn_from_provider_usage():
+    """Prompt tokens are the sum of the provider's usage report across turns, not the
+    size of the first context build (which would undercount multi-turn spend and could
+    make cached_tokens exceed prompt_tokens)."""
+    from roost.models import Usage
+
+    def say_turn(n: int) -> ModelTurn:
+        return ModelTurn(tool_calls=[ToolCall(id=f"c{n}", name="say", arguments={"text": f"msg {n}"})],
+                         stop_reason="tool_use", usage=Usage(prompt_tokens=100 * n, completion_tokens=10,
+                                                             cached_tokens=60 * n))
+
+    r, fake = make_roost(script=[say_turn(1), say_turn(2), ModelTurn(
+        text="done", usage=Usage(prompt_tokens=300, completion_tokens=5, cached_tokens=150))])
+    res = await r.trigger_bird("wren", reason="nudge")
+    await r.stop()
+    assert res.turns == 3
+    assert res.usage.prompt_tokens == 100 + 200 + 300
+    assert res.usage.cached_tokens == 60 + 120 + 150
+    assert res.usage.cached_tokens <= res.usage.prompt_tokens
+    row = r.store.usage_summary()["by_bird"]["wren"]
+    assert row["prompt_tokens"] == 600 and row["cached_tokens"] == 330
+    assert row["cache_hit_ratio"] == pytest.approx(0.55)
+
+
+@pytest.mark.asyncio
+async def test_runner_prompt_tokens_fall_back_to_context_estimate_when_usage_missing():
+    r, fake = make_roost(default=lambda req: ModelTurn(text="hi"))  # FakeProvider: zero usage
+    res = await r.trigger_bird("wren", reason="nudge")
+    await r.stop()
+    assert res.turns == 1
+    assert res.usage.prompt_tokens > 0

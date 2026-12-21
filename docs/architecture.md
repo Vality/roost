@@ -194,6 +194,14 @@ sends `tool_use`/`tool_result` blocks, merges same-role messages, and maps
 parts on both shapes. `ProviderRouter` resolves a model ref (`provider/model`, a
 route name, or a bare id) to a provider and a concrete model id.
 
+## Concurrency
+
+`AgentRunner` holds a per-bird lock (one activation per bird at a time) and a
+global activation cap (`run.concurrent_max`; 0 disables it). The cap is acquired
+before any model turn and released in a `finally`, so every trigger path —
+scheduler, `@mention` cascade, command — shares it and waiting activations are
+queued, not dropped.
+
 ## Maintenance
 
 `Roost.maintenance()` runs from the scheduler's loop (at most every 30 s) and is

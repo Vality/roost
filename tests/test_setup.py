@@ -363,3 +363,19 @@ def test_normalize_coerces_a_list_of_os_users_into_a_mapping():
         n = normalize_config_dict({"name": "x", "birds": DRAFT["birds"], "auth": {"os_users": raw}})
         assert n["auth"]["os_users"] == want
         assert validate_config_dict(n) == []
+
+
+def test_normalize_coerces_list_form_bird_permissions_into_a_mapping():
+    """A model may write `permissions: [read, write]` (list of categories); the
+    normalizer must turn it into the mapping the schema expects."""
+    from roost.setup import normalize_config_dict
+    draft = {"name": "Poem Roost", "birds": [
+        {"id": "poet", "name": "Wingbeat", "role": "maker", "prompt": "write poems",
+         "permissions": ["write", "read"]},
+        {"id": "critic", "name": "Quillwing", "role": "critic", "prompt": "critique poems",
+         "permissions": ["read"]},
+    ]}
+    n = normalize_config_dict(draft)
+    assert n["birds"][0]["permissions"] == {"write": True, "read": True}
+    assert n["birds"][1]["permissions"] == {"read": True}
+    assert validate_config_dict(draft) == []

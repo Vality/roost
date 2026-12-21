@@ -8,6 +8,12 @@
   (previously the finally block set it after they had already been recorded, so
   `/api/metrics` `avg_activation_ms` stayed 0). Regression test added.
 
+### Fixed — setup steward output with list-form `permissions`
+
+- The live setup steward can write `permissions: [write, read]` (a list of category
+  names) on a bird; `normalize_config_dict` now coerces it to `{write: true, read: true}`
+  so the draft validates. (Seen in the cluster live suite: 11/12, the only failure.)
+
 ### Changed — a plan-only announcement is pushed to act once instead of posted
 
 - On a local model a turn can be just "I'll investigate …" / "I'm looking into …" and

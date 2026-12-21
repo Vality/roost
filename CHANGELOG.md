@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+_Nothing yet._
+
+## [0.9.4] — 2026-12-21
+
 ### Changed — `yield` requires a one-line reason
 
 - The `yield` tool's `reason` is now required (schema + runtime check). A bare `yield`

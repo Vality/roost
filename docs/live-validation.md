@@ -256,12 +256,13 @@ wall time, turns, tool calls, tokens, cache hits, task-board progress, health).
 \* measured once before the cluster agent's concurrency ceiling of 4 was known; not
 repeated.
 
-**Live 3-bird room trial — cloud DeepSeek-Flash (after the accounting fix)**
+**Live 3-bird room trial — cloud DeepSeek-Flash (after the accounting + degeneracy fixes)**
 
-- 3 trigger rounds, 13 turns, 13 tool calls, 4 posts (4 distinct), 66.5 s
-- prompt 81 629 tokens, completion 3 962, cached 62 592 (77.5 % hit ratio)
-- both seeded tasks completed with notes; a third task (#3) was created by the birds
-- per-activation: wren 35.9 s / 6 turns, sparrow 23.0 s / 5 turns, magpie 7.5 s / 2 turns
+- 3 trigger rounds, 15 turns, 14 tool calls, 2 posts (2 distinct), 31.0 s total
+- prompt 82 909 tokens, completion 3 196, cached 73 728 (88.9 % hit ratio)
+- both seeded tasks completed with notes; all three birds healthy (scores 0.00 / 0.00 / 0.07)
+- per-activation: wren 7.3 s / 6 turns (66 tok/s), sparrow 11.9 s / 7 turns (93 tok/s),
+  magpie 11.8 s / 2 turns (137 tok/s)
 
 **Live cluster trial — what ran before the engine crashed**
 

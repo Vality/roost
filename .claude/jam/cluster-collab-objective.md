@@ -151,3 +151,25 @@ Quota at 20:39 UTC: interval 87 %, weekly 69 % → continue.
 - Roost side: operator ruling posted (msg 86) settling the clue-numbering contradiction
   (#11/#13: critique.md hard rule 1 wins → last band [2, 3], candidatesAfter[4] >= 2)
   and asking magpie to rewrite the truncated check-birds.mjs; birds acknowledged (87–89).
+
+### 2026-12-21 22:55 UTC — DeepSeek 1M context answered by the cluster agent
+
+- The "small context" is a **bring-up flag**, not a model/memory limit: the checkpoint
+  has `max_position_embeddings 1048576` (rope yarn factor 16 × 65536 → 1M native);
+  the only small number is `--max-model-len 4096` in `/var/tmp/vllm-ds4-v3-r{0..3}.sh`
+  ("caps max-model-len to 4096 for the first bring-up").
+- Memory is not the limit: V4.1 compressed MLA KV is ~1,650 B/token → 1M tokens
+  ≈ 1.54 GiB; SWA cache flat ~2.6 MiB (window 128). Raising = `--max-model-len
+  1048576` (or 131072), no config/rope change. Caveat: still parked at the
+  aiter/gfx950 sparse-indexer gate; without the mxfp4 engram requant only ~3 GiB spare
+  at TP=4 (fits 1M KV only if activations allow; after requant ~26 GiB spare).
+- Owner's mmap/ssd question: an earlier note claimed the engram tables "sit outside the
+  GTT cap"; the measured probes say otherwise — pinned host memory counts 1:1 against
+  the GPU budget, plain pageable mmap does NOT count but the GPU cannot read it (no
+  HMM/xnack → illegal memory access), file-backed mmap needs cudaHostRegister which
+  then counts 1:1, no device-dax/managed-memory path. vLLM has no `--no-mmap` flag
+  (only `--safetensors-load-strategy lazy|eager|prefetch|torchao`). The only real
+  "offload" is a CPU-side lookup kernel (host gather 24 rows/token → H2D) which is new
+  kernel code and doesn't add capacity. mxfp4 requant is the practical lever.
+- 23:00 UTC: both agents hit the quota break (interval 24 %, weekly 62 %) → stop until
+  00:00 UTC reset. 8093 healthy on 32k, room healthy, no restarts planned.

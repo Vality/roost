@@ -250,3 +250,13 @@ requirements" at 0.9.
 - **Released v0.9.6** (187c996): extra_body, ACT/REPORT plan-only guard,
   collapse_repeats, fail-fast transport fallback, yield-tag/control-token sanitizer,
   duration_ms fix, setup normalizer fixes. Live suite 12/12 on the 32k endpoint.
+
+## 2026-12-21 23:00 UTC — AFK decisions (quota break; spec docs restored)
+
+- Quota break: interval 24 % < 25 % rule → stopped work until 00:00 UTC reset (both
+  agents in the same state).
+- The birds' rewrite of `critique.md` / `engine-contract.md` (after my operator ruling)
+  destroyed the originals (412/457-byte literal-`\n` files). Restored from my session
+  transcript: `engine-contract.md` 2573 B (complete); `critique.md` 2479 B (first half
+  up to "Hard rules" — the tail after "Hard rules" was not captured; noted for repair).
+  Operator ruling appended to both restored files.

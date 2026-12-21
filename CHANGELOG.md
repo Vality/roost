@@ -12,6 +12,10 @@
 - Router stats (`fallback_attempts`, `fallbacks_used`, `by_provider`,
   `last_fallback_at/from`, `last_error`, and the configured routes) are exposed in
   `GET /api/metrics` (`router`), `GET /api/roost` (`router`), and `ProviderRouter.stats_snapshot()`.
+- **`providers.<name>.request_timeout`** (seconds, optional): a per-request timeout
+  applied inside the router, so a **hung** primary (open connection, no reply) becomes
+  a `ProviderError` and the route's fallbacks get their turn instead of the activation
+  stalling.
 
 ## [0.9.4] — 2026-12-21
 

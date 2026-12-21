@@ -2,7 +2,13 @@
 
 ## [Unreleased]
 
-_Nothing yet._
+### Fixed — context window accounting
+
+- **Tool schema + output tokens are reserved in the context budget**: `ContextBuilder.build`
+  takes `reserve_tokens` (the runner passes the tool-schema size + `max_output_tokens`),
+  and `AgentRunner` trims the oldest tool results in place (then oldest exchanges)
+  before any turn that would still exceed `context_size`. On a small-window endpoint
+  (8192) the budget previously ignored the ~3.2k-token tool schema sent every turn.
 
 ## [0.9.1] — 2026-12-21
 

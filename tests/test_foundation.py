@@ -501,3 +501,12 @@ def test_hung_primary_times_out_and_falls_back():
     snap = r.stats_snapshot()
     assert snap["fallback_attempts"] == 1 and snap["fallbacks_used"] == 1
     assert "timed out" in (snap["last_error"] or "")
+
+
+def test_provider_extra_body_is_merged_into_the_openai_payload():
+    prov = OpenAIProvider(ProviderConfig(
+        kind="openai", base_url="http://x", api_key="k",
+        extra_body={"chat_template_kwargs": {"enable_thinking": False}}))
+    req = ModelRequest(model="m", system="", messages=[ChatMessage(role="user", content="hi")])
+    p = prov.build_payload(req)
+    assert p["chat_template_kwargs"] == {"enable_thinking": False}

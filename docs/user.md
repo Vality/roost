@@ -35,6 +35,9 @@ providers:
     max_output_tokens: 2048
     request_timeout: null    # seconds per request; a timeout becomes a provider error
                              # (so a hung primary falls through to the route's fallbacks)
+    extra_body: {}           # JSON fields merged into every chat-completions request
+                             # e.g. {chat_template_kwargs: {enable_thinking: false}}
+                             # turns off a local Qwen3 model's thinking (much faster turns)
     extra_headers: {}
   # anthropic:
   #   kind: anthropic

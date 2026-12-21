@@ -25,6 +25,10 @@ class ProviderConfig(BaseModel):
     # A timeout is treated like a provider error, so a hung primary falls through to
     # the route's fallbacks instead of stalling the activation.
     request_timeout: float | None = None
+    # extra JSON fields merged into every chat-completions payload for this provider
+    # (e.g. {"chat_template_kwargs": {"enable_thinking": false}} to turn off a local
+    # reasoning model's thinking, or vendor-specific options). Top-level keys here win.
+    extra_body: dict[str, Any] = Field(default_factory=dict)
 
     def resolved_key(self) -> str:
         if self.api_key:

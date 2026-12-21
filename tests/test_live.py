@@ -12,6 +12,9 @@ import pytest
 
 LITELLM = os.environ.get("ROOST_LIVE_BASE_URL", "http://127.0.0.1:4000")
 MODEL = os.environ.get("ROOST_LIVE_MODEL", "DeepSeek-Flash")
+CONTEXT = int(os.environ.get("ROOST_LIVE_CONTEXT_SIZE", "32768"))
+ACTIVATION = int(os.environ.get("ROOST_LIVE_ACTIVATION_SECONDS", "120"))
+MAX_OUT = int(os.environ.get("ROOST_LIVE_MAX_OUTPUT_TOKENS", "2048"))
 pytestmark = pytest.mark.live
 
 
@@ -40,6 +43,8 @@ def _roost(workdir: str | None = None, sandbox: str = "none"):
     cfg = default_config()
     cfg.store_path = ":memory:"
     cfg.providers["local"].base_url = LITELLM
+    cfg.providers["local"].context_size = CONTEXT
+    cfg.providers["local"].max_output_tokens = MAX_OUT
     cfg.default_model = MODEL
     cfg.classifier = ClassifierConfig(enabled=False)
     # each live run gets a fresh working directory so runs do not leak state into each other
@@ -47,7 +52,7 @@ def _roost(workdir: str | None = None, sandbox: str = "none"):
     cfg.sandbox = SandboxConfig(profile=sandbox, timeout_seconds=20, workdir_root=wd)
     cfg.channels[0].cwd = wd
     cfg.run.default_interval_seconds = 3600
-    cfg.run.activation_seconds = 120
+    cfg.run.activation_seconds = ACTIVATION
     cfg.run.max_turns_per_activation = 18
     for b in cfg.birds:
         b.nudge = {}
@@ -64,7 +69,7 @@ async def test_live_provider_openai_shape():
     from roost.providers import OpenAIProvider
     p = OpenAIProvider(ProviderConfig(kind="openai", base_url=LITELLM, api_key="sk-local"))
     req = ModelRequest(model=MODEL, system="You are a terse assistant. Answer in one word.",
-                       messages=[ChatMessage(role="user", content="Say 'ok'.")], max_tokens=200)
+                       messages=[ChatMessage(role="user", content="Say 'ok'.")], max_tokens=600)
     turn = await p.turn(req)
     assert turn.text.strip().lower().startswith("ok")
     # tool call round trip
@@ -73,7 +78,7 @@ async def test_live_provider_openai_shape():
                         tools=[ToolSpec(name="calc", description="Add two numbers",
                                         parameters={"type": "object", "properties": {
                                             "a": {"type": "integer"}, "b": {"type": "integer"}},
-                                            "required": ["a", "b"]})], max_tokens=80)
+                                            "required": ["a", "b"]})], max_tokens=600)
     turn2 = await p.turn(req2)
     assert turn2.tool_calls, "DeepSeek-Flash should call the tool"
     await p.aclose()
@@ -88,7 +93,7 @@ async def test_live_anthropic_shape():
     p = AnthropicProvider(ProviderConfig(kind="anthropic", base_url=LITELLM, api_key="sk-local"))
     turn = await p.turn(ModelRequest(model=MODEL, system="Answer in one word.",
                                      messages=[ChatMessage(role="user", content="Say 'ok'.")],
-                                     max_tokens=200))
+                                     max_tokens=600))
     assert "ok" in turn.text.lower()
     await p.aclose()
 

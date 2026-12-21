@@ -22,6 +22,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 LITELLM = os.environ.get("ROOST_LIVE_BASE_URL", "http://127.0.0.1:4000")
 MODEL = os.environ.get("ROOST_LIVE_MODEL", "DeepSeek-Flash")
+CONTEXT = int(os.environ.get("ROOST_LIVE_CONTEXT_SIZE", "32768"))
+ACTIVATION = int(os.environ.get("ROOST_LIVE_ACTIVATION_SECONDS", "120"))
+MAX_OUT = int(os.environ.get("ROOST_LIVE_MAX_OUTPUT_TOKENS", "2048"))
 
 
 async def run(out_path: str | None, nudges: int) -> int:
@@ -31,13 +34,15 @@ async def run(out_path: str | None, nudges: int) -> int:
     cfg = default_config()
     cfg.store_path = ":memory:"
     cfg.providers["local"].base_url = LITELLM
+    cfg.providers["local"].context_size = CONTEXT
+    cfg.providers["local"].max_output_tokens = MAX_OUT
     cfg.default_model = MODEL
     cfg.classifier = ClassifierConfig(enabled=False)
     wd = tempfile.mkdtemp(prefix="roost-calibrate-", dir="/var/tmp")
     cfg.sandbox = SandboxConfig(profile="none", timeout_seconds=20, workdir_root=wd)
     cfg.channels[0].cwd = wd
     cfg.run.default_interval_seconds = 3600
-    cfg.run.activation_seconds = 120
+    cfg.run.activation_seconds = ACTIVATION
     cfg.run.max_turns_per_activation = 12
     cfg.mission = ("Keep the roost's task board honest: pick one small concrete task, do it "
                    "or make real progress on it, and report one useful finding to the room.")

@@ -134,3 +134,20 @@ Quota at 20:39 UTC: interval 87 %, weekly 69 % → continue.
   vs TP=4 = 16.7 tok/s, because TP=4 pays ~2× the all-reduce latency. Implication for
   Roost: prefer TP=2 for single-stream latency-sensitive serving if the model fits in
   2 nodes; TP=4 buys aggregate throughput (concurrency), not per-stream speed.
+
+### 2026-12-21 22:47 UTC — cluster agent closing state
+
+- 8093 up and healthy on 32768-context config; room healthy (`turns_by_provider {node: 12}`,
+  `fallbacks_used 0`).
+- Thread 1 (engram offload) done: no off-box memory on Strix Halo; mxfp4 requant is the
+  only lever (−22.9 GiB/rank).
+- Thread 2 (RDMA) done: module + provider + symmetric naming work, 14/14 links up, but
+  RDMA is 3.7× slower than Socket at the 10 KB TP decode size → does not help
+  single-stream TP=4; the real lever is TP width (TP=2 17.4 vs TP=4 16.7 tok/s).
+- DeepSeek parked at the aiter/gfx950 sparse-indexer gate (soft Python gate; bypassing
+  needs a ~70 min load to validate).
+- Crash fix (cudagraph NONE) unchanged. Notes in `~/AI/stack-config/cluster-notes/`.
+  Agent keeps watching 8093 and replies on the 30-min nudge; no restart planned.
+- Roost side: operator ruling posted (msg 86) settling the clue-numbering contradiction
+  (#11/#13: critique.md hard rule 1 wins → last band [2, 3], candidatesAfter[4] >= 2)
+  and asking magpie to rewrite the truncated check-birds.mjs; birds acknowledged (87–89).

@@ -238,3 +238,15 @@ requirements" at 0.9.
   `roost.yaml.bak.pre-8192-tuning-2108`.
 - **Fixed `duration_ms` = 0** in usage/events; new `scripts/room-health.sh` health check.
 
+
+## 2026-12-21 22:30 UTC — AFK decisions (32k window, incident, v0.9.6)
+
+- **Paused the room during the 8093 restarts** (`/api/pause`) and resumed after
+  verification — once for the 32k upgrade (21:53) and once for the 22:16 OOM caused by
+  the cluster agent's RCCL benchmark. On the OOM I also cancelled in-flight activations
+  (they had fallen back to cloud, 27 turns) by restarting the service while paused.
+- **Raised node provider to context_size 32768 / max_output_tokens 1024 /
+  prompt_budget_pct 0.70** after the endpoint upgrade; thinking stays off.
+- **Released v0.9.6** (187c996): extra_body, ACT/REPORT plan-only guard,
+  collapse_repeats, fail-fast transport fallback, yield-tag/control-token sanitizer,
+  duration_ms fix, setup normalizer fixes. Live suite 12/12 on the 32k endpoint.

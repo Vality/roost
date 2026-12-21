@@ -176,3 +176,21 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   routing, per-provider `request_timeout`, reasoning `[BUDGET]` bump, leaked-markup
   sanitizer, `turns_by_provider`. Synced with the cluster agent (two queued messages:
   leak FYI + RCCL benchmark ack).
+
+
+## Update — 2026-12-21 21:15 UTC: local-inference tuning on the 8192 window
+
+- Diagnosed empty `yielded` activations on the cluster room (21:05 UTC): thinking was
+  exhausting the output budget (some turns 3–4k reasoning tokens), so turns ended with
+  `finish_reason: length`, no text, no tool call. Probe: thinking on 214 tok / 24.7 s vs
+  off 44 tok / 5.7 s (clean prose, tool calls still parsed). Added
+  `ProviderConfig.extra_body`, set `chat_template_kwargs: {enable_thinking: false}` on
+  the deployed node provider; activations now finish in 1–2 clean turns.
+- Tool schema was 2862 tokens (35 % of 8192). Deployed config tuned: 23-tool allowlist
+  (schema 1972), `prompt_budget_pct: 0.78`, node `max_output_tokens: 768` → 3649-token
+  prompt budget and 1111 local-context tokens (was 435).
+- Fixed activation `duration_ms` always 0 (stamped after accounting); real durations now
+  recorded (e.g. 113675 ms). Added `scripts/room-health.sh` (one-command health check,
+  leaked-markup scan) and documented it.
+- Suite 367 passed, ruff clean. Unreleased now: duration fix, `extra_body`.
+

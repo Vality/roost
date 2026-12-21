@@ -425,10 +425,12 @@ class AgentRunner:
                                 posts_this_activation.append(m)
                                 res.messages.append(m)
                         acted = True
-                    if result.data.get("yield"):
+                    if result.data.get("yield") and result.ok:
                         yielded = True
                         if tc.name == "yield":
                             yield_reason = str(result.data.get("reason") or "").strip()
+                    # a rejected `yield` (no reason) returns an error to the bird and lets
+                    # it continue its turn instead of ending the activation silently
                 await self._emit_activity("tool_result", bird_id, tool=tc.name, ok=result.ok,
                                           preview=(result.content or result.error or "")[:300])
                 payload = result.content if result.ok else f"ERROR: {result.error or 'failed'}"

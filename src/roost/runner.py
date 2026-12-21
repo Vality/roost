@@ -402,16 +402,24 @@ class AgentRunner:
                     continue
                 said_nothing = not any(m.author_type == "bird" and m.author_id == bird_id
                                        for m in posts_this_activation)
-                # a plan-only announcement with no tool call yet: push the bird to act
-                # once instead of posting "I'll investigate ..." as if it were a result
-                if (txt and said_nothing and res.tool_calls == 0 and not act_asked
+                # a plan-only announcement is not a result: push the bird once to act
+                # (no tools yet) or to report what it actually found (tools already run)
+                # instead of posting "I'll investigate ..." as if it were the finding
+                if (txt and said_nothing and not act_asked
                         and turn_idx < max_turns - 1 and _looks_like_plan_only(txt)):
                     act_asked = True
                     messages.append(ChatMessage(role="assistant", content=txt))
-                    messages.append(ChatMessage(role="user", content=(
-                        "[ACT] You announced a plan but have not done anything yet. Do the "
-                        "work now with your tools (read the files, run the check), then "
-                        "post what you actually found with `say` or plain text.")))
+                    if res.tool_calls == 0:
+                        messages.append(ChatMessage(role="user", content=(
+                            "[ACT] You announced a plan but have not done anything yet. Do the "
+                            "work now with your tools (read the files, run the check), then "
+                            "post what you actually found with `say` or plain text.")))
+                    else:
+                        messages.append(ChatMessage(role="user", content=(
+                            "[REPORT] You used tools this activation, then ended with a "
+                            "statement of what you will do next. Post a one-line summary of "
+                            "what you actually did or found now with `say` or plain text, "
+                            "then stop.")))
                     continue
                 if txt:
                     text_acc.append(txt)
@@ -644,7 +652,9 @@ class AgentRunner:
 # A turn that only announces intent ("I'll investigate X...", "Let me check Y")
 # with no tool call is a plan, not a result. Some local models stop right there.
 _PLAN_ANNOUNCE_RE = re.compile(
-    r"^\s*(i['’]ll|i will|let me|i['’]m going to|i am going to|let['’]s)\b", re.IGNORECASE)
+    r"^\s*(i['’]ll|i will|let me|let['’]s|i['’]m going to|i am going to|"
+    r"i['’]m (?:looking into|investigating|checking|reviewing|analyzing|analysing|"
+    r"examining|planning|about to|now looking|going to))\b", re.IGNORECASE)
 
 
 def _looks_like_plan_only(text: str) -> bool:

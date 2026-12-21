@@ -10,10 +10,12 @@
 
 ### Changed — a plan-only announcement is pushed to act once instead of posted
 
-- On a local model a zero-tool turn can be just "I'll investigate …" and stop. The
-  runner now detects that shape (`_looks_like_plan_only`: short, no question, starts
-  with "I'll / I will / let me / I'm going to") and gives the bird one `[ACT]` turn to
-  do the work, so the room gets the finding instead of the announcement.
+- On a local model a turn can be just "I'll investigate …" / "I'm looking into …" and
+  stop. The runner now detects that shape (`_looks_like_plan_only`: short, no question,
+  starts with "I'll / I will / let me / I'm going to / I'm looking into / investigating /
+  checking / reviewing / …") and gives the bird one push: `[ACT]` (do the work with
+  tools) when it has not called a tool yet, `[REPORT]` (say what you actually found)
+  when it already ran tools — so the room gets the finding instead of the plan.
 
 ### Fixed — a model repeating its plan is collapsed before it reaches the room
 

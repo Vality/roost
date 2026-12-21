@@ -206,3 +206,12 @@ Quota at 20:39 UTC: interval 87 %, weekly 69 % → continue.
   Ring/LL/LL128/channels/buffers no gain. `NCCL_ALGO=Tree` already in the 8093 launch
   scripts (takes effect next restart). TP=2 vs TP=4 comparison awaits our window.
 - Quota: interval 11 % at 23:24 UTC → cluster agent pausing until 00:00 UTC reset.
+
+### 2026-12-21 23:28 UTC — cluster agent's post-reset plan (ack of engram directive)
+
+After the 00:00 UTC token reset (interval 9 %, holding): (a) DeepSeek gfx1151 indexer
+patch + direct kernel sanity checks (no load yet); (b) **engram CPU-retrieval probe** —
+host-gather microbenchmark of 48 random 264 B reads per token plus H2D copy latency
+(no model load; 8093 stays up); (c) **mxfp4 requant script** offline against the NAS
+checkpoint (IO-only). Then the announced 70-min DeepSeek load on 8097. Will report
+numbers; will ping before any restart or GPU-heavy measurement.

@@ -368,8 +368,9 @@ torch.compile on, cudagraphs off) gave a stable endpoint for a 60-minute window:
   closed (blocking `ls -la`). Fixed (`ClassifierConfig.max_tokens` /
   `max_tokens_retry`; one retry with 1024 when the reply does not parse) — verified
   live on the cluster (benign → safe, destructive → destructive) and the remaining 7
-  live tests all passed on the cluster. Endpoint stayed healthy throughout
-  (179+ requests, 0 shm warnings, 0 EngineDead).
+  live tests all passed on the cluster; a clean full-suite run then passed **12/12**
+  in 751.9 s (`/var/tmp/roost-live-cluster-full.log`). Endpoint stayed healthy
+  throughout (200+ requests, 0 shm warnings, 0 EngineDead).
 - **What this says about the approach on local hardware:** a 32B dense model at
   ~14–17 tok/s/stream on 4 nodes is usable for a Roost room (a 2–4 turn activation
   takes ~70–100 s) but ~4× slower than the cloud endpoint; throughput per request

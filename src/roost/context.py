@@ -419,13 +419,20 @@ class ContextBuilder:
 
     def build(self, bird_id: str, trigger: str, now: datetime | None = None,
               trigger_content: list[ContentBlock] | None = None,
-              exclude_trigger_msg_id: int | None = None) -> BuiltContext:
-        """Assemble the prompt for one activation of `bird_id`."""
+              exclude_trigger_msg_id: int | None = None,
+              reserve_tokens: int = 0) -> BuiltContext:
+        """Assemble the prompt for one activation of `bird_id`.
+
+        `reserve_tokens` is subtracted from the budget for things the request carries
+        besides the prompt text — the tool schema and the reply's output tokens — so
+        a small-window endpoint (e.g. 8192) is not overrun by a prompt that fits the
+        budget but not the window.
+        """
         now = (now or datetime.now(UTC)).astimezone(UTC)
         cfg_bird = self.cfg.bird(bird_id)
         channel = cfg_bird.channel if cfg_bird else "general"
         model_ref = cfg_bird.model if cfg_bird else None
-        budget = self.cfg.budget_tokens_for(model_ref)
+        budget = max(0, self.cfg.budget_tokens_for(model_ref) - max(0, int(reserve_tokens)))
         b = self.cfg.budget
 
         system = self.static_system(bird_id)

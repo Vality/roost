@@ -103,3 +103,18 @@ Quota at 20:39 UTC: interval 87 %, weekly 69 % → continue.
   `<|start-of-text|>` control tokens were posted as text → stripped.
 - 32k thinking-on room trial: 3 activations, 8 turns, 9 tool calls, 3 posts, 271.7 s,
   3663 completion tok (1221/post). Thinking-off comparison trial running.
+
+### 2026-12-21 22:43 UTC — RDMA 4-node blocker narrowed to RCCL device-name matching
+
+- Cluster agent patched `kernel/ibdev.c` so `usb4_rdmaN` names are **symmetric per
+  link** (jhash of the unordered UUID pair + rail_id; GUIDs stay per-node). Reloaded
+  all 4 nodes with `roce_netdev=<each node's 80Gb/s netdev>` → **all 14/14 links
+  data_ready=1, 4 usb4_rdma devices per node**.
+- RDMA works again: `ib_write_bw` 1207 MiB/s (9.7 Gb/s) on a 40Gb/s rail; 2-node RCCL
+  64 MB = 1.309 GB/s busbw vs 1.102 Socket.
+- **4-node RCCL still fails**: each rank has 4 IB devices with different link names per
+  peer, RCCL wants matching NET ids across ranks → "Could not find NET with id 0".
+  Next options on their side: a 2-node TP=2 vLLM on the 80G Thunderbolt link with RDMA
+  (the topology that works) or an RCCL topology XML.
+- 8093 up and healthy throughout; no restarts planned. Room on :8788 healthy
+  (turns_by_provider {node: 6}, fallbacks 0).

@@ -124,6 +124,11 @@ def test_default_config_and_route():
     assert prov.base_url.endswith(":4000") and model == "DeepSeek-Flash"
     assert cfg.route("local/MiniMax-M3")[1] == "MiniMax-M3"
     assert cfg.route("anthropic/claude-x")[1] == "claude-x"
+    # slash-bearing model ids that are not provider refs pass through verbatim
+    assert cfg.route("/home/vality/models/Qwen3-32B-W4A16")[1] == "/home/vality/models/Qwen3-32B-W4A16"
+    assert cfg.route("/home/vality/models/Qwen3-32B-W4A16")[0] is cfg.get_provider()
+    assert cfg.route("Qwen/Qwen3-32B")[1] == "Qwen/Qwen3-32B"
+    assert cfg.route("local/qwen/qwen3")[1] == "qwen/qwen3"
     assert cfg.context_size_for(None) == 32768
     assert cfg.budget_tokens_for(None) == int(32768 * 0.70)
 
@@ -187,6 +192,12 @@ def test_openai_build_payload_and_parse():
     assert turn.text == "" and turn.reasoning == "think"
     assert turn.tool_calls[0].arguments == {"t": "hi"} and turn.stop_reason == "tool_use"
     assert turn.usage.prompt_tokens == 10 and turn.usage.cached_tokens == 3
+    # vLLM reasoning parsers emit the thinking as `reasoning` (not `reasoning_content`)
+    turn_v = prov.parse_response({
+        "choices": [{"finish_reason": "stop", "message": {"content": "391", "reasoning": "2 x 200 - 9"}}],
+        "usage": {"prompt_tokens": 5, "completion_tokens": 3},
+    })
+    assert turn_v.text == "391" and turn_v.reasoning == "2 x 200 - 9"
 
 
 def test_openai_multimodal_payload():
@@ -239,6 +250,10 @@ def test_fake_provider_and_router():
     r1 = asyncio.run(router.turn(ModelRequest(model="local/MiniMax-M3", system="", messages=[])))
     assert r1.text == "one"
     assert fake.calls[-1].model == "MiniMax-M3"  # router rewrites model to the resolved id
+    # slash-bearing model ids are passed through verbatim, not truncated at the first slash
+    assert router.resolve("/home/vality/models/Qwen3-32B-W4A16")[2] == "/home/vality/models/Qwen3-32B-W4A16"
+    assert router.resolve("Qwen/Qwen3-32B")[2] == "Qwen/Qwen3-32B"
+    assert router.resolve("anthropic/claude-x")[2] == "claude-x"
     r2 = asyncio.run(router.turn(ModelRequest(model="x", system="", messages=[])))
     assert r2.text == "two"
     r3 = asyncio.run(router.turn(ModelRequest(model="x", system="", messages=[])))

@@ -468,6 +468,7 @@ class ProviderRouter:
         self._lock_ready = True
         self.stats: dict[str, Any] = {
             "fallback_attempts": 0, "fallbacks_used": 0, "by_provider": {},
+            "turns_by_provider": {},
             "last_fallback_at": None, "last_fallback_from": None, "last_error": None,
         }
 
@@ -566,6 +567,7 @@ class ProviderRouter:
                                 name, str(exc)[:160], chain[i + 1][0])
                     continue
                 raise
+            self.stats["turns_by_provider"][name] = self.stats["turns_by_provider"].get(name, 0) + 1
             if i > 0:
                 self.stats["fallbacks_used"] += 1
                 self.stats["by_provider"][name] = self.stats["by_provider"].get(name, 0) + 1
@@ -582,6 +584,7 @@ class ProviderRouter:
             "fallback_attempts": self.stats["fallback_attempts"],
             "fallbacks_used": self.stats["fallbacks_used"],
             "by_provider": dict(self.stats["by_provider"]),
+            "turns_by_provider": dict(self.stats["turns_by_provider"]),
             "last_fallback_at": self.stats["last_fallback_at"],
             "last_fallback_from": self.stats["last_fallback_from"],
             "last_error": self.stats["last_error"],

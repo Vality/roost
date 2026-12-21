@@ -455,7 +455,10 @@ def test_router_returns_primary_answer_without_fallback_when_healthy():
     r._instances["cloud"] = Ok()
     turn = asyncio.run(r.turn(ModelRequest(model="primary", system="", messages=[])))
     assert turn.text == "from /home/vality/models/Qwen3-32B-W4A16"
-    assert r.stats_snapshot()["fallbacks_used"] == 0
+    snap = r.stats_snapshot()
+    assert snap["fallbacks_used"] == 0
+    # turns_by_provider shows the primary is actually serving traffic
+    assert snap["turns_by_provider"] == {"node": 1} and snap["by_provider"] == {}
 
 
 def test_router_raises_when_all_fallbacks_fail():

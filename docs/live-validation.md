@@ -349,9 +349,16 @@ silent (the degeneracy detector's job).
   amdgpu reset/fault in the kernel log — a GPU kernel that never returns (the
   `sample_tokens` / all-gather timeouts are just the watchdog waking). It reproduced
   with no in-inference Triton JIT warning, so the JIT hypothesis is weakened; the
-  trigger was a second concurrent request (`Running: 1, Waiting: 1`). Evidence:
-  `/var/tmp/gpu-hang-evidence.md` on the head node. This is a vLLM/ROCm engine issue
-  on the cluster, not a Roost fault; the cluster agent continues the diagnosis.
+  trigger was a second concurrent request (`Running: 1, Waiting: 1`). Disabling the
+  `lm_head` skinny-GEMM guard (`VLLM_SKINNY_GEMM_MAX_WEIGHT_BYTES=2**60`) does **not**
+  prevent the hang, so that fall-through is not the cause. Current lead: gfx1151's
+  attention backend `ROCM_RDNA_ATTN` selects a **batched decode kernel**
+  (`rdna_decode_batch_*`, split-KV with arrival counters) only when `nseq > 1` — i.e.
+  the moment a second concurrent request arrives. Candidate mitigations being tested:
+  `--attention-backend TRITON_ATTN`, `--max-num-seqs 1`, `--enforce-eager`.
+  Evidence: `/var/tmp/gpu-hang-evidence.md` on the head node. This is a vLLM/ROCm
+  engine issue on the cluster, not a Roost fault; the cluster agent continues the
+  diagnosis. (Roost's `run.concurrent_max: 1` also keeps `nseq` at 1 client-side.)
 - The cluster endpoint was relaunched at 12:18 UTC (same scripts, `hermes` tool parser +
   `qwen3` reasoning parser) and **two-bird room trial** proved further:
   - provider shape tests (OpenAI text + tool call, Anthropic): PASS

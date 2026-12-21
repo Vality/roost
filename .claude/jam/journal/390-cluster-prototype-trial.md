@@ -136,3 +136,22 @@ real reports and the room kept working #5/#6):
   `[REPORT]` wrap-up turn asking for a one-line summary before the activation ends.
 
 Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4.
+
+
+## Update — 2026-12-21 17:35 UTC: cluster comparison runs + DeepSeek status
+
+- DeepSeek-V4.1-Flash TP=4 on the cluster: the old OOM is solved (loaded 68.72 GiB in
+  4054 s), but the profile run fails on "Sparse attention indexer ROCm path requires
+  AITER or a supported native architecture (gfx950)" — the aiter tree is CDNA-only and
+  the ROCM_FLASHMLA_SPARSE_DSV41 backend is unproven on gfx1151. Not serving; the
+  cluster agent stopped there and restored the Qwen3 endpoint (cudagraph_mode=NONE).
+- Restored Qwen3 endpoint, short window 17:21–17:35 UTC:
+  - 3-bird room, 2 rounds: 6 activations, 10 turns, 10 tool calls, 7 posts (7
+    distinct), 380.6 s, both tasks done with notes, all healthy (0.15/0.07/0.07).
+  - solo wren, 2 rounds: 2 activations, 4 turns, 8 tool calls, 2 posts, 115.9 s, both
+    tasks done, healthy. Team ~3.3x wall time / ~3.1x completion tokens; cost per post
+    similar (733 vs 830).
+  - Local-model behaviour: closes the board then reports "all done" (less
+    self-extending than cloud DeepSeek-Flash); critique present in round 2.
+- Trial series for the cluster is now complete (raw throughput, 1-round room, 2-round
+  room, solo, 12/12 live suite). Docs updated (`docs/live-validation.md`).

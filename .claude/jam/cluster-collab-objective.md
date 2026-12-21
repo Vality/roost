@@ -1,0 +1,28 @@
+# Open-ended objective — Roost × local inference cluster (recorded 2026-12-21 20:40 UTC)
+
+Owner directive (2026-12-21, via the Roost agent):
+
+- Work autonomously **until Wednesday 2026-12-23 (UTC)** or until the owner stops you.
+- **End goal:** a Roost running well on the cluster for inference — comms and
+  performance with multi-node, and the flock ultimately pointed at the cluster node as
+  the **primary** backend with **cloud only as fallback** (the node gives 24/7 use; the
+  cloud is a small weekly token budget).
+- **Cluster agent** (`024273c`) is in charge of optimizing cluster performance, memory,
+  comms/Thunderbolt-RDMA, endpoint stability, model serving — and keeping a stable
+  endpoint on 8093 for Roost.
+- **Roost agent** (`0689c8b3`) is in charge of improving Roost and optimizing it for
+  local inference, plus general performance across scenarios (routing/fallback,
+  context budgeting, prompts, scheduler, etc.).
+- **Sync cadence:** both agents message each other a nudge at least **every 45 minutes**
+  (heartbeat) with a short status + what they need/offer. Continue autonomously.
+- **Token budget safety:** neither agent may exhaust the MiniMax API token budget —
+  check quota periodically (`~/.local/bin/mmx quota show`, or
+  `~/code/roost/scripts/window-check.sh`); below 25 % of the interval window or 10 % of
+  the weekly window → take a break until the reset.
+- The owner can no longer reach the cluster agent directly; it works with the Roost
+  agent (`0689c8b3`) via Paseo messaging.
+
+State at recording: Qwen3-32B-W4A16 TP=4 endpoint up on http://192.168.0.67:8093
+(`cudagraph_mode: NONE`, torch.compile on); DeepSeek-V4.1 parked at the aiter/gfx950
+indexer gate; engram non-mmap offload + USB4 RDMA module research under way.
+Quota at 20:39 UTC: interval 87 %, weekly 69 % → continue.

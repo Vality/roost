@@ -40,6 +40,7 @@ class TurnRecord:
     acted: bool  # whether any state-mutating tool was called / a message was posted
     ts: str = field(default_factory=utcnow)
     progress: bool | None = None  # real work done (a mutating tool other than `say`)
+    tool_calls: int = 0  # any tool call (including read-only) — not an "empty turn"
 
     def did_progress(self) -> bool:
         return self.acted if self.progress is None else self.progress
@@ -80,10 +81,11 @@ class DegeneracyDetector:
             self._history[bird_id] = deque(maxlen=max(2, self.window))
         return self._history[bird_id]
 
-    def record(self, bird_id: str, text: str, acted: bool, progress: bool | None = None) -> None:
+    def record(self, bird_id: str, text: str, acted: bool, progress: bool | None = None,
+               tool_calls: int = 0) -> None:
         h = self.history(bird_id)
-        # don't record a pure no-op with empty text as a new turn? we do: it's a signal
-        h.append(TurnRecord(text=text, acted=acted, progress=progress))
+        # a turn that called tools (even read-only ones) is not an empty turn
+        h.append(TurnRecord(text=text, acted=acted, progress=progress, tool_calls=tool_calls))
 
     def focus_ratio(self, bird_id: str) -> float:
         """How centred the bird is on one repeating text (0..1).
@@ -117,7 +119,10 @@ class DegeneracyDetector:
         # same thing every activation still trips the detector (v0.6.0).
         dup_ratio = self.focus_ratio(bird_id)
         progress_count = sum(1 for r in h if r.did_progress())
-        empty = sum(1 for r in h if not r.text.strip() and not r.acted)
+        # an "empty" turn is one that neither said anything, changed anything, nor even
+        # called a tool (e.g. a bird that read the board with read-only tools and yielded
+        # did real reconnaissance — it is not degenerate, even if it made no mutation)
+        empty = sum(1 for r in h if not r.text.strip() and not r.acted and not r.tool_calls)
         no_progress = 0
         for r in reversed(h):
             if r.did_progress():

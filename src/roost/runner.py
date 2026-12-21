@@ -391,7 +391,8 @@ class AgentRunner:
         # cooldown exactly when the endpoint comes back.
         infrastructure_failure = res.outcome in ("error", "timeout") and res.turns == 0
         if not infrastructure_failure:
-            self.detector.record(bird_id, said, acted, progress=progressed)
+            self.detector.record(bird_id, said, acted, progress=progressed,
+                                 tool_calls=res.tool_calls)
         degenerate, reason = self.detector.score(bird_id)
 
         st = self.store.get_bird_state(bird_id)

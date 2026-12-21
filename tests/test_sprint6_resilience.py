@@ -335,3 +335,22 @@ async def test_runner_prompt_tokens_fall_back_to_context_estimate_when_usage_mis
     await r.stop()
     assert res.turns == 1
     assert res.usage.prompt_tokens > 0
+
+
+@pytest.mark.asyncio
+async def test_runner_passes_tool_call_count_to_detector():
+    """A read-only + yield activation (tool calls, no mutation) must not be scored empty."""
+    from roost.models import ToolCall
+
+    def scout_then_yield(req):
+        return ModelTurn(tool_calls=[ToolCall(id="c1", name="task_list", arguments={}),
+                                     ToolCall(id="c2", name="yield", arguments={"reason": "looked"})],
+                         stop_reason="tool_use")
+
+    r, fake = make_roost(default=scout_then_yield)
+    for _ in range(4):
+        await r.trigger_bird("magpie", reason="nudge")
+    await r.stop()
+    h = r.bird_health("magpie")
+    assert h is not None and h.healthy and h.state != "cooldown"
+    assert h.score < 0.8

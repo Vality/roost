@@ -425,3 +425,19 @@ async def test_provider_outage_is_not_recorded_as_degenerate_behaviour():
     await r2.stop()
     h2 = r2.bird_health("wren")
     assert h2 is not None and not h2.healthy
+
+
+def test_read_only_reconnaissance_with_yield_is_not_an_empty_turn():
+    """A bird that inspects the board with read-only tools and yields has not produced an
+    empty turn; only a genuinely silent, tool-less, mutation-less activation is empty."""
+    d = DegeneracyDetector(window=4, threshold=0.8)
+    for _ in range(4):
+        d.record("magpie", "", acted=False, progress=False, tool_calls=2)
+    score, why = d.score("magpie")
+    assert score < 0.8 and why != "empty turns"
+
+    d2 = DegeneracyDetector(window=4, threshold=0.8)
+    for _ in range(4):
+        d2.record("magpie", "", acted=False, progress=False, tool_calls=0)
+    score2, why2 = d2.score("magpie")
+    assert score2 >= 0.8 and why2 in ("empty turns", "consecutive turns without progress")

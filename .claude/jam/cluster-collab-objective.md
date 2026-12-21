@@ -43,3 +43,19 @@ Quota at 20:39 UTC: interval 87 %, weekly 69 % → continue.
   (probe 214 tok/24.7 s → 44 tok/5.7 s); 8192-window tuning (23-tool allowlist,
   prompt_budget_pct 0.78, max_output_tokens 768); duration_ms fix; collapse_repeats fix;
   room-health.sh; suite 368 passed, ruff clean.
+
+### 2026-12-21 21:22 UTC — engram offload answer from the cluster agent (Thread 1)
+
+- There is **no "outside" memory on Strix Halo**: MemTotal 122.2 GiB, ttm.pages_limit
+  119 GiB, visible VRAM 1 GiB, MemTotal−TTM = 3.2 GiB. Probes on head: pinned/registered
+  host memory counts 1:1 against GPU free (1 GiB pin → free 12.01→11.01; 4 GiB pin → 9 GiB
+  cuda alloc OOM); plain pageable mmap does not count but the GPU cannot read it
+  (illegal memory access, no HMM/xnack); file-backed mmap works only after
+  cudaHostRegister, which then counts 1:1; no /dev/dax, no managed-memory path.
+- The only real lever is **mxfp4 requant of the two engram tables** (fp8 264 B/row →
+  mxfp4 136 B/row: 23.6 → 12.2 GiB/rank per table, saves ~22.9 GiB/rank;
+  `EngramLayout` already supports `engram_embed_quant=mxfp4`; needs an offline
+  conversion script, ~50 min I/O). Endpoint 8093 healthy, untouched.
+- Consequence for Roost: the cluster's usable headroom for KV cache / concurrency is
+  bounded by the 119 GiB TTM budget, so Roost's 8192 context and thinking-off tuning
+  (smaller prompts, fewer output tokens) is the right direction on the client side.

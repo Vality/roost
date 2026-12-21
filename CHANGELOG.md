@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+_Nothing yet._
+
+## [0.9.6] — 2026-12-21
+
 ### Fixed — activation `duration_ms` was always 0 in usage/events
 
 - `res.duration_ms` is stamped before the usage row and activation event are written

@@ -225,7 +225,10 @@ class OpenAIProvider(BaseProvider):
         stop = c.get("finish_reason") or "stop"
         stop_map = {"stop": "end_turn", "tool_calls": "tool_use", "length": "max_tokens",
                     "content_filter": "refusal"}
-        return ModelTurn(text=m.get("content") or "", reasoning=m.get("reasoning_content") or "",
+        # OpenAI-style servers split thinking into `reasoning_content`; vLLM's reasoning
+        # parsers emit it as `reasoning` — accept either.
+        reasoning = m.get("reasoning_content") or m.get("reasoning") or ""
+        return ModelTurn(text=m.get("content") or "", reasoning=reasoning,
                          tool_calls=tcs, usage=usage, stop_reason=stop_map.get(stop, stop), raw=data)
 
     async def turn(self, req: ModelRequest) -> ModelTurn:
@@ -417,10 +420,12 @@ class ProviderRouter:
             name, model = r.provider, r.model
         elif "/" in ref:
             head, tail = ref.split("/", 1)
-            if head in self.cfg.providers:
+            if head in self.cfg.providers and tail:
                 name, model = head, tail
-            else:
-                model = tail or ref
+            elif head in ("openai", "anthropic") and tail:
+                model = tail
+            # otherwise: a slash-bearing model id (e.g. a vLLM absolute path or an
+            # upstream id like Qwen/Qwen3-32B) is passed through verbatim
         if name is None:
             if self.cfg.default_provider in self.cfg.providers:
                 name = self.cfg.default_provider

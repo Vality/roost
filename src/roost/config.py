@@ -400,17 +400,23 @@ class RoostConfig(BaseModel):
 
     def route(self, model_ref: str | None) -> tuple[ProviderConfig, str]:
         """Resolve a model ref (`provider/model`, a route name, or a bare model id)
-        into (provider config, model id)."""
+        into (provider config, model id).
+
+        A leading segment is only stripped when it names a configured provider or a
+        provider kind (`openai/...`, `anthropic/...`) and the remainder is non-empty.
+        Any other slash-bearing id — vLLM absolute paths like
+        `/home/vality/models/Qwen3-32B-W4A16`, or upstream ids like `Qwen/Qwen3-32B` —
+        is passed through verbatim to the default provider.
+        """
         ref = model_ref or self.default_model
         if ref in self.model_routes:
             r = self.model_routes[ref]
             return self.get_provider(r.provider), r.model
         if "/" in ref:
             head, tail = ref.split("/", 1)
-            if head in self.providers:
+            if head in self.providers and tail:
                 return self.providers[head], tail
-            # a provider kind prefix falls through to the default provider
-            if tail:
+            if head in ("openai", "anthropic") and tail:
                 return self.get_provider(), tail
         return self.get_provider(), ref
 

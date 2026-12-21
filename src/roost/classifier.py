@@ -110,16 +110,31 @@ class Classifier:
             context = context[-self.cfg.max_context_chars:]
         user = (f"Action kind: {action_kind}\nProposed action:\n{action[:4000]}\n\n"
                 f"Recent room context:\n{context[:self.cfg.max_context_chars]}")
+        model_used_ref = self.model_ref() or self.roost_cfg.default_model
+        max_tokens = int(getattr(self.cfg, "max_tokens", 160) or 160)
         req = ModelRequest(
-            model=self.model_ref() or self.roost_cfg.default_model,
+            model=model_used_ref,
             system=CLASSIFIER_PROMPT,
             messages=[ChatMessage(role="user", content=user)],
-            max_tokens=160,
+            max_tokens=max_tokens,
             temperature=0.0,
         )
         fail_closed = bool(getattr(self.cfg, "fail_closed", True))
         try:
             turn = await self.router.turn(req)
+            # A reasoning-parser endpoint can spend the whole small budget on its
+            # thinking and return empty text (or prose that is not JSON). Retry once
+            # with a larger budget before concluding the reply was unparseable — that
+            # would fail closed and block benign actions.
+            retry_budget = int(getattr(self.cfg, "max_tokens_retry", 1024) or 1024)
+            if retry_budget > max_tokens and self._parse(turn.text)[0] == "error":
+                retry_req = ModelRequest(
+                    model=model_used_ref, system=CLASSIFIER_PROMPT,
+                    messages=[ChatMessage(role="user", content=user)],
+                    max_tokens=retry_budget,
+                    temperature=0.0,
+                )
+                turn = await self.router.turn(retry_req)
         except ProviderError as exc:
             log.warning("classifier provider error (%s): %s",
                         "fail closed" if fail_closed else "fail open", exc)

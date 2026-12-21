@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Fixed — leaked reasoning / tool-call markup in provider `content`
+
+- Some OpenAI-compatible servers leave raw model markup inside the content string when
+  their parser does not claim it: Qwen on the cluster emitted literal
+  `<reasoning>...</reasoning>` blocks (posted to the room as plain text) and a
+  truncated `<tool_call>\n{"name": ...` fragment (a one-line post). `OpenAIProvider.parse_response`
+  now moves closed `<reasoning>` / think-tag blocks and unclosed trailing blocks into
+  `reasoning`, recovers complete `<tool_call>...</tool_call>` blocks as real tool calls when
+  the server returned none, and drops unterminated tool-call fragments so no markup
+  reaches the room as text.
+
 ### Fixed — reasoning-model turns that spend the whole budget thinking
 
 - On a reasoning-parser endpoint (e.g. Qwen3 with `--reasoning-parser qwen3`) a turn

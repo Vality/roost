@@ -493,3 +493,42 @@ async def test_classifier_retries_with_a_larger_budget_on_an_unparseable_reply()
     assert res.allowed and res.verdict == "safe"
     assert seen[:2] == [160, 1024], f"expected a small attempt then a retry, saw {seen}"
     _ = ChatMessage
+
+
+@pytest.mark.asyncio
+async def test_reasoning_model_empty_max_tokens_turn_gets_a_budget_bump():
+    """A reasoning-parser endpoint can spend the whole max_tokens on thinking and return
+    no text / no tool calls with stop_reason max_tokens. The runner must retry once with
+    a larger budget (and ask for a shorter answer) instead of ending silently."""
+    from roost.models import ModelRequest, Usage
+
+    seen: list[int] = []
+    prompts: list[str] = []
+
+    class ThinkingFake(FakeProvider):
+        async def turn(self, req: ModelRequest) -> ModelTurn:
+            seen.append(req.max_tokens)
+            prompts.append(req.messages[-1].text())
+            if len(seen) == 1:
+                return ModelTurn(text="", reasoning="thinking...", stop_reason="max_tokens",
+                                 usage=Usage(prompt_tokens=10, completion_tokens=50))
+            return ModelTurn(text="final answer", stop_reason="end_turn",
+                             usage=Usage(prompt_tokens=10, completion_tokens=5))
+
+    cfg = default_config()
+    cfg.store_path = ":memory:"
+    cfg.classifier = ClassifierConfig(enabled=False)
+    cfg.run.default_interval_seconds = 3600
+    for b in cfg.birds:
+        b.nudge = {}
+    r = Roost(cfg, fake=ThinkingFake())
+    try:
+        res = await r.trigger_bird("wren", reason="nudge")
+        assert res.outcome == "done"
+    finally:
+        await r.stop()
+    assert len(seen) == 2, f"expected a retry after the empty max_tokens turn: {seen}"
+    assert seen[1] > seen[0], f"retry budget should be larger: {seen}"
+    assert any("[BUDGET]" in p for p in prompts)
+    posts = [m for m in r.store.list_messages() if m.author_type == "bird"]
+    assert posts and "final answer" in posts[-1].text

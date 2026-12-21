@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed — reasoning-model turns that spend the whole budget thinking
+
+- On a reasoning-parser endpoint (e.g. Qwen3 with `--reasoning-parser qwen3`) a turn
+  can hit `max_tokens` while still thinking and return no text and no tool calls. The
+  runner now detects that (`stop_reason == "max_tokens"`, empty text, no tool calls),
+  doubles the output budget once (capped at +2048) and asks for a shorter answer,
+  instead of ending the activation silently.
+
 ### Added — provider fallback routing (`model_routes.<name>.fallbacks`)
 
 - A `ModelRoute` can list ordered `fallbacks` (each a `provider/model` ref, a route

@@ -374,8 +374,17 @@ regression test in `tests/test_sprint6_resilience.py`.
   (`num_computed_tokens=[6346], num_output_tokens=[398]`), matching both earlier
   crashes. The RDNA attention **pre-fill** kernel also uses split-KV arrival counters,
   and `_serve_mixed()` runs decodes + a freshly admitted request on the prefill kernel
-  (`0 < nd < nseq`) — so the spin suspect is the prefill/mixed path. Next arms:
-  `--attention-backend TRITON_ATTN`, `--enforce-eager`. Evidence:
+  (`0 < nd < nseq`) — so the spin suspect is the prefill/mixed path. `TRITON_ATTN`
+  (Arm D) **also failed** with the same hang, ruling out the RDNA attention kernels.
+  Current suspect: on a partial prefix-cache hit the model runner calls
+  `copy_kv_cache_blocks_inplace()` right before the forward pass
+  (`gpu/model_runner.py:1473`), launching `_copy_runs_kernel`
+  (`vllm/v1/worker/utils.py:1009`) over address runs from `_block_copy_runs()` — this
+  only runs for a resumed request with a cached prefix, i.e. exactly the two follow-ups
+  (7 025 and 6 346 computed tokens). Next arm: `--no-enable-prefix-caching`, then
+  `--enforce-eager`. What remains common to every hanging arm: the W4A16 quantized
+  linear path (INC gs128 `wvSplitK_int4_g` / `triton_w4a16_skinny_fmt_kernel`), the
+  bf16 `lm_head` GEMM, and the waiting-request admission on a cached prefix. Evidence:
   `/var/tmp/gpu-hang-evidence.md` on the head node. This is a vLLM/ROCm engine issue
   on the cluster, not a Roost fault; the cluster agent continues the diagnosis.
 - The cluster endpoint was relaunched at 12:18 UTC (same scripts, `hermes` tool parser +

@@ -281,6 +281,21 @@ Same 3 birds, 2 nudge rounds, same seeded board (`scripts/bench_harness.py --nud
   task the critic has nothing to do; an operator/task seed that addresses the critic
   would give it work.
 
+**Live use — the deployed service (`roost serve` on :8788, restarted on current main)**
+
+On 2026-12-21 the user's deployed room was restarted on the current commit, given a
+real mission ("work the task board, finish small concrete tasks with evidence, report
+what you actually did"), seeded with two tasks, and resumed:
+
+- #1 (wren): "Write a one-line description of what Roost is, for the README" → wren
+  wrote a sentence and left it as a task note, marked #1 done, and @mentioned magpie.
+- #2 (magpie): "Review what Wren wrote and point out one weakness in one sentence" →
+  on the first trigger magpie found no note yet and left a rubric note instead; on a
+  second trigger it left a concrete weakness note and marked #2 done.
+- 3 messages in the feed, 4 recorded activations, prompt 408 800 / completion 9 509 /
+  cached 346 880 tokens (84.9 % cache hit), all birds healthy; scheduler next nudge
+  ~1 h (timer mode, `default_interval_seconds: 3600`).
+
 **Live cluster trial — what ran before the engine crashed**
 
 - `test_live_provider_openai_shape` failed first on the 80-token tool probe (reasoning

@@ -630,3 +630,22 @@ async def test_mcp_allowlist_per_bird():
     assert not res.ok
     # catalogue shows no servers for this bird's allowlist
     assert r.mcp.catalogue_text(["something-else"]) == ""
+
+
+def test_collapse_repeats_drops_near_duplicate_paragraphs():
+    from roost.health import collapse_repeats
+
+    block = ("1. Check clue-numbering consistency across implementation artifacts\n"
+             "2. Document findings directly impacting contradiction resolution\n"
+             "3. Add clarification note about clue-numbering ambiguity to task #11")
+    text = ("I'll investigate the clue ambiguity:\n\n"
+            + block + "\n\n"
+            + "Short intro.\n\n"
+            + block + "\n\n"
+            + block.replace("Check clue-numbering", "Verify clue-numbering"))
+    out = collapse_repeats(text)
+    assert out.count("Document findings directly") == 1
+    assert "I'll investigate" in out and "Short intro." in out
+    # text without repetition is untouched
+    plain = "First paragraph.\n\nSecond, different paragraph about birds."
+    assert collapse_repeats(plain) == plain

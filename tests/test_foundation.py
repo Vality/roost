@@ -521,3 +521,28 @@ def test_openai_strips_yield_tags_and_control_tokens_from_content():
     t2 = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
         "content": "<|start-of-text|>Reported the finding to the room."}}]})
     assert t2.text == "Reported the finding to the room."
+
+
+def test_provider_transport_errors_fail_fast_for_fallback():
+    """A refused connection must not sit through the full retry backoff — the router
+    needs the ProviderError quickly so it can fall back."""
+    import time
+
+    import httpx
+
+    calls = {"n": 0}
+
+    def handler(request):
+        calls["n"] += 1
+        raise httpx.ConnectError("connection refused")
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    prov = OpenAIProvider(ProviderConfig(kind="openai", base_url="http://x", api_key="k"), client)
+    req = ModelRequest(model="m", system="", messages=[ChatMessage(role="user", content="hi")], max_tokens=8)
+    t0 = time.monotonic()
+    with pytest.raises(ProviderError):
+        asyncio.run(prov.turn(req))
+    elapsed = time.monotonic() - t0
+    assert calls["n"] == 2, "transport errors retry once briefly then give up"
+    assert elapsed < 3.0, f"transport failure took {elapsed:.1f}s; should fail fast"
+    asyncio.run(client.aclose())

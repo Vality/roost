@@ -8,6 +8,14 @@
   (previously the finally block set it after they had already been recorded, so
   `/api/metrics` `avg_activation_ms` stayed 0). Regression test added.
 
+### Changed — transport errors fail fast so fallback routing is quick
+
+- During the 8093 outage (22:16–22:21 UTC) a refused connection retried 4 times with
+  2/4/8 s backoff (~14 s per turn) before the router fell back to cloud; the room
+  spent 27 fallback turns. `_post_with_retry` now retries a transport error
+  (connection refused / no route) at most once with ≤0.5 s delay and raises, so the
+  router's fallback fires in <1 s. HTTP 429/5xx retry behaviour is unchanged.
+
 ### Fixed — setup steward output with list-form `permissions`
 
 - The live setup steward can write `permissions: [write, read]` (a list of category

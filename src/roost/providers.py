@@ -193,18 +193,27 @@ class BaseProvider:
 
 async def _post_with_retry(client: httpx.AsyncClient, url: str, headers: dict[str, str],
                            payload: dict[str, Any], *, attempts: int = 4,
-                           base_delay: float = 2.0) -> httpx.Response:
-    """POST with retry + exponential backoff on rate limits and transient 5xx errors."""
+                           base_delay: float = 2.0,
+                           transport_attempts: int = 2) -> httpx.Response:
+    """POST with retry + exponential backoff on rate limits and transient 5xx errors.
+
+    Transport errors (connection refused / no route) usually mean the endpoint is down,
+    not slow: retry at most `transport_attempts` times with a short delay so a route
+    with a fallback fails over quickly instead of stalling on backoff."""
     import asyncio as _asyncio
     last_exc: Exception | None = None
+    transport_failures = 0
     for i in range(attempts):
         try:
             resp = await client.post(url, headers=headers, json=payload)
         except httpx.HTTPError as exc:
             last_exc = exc
             resp = None
+            transport_failures += 1
         if resp is not None and resp.status_code not in RETRYABLE_STATUS:
             return resp
+        if resp is None and transport_failures >= max(1, transport_attempts):
+            raise ProviderError(f"provider request failed: {last_exc}") from last_exc
         if i == attempts - 1:
             if resp is not None:
                 return resp
@@ -221,6 +230,8 @@ async def _post_with_retry(client: httpx.AsyncClient, url: str, headers: dict[st
             log.warning("provider %s (attempt %d/%d); retrying in %.1fs", resp.status_code, i + 1,
                         attempts, delay)
         else:
+            # a dead endpoint: brief pause only, then the router can fall back
+            delay = min(delay, 0.5)
             log.warning("provider transport error (%s); retrying in %.1fs", last_exc, delay)
         await _asyncio.sleep(delay)
     raise ProviderError("provider retries exhausted")

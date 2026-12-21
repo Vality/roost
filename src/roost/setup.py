@@ -117,8 +117,21 @@ def normalize_config_dict(data: dict[str, Any]) -> dict[str, Any]:
                 b.pop("model", None)
     auth = out.get("auth")
     if isinstance(auth, dict):
-        if auth.get("os_users") is None or auth.get("os_users") == []:
+        ou = auth.get("os_users")
+        if ou is None:
             auth["os_users"] = {}
+        elif isinstance(ou, list):
+            # a list of bare account names -> map each to the default role ("member"),
+            # or a list of {user, role} / [user, role] pairs -> a mapping
+            coerced: dict[str, str] = {}
+            for item in ou:
+                if isinstance(item, str) and item.strip():
+                    coerced[item.strip()] = "member"
+                elif isinstance(item, dict) and item.get("user"):
+                    coerced[str(item["user"])] = str(item.get("role") or "member")
+                elif isinstance(item, (list, tuple)) and len(item) == 2:
+                    coerced[str(item[0])] = str(item[1])
+            auth["os_users"] = coerced
         if auth.get("admins") is None:
             auth["admins"] = []
     provs = out.get("providers")

@@ -351,3 +351,15 @@ async def test_setup_http_endpoints(tmp_path):
     app2 = ca(r2, manage_lifecycle=False)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app2), base_url="http://roost") as c3:
         assert (await c3.get("/api/setup")).status_code == 403
+
+
+def test_normalize_coerces_a_list_of_os_users_into_a_mapping():
+    from roost.setup import normalize_config_dict
+    for raw, want in (
+        (["operator"], {"operator": "member"}),
+        (["alice", {"user": "bob", "role": "operator"}], {"alice": "member", "bob": "operator"}),
+        ([["carol", "admin"]], {"carol": "admin"}),
+    ):
+        n = normalize_config_dict({"name": "x", "birds": DRAFT["birds"], "auth": {"os_users": raw}})
+        assert n["auth"]["os_users"] == want
+        assert validate_config_dict(n) == []

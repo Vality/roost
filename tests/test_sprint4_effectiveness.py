@@ -480,3 +480,23 @@ async def test_yield_reason_not_posted_when_the_bird_already_said_something():
     await r.stop()
     posts = [m for m in r.store.list_messages() if m.author_type == "bird" and m.author_id == "wren"]
     assert len(posts) == 1 and posts[0].text == "my report"
+
+
+@pytest.mark.asyncio
+async def test_silent_yield_with_tool_calls_posts_the_last_text():
+    """A bird that worked via tools and ended with a bare `yield` (no reason) but
+    wrote text along the way must still report its last line to the room."""
+    from roost.models import ToolCall
+
+    def work_then_bare_yield(req):
+        return ModelTurn(text="checked #5: tests pass 12/12, no new files yet",
+                         tool_calls=[ToolCall(id="t1", name="task_list", arguments={}),
+                                     ToolCall(id="t2", name="yield", arguments={})],
+                         stop_reason="tool_use")
+
+    r, _ = make_roost(default=work_then_bare_yield)
+    res = await r.trigger_bird("wren", reason="nudge")
+    await r.stop()
+    assert res.outcome == "yielded"
+    posts = [m for m in r.store.list_messages() if m.author_type == "bird" and m.author_id == "wren"]
+    assert posts and "tests pass 12/12" in posts[-1].text

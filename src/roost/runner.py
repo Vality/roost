@@ -448,16 +448,21 @@ class AgentRunner:
         else:
             res.outcome = res.outcome if res.outcome != "done" else "max_turns"
 
-        # A bird that worked (tools, files, tests) and then `yield`ed with a reason has
-        # said something the room should hear. If it posted nothing this activation, the
-        # yield reason becomes its one-line report instead of being discarded — otherwise
-        # a full activation of real work leaves the room blind.
-        if res.outcome == "yielded" and yield_reason and not posts_this_activation:
-            msg = await self._post(channel, bird_id, yield_reason, mentions=[], trigger=inp.reason)
-            if msg is not None:
-                posts_this_activation.append(msg)
-                res.messages.append(msg)
-                text_acc.append(yield_reason)
+        # A bird that worked (tools, files, tests) and then stopped without calling
+        # `say` has still said something the room should hear. Once the loop is over and
+        # the bird posted nothing this activation, its last line of text — or the reason
+        # given to `yield` — becomes its one-line report instead of being discarded;
+        # otherwise a full activation of real work leaves the room blind.
+        if (res.outcome in ("yielded", "max_turns") and not posts_this_activation
+                and (res.tool_calls or yield_reason)):
+            last_text = next((t for t in reversed(text_acc) if t.strip()), "")
+            report = yield_reason or last_text
+            if report:
+                msg = await self._post(channel, bird_id, report, mentions=[], trigger=inp.reason)
+                if msg is not None:
+                    posts_this_activation.append(msg)
+                    res.messages.append(msg)
+                    text_acc.append(report)
         # providers that report no usage at all: fall back to the local context estimate,
         # charged once per turn (each turn resends the same context plus tool results)
         if res.usage.prompt_tokens == 0 and res.turns > 0:

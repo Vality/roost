@@ -408,3 +408,53 @@ async def test_global_activation_cap_bounds_simultaneous_model_turns():
     # a waiting activation still completes (is not dropped)
     state = r.store.get_bird_state("magpie")
     assert state is not None
+
+
+@pytest.mark.asyncio
+async def test_runner_trims_conversation_to_fit_a_small_context_window():
+    """On a small-window endpoint the request (system + tool schema + output reserve +
+    conversation) must stay inside context_size as tool results accumulate."""
+    from roost.models import ModelRequest, ToolCall, Usage
+
+    seen: list[ModelRequest] = []
+
+    class BigToolFake(FakeProvider):
+        async def turn(self, req: ModelRequest) -> ModelTurn:
+            seen.append(req)
+            n = len(seen)
+            if n <= 2:  # call a tool twice, each returning a huge result
+                return ModelTurn(tool_calls=[ToolCall(id=f"c{n}", name="task_list", arguments={})],
+                                 stop_reason="tool_use", usage=Usage(prompt_tokens=100, completion_tokens=10))
+            return ModelTurn(text="done", usage=Usage(prompt_tokens=100, completion_tokens=10))
+
+    cfg = default_config()
+    cfg.store_path = ":memory:"
+    cfg.classifier = ClassifierConfig(enabled=False)
+    cfg.run.default_interval_seconds = 3600
+    cfg.providers["local"].context_size = 4000
+    cfg.providers["local"].max_output_tokens = 500
+    for b in cfg.birds:
+        b.nudge = {}
+    fake = BigToolFake()
+    r = Roost(cfg, fake=fake)
+    # make the tool return a very large result
+    big = "x" * 20000
+    orig = r.tools.execute
+
+    async def big_execute(name, args, ctx):
+        res = await orig(name, args, ctx)
+        res.content = big
+        return res
+    r.tools.execute = big_execute  # type: ignore[method-assign]
+    try:
+        res = await r.trigger_bird("wren", reason="nudge")
+    finally:
+        await r.stop()
+    assert res.turns == 3
+    from roost.context import count_tokens
+    for req in seen:
+        total = count_tokens(req.system) + sum(count_tokens(m.text()) + 4 for m in req.messages)
+        total += count_tokens(json.dumps([t.name + (t.description or "") for t in req.tools]))
+        assert total <= 4000 + 400, f"turn request did not fit the window: {total}"
+    # the trimmed tool result is marked, not silently dropped
+    assert any("trimmed to fit the context window" in m.text() for req in seen for m in req.messages)

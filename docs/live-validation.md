@@ -327,13 +327,14 @@ cost when work benefits from review/adversarial checking.
   before the server died.
 - At 12:01 UTC (≈5 minutes into a sequential 1-in-flight run) the vLLM engine hung on a
   long-context tool follow-up turn (~7 025 prompt + 664 output tokens of the 8 192
-  window): the scheduler stopped, `shm_broadcast` reported no block for 60 s ×4, then
-  `RPC call to sample_tokens timed out` → `EngineDeadError`. Not a Roost fault and not
-  concurrency (>4 was never used). The cluster agent's follow-up correction: the crash
-  dump shows `num_preempted_reqs=0`, so no request was evicted — `Running: 2, Waiting: 1`
-  is ordinary chunked-prefill scheduling. Working hypothesis is an in-inference Triton
-  JIT compile of the W4A16 skinny-GEMM kernel at a new decode batch size stalling a
-  rank on the NCCL all_gather.
+  window): request was preempted back to `Waiting` (`Running: 0, Waiting: 1` at 04:56:13),
+  then `shm_broadcast` reported no block for 60 s ×4, then `RPC call to sample_tokens
+  timed out` → `EngineDeadError`. Not a Roost fault and not concurrency (>4 was never
+  used). Working hypothesis: request preemption under chunked prefill (the crash dump's
+  `num_preempted_reqs=0` is reset by `make_stats()`, so it does not rule preemption out),
+  possibly interacting with an in-inference Triton JIT compile of the W4A16 skinny-GEMM
+  kernel at a new decode batch size. The cluster agent is testing `--max-num-seqs` /
+  scheduler settings.
 - The cluster endpoint was relaunched at 12:18 UTC (same scripts, `hermes` tool parser +
   `qwen3` reasoning parser) and **two-bird room trial** proved further:
   - provider shape tests (OpenAI text + tool call, Anthropic): PASS

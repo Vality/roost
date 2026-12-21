@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from .config import RoostConfig
-from .context import BuiltContext, ContextBuilder
+from .context import BuiltContext, ContextBuilder, count_tokens
 from .health import DegeneracyDetector
 from .models import (
     ActivationResult,
@@ -245,9 +245,15 @@ class AgentRunner:
         run_cfg = self.cfg.run
         model_ref, max_out, temp, thinking = self._model_for(bird_id)
 
+        tool_specs = self.tools.specs_for(bcfg.tools if bcfg else ["*"])
+        schema_tokens = count_tokens(json.dumps([
+            {"name": t.name, "description": t.description, "parameters": t.parameters or {}}
+            for t in tool_specs])) if tool_specs else 0
+        out_reserve = max(int(max_out or 0), 0)
         now = datetime.now(UTC)
         built: BuiltContext = self.builder.build(
-            bird_id, inp.trigger, now=now, trigger_content=inp.trigger_content)
+            bird_id, inp.trigger, now=now, trigger_content=inp.trigger_content,
+            reserve_tokens=schema_tokens + out_reserve)
         # remember whether a discovery hint was shown in THIS prompt (so we consume only that)
         shown_hint = bool(built.zone_text.get("hint"))
         # prompt tokens are summed per turn from the provider's usage report (each turn
@@ -261,8 +267,56 @@ class AgentRunner:
             ChatMessage(role="user", content=built.messages[0].text()),
             ChatMessage(role="user", content=built.messages[-1].content),
         ]
-        tool_specs = self.tools.specs_for(bcfg.tools if bcfg else ["*"])
         tool_ctx = self._tool_context(bird_id, channel)
+        # --- context-window accounting ------------------------------------------------
+        # The context builder reserved room for the tool schema and the reply when it
+        # sized the prompt; as tool results accumulate over turns the conversation can
+        # still creep past the endpoint window, so estimate the full per-turn request
+        # and trim the oldest tool results before a turn would overrun.
+        window = int(self.cfg.context_size_for(model_ref) or 0)
+
+        def _turn_tokens() -> int:
+            total = count_tokens(built.system) + schema_tokens + out_reserve
+            for m in messages:
+                total += count_tokens(m.text()) + 4
+            return total
+
+        def _fit_window() -> int:
+            """Trim old tool results (and, if still needed, the oldest non-seed
+            messages) until the next request fits the endpoint window.
+
+            Tool messages are truncated in place rather than removed so every
+            assistant tool_call keeps its matching tool_call_id. Returns how many
+            tokens were trimmed."""
+            if window <= 0:
+                return 0
+            trimmed = 0
+            over = _turn_tokens() - window
+            if over <= 0:
+                return 0
+            limit = 400  # chars kept per trimmed tool result
+            for m in messages:
+                if over <= 0:
+                    break
+                if m.role == "tool" and len(m.text()) > limit:
+                    before = count_tokens(m.text()) + 4
+                    m.content = m.text()[:limit] + "\n...[trimmed to fit the context window]"
+                    over -= before - (count_tokens(m.text()) + 4)
+            # still over: drop the oldest assistant/tool exchanges (never the two seed
+            # user messages at the start)
+            while over > 0 and len(messages) > 2:
+                oldest = messages[2]
+                over -= count_tokens(oldest.text()) + 4
+                trimmed += count_tokens(oldest.text()) + 4
+                messages.pop(2)
+                # drop its matching tool results / assistant turn too
+                if oldest.role == "assistant" and oldest.tool_calls:
+                    ids = {tc.id for tc in oldest.tool_calls}
+                    while len(messages) > 2 and messages[2].role == "tool" and messages[2].tool_call_id in ids:
+                        over -= count_tokens(messages[2].text()) + 4
+                        messages.pop(2)
+            return trimmed
+
 
         budget_s = float(run_cfg.activation_seconds)
         deadline = started + budget_s
@@ -302,6 +356,7 @@ class AgentRunner:
                         "background task if there is longer work to do.")
                 messages.append(ChatMessage(role="user", content=warn))
 
+            _fit_window()
             req = ModelRequest(
                 model=model_ref, system=built.system, messages=messages, tools=tool_specs,
                 max_tokens=max_out, temperature=temp, thinking=thinking)

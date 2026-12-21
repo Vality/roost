@@ -532,3 +532,17 @@ async def test_reasoning_model_empty_max_tokens_turn_gets_a_budget_bump():
     assert any("[BUDGET]" in p for p in prompts)
     posts = [m for m in r.store.list_messages() if m.author_type == "bird"]
     assert posts and "final answer" in posts[-1].text
+
+
+@pytest.mark.asyncio
+async def test_activation_usage_rows_record_a_real_duration():
+    """duration_ms is stamped before the usage row/event are written, not left at 0."""
+    def slow(req):
+        time.sleep(0.02)
+        return ModelTurn(text="done")
+
+    r, _ = make_roost(default=slow)
+    await r.trigger_bird("wren", reason="test")
+    recent = r.store.usage_recent(limit=5)
+    assert recent, "activation should write a usage row"
+    assert recent[0]["duration_ms"] >= 10, recent[0]

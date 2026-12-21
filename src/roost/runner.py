@@ -323,6 +323,7 @@ class AgentRunner:
         warned = False
         posts_this_activation: list[Message] = []
         yield_reason = ""
+        report_asked = False
         acted = False
         progressed = False
         text_acc: list[str] = []
@@ -394,6 +395,17 @@ class AgentRunner:
                     else:
                         # already spoke this activation: keep the text as intent, don't double-post
                         self.store.update_bird_state(bird_id, intent=txt.replace("\n", " ")[:300])
+                if not txt and res.tool_calls and not posts_this_activation and not report_asked \
+                        and turn_idx < max_turns - 1:
+                    # the bird did real work through tools, then stopped without saying
+                    # anything. Give it one explicit wrap-up turn so the room hears what
+                    # it did instead of the activation ending silently.
+                    report_asked = True
+                    messages.append(ChatMessage(role="user", content=(
+                        "[REPORT] You used tools this activation but have not posted anything "
+                        "to the room. Post a one-line summary of what you did or found now "
+                        "with `say` (or plain text), then stop.")))
+                    continue
                 res.outcome = "done" if txt else res.outcome
                 if not txt:
                     res.outcome = "yielded"

@@ -75,3 +75,12 @@ Quota at 20:39 UTC: interval 87 %, weekly 69 % → continue.
   `context_size: 32768`, `max_output_tokens: 1024`, `prompt_budget_pct: 0.70`,
   resumed at 21:53 UTC. First wave verified: 3 activations done (2/3/5 turns,
   136–176 s), clean posts, no errors, no fallbacks.
+
+### 2026-12-21 22:13 UTC — owner note forwarded: DeepSeek context size
+
+- Owner (via Roost agent): "have the other agents look into the small deepseek
+  context size in its list, it should support 1m comfortably… no need to forward if
+  it's on the list already. Not an urgent do it now." Not found in the cluster notes
+  or this objective, so forwarded to the cluster agent as a **non-urgent** item
+  (why DeepSeek-V4.1-Flash is listed with a small context; whether max_model_len /
+  max_position_embeddings / rope scaling / KV budget allows ~1M).

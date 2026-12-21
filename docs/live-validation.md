@@ -330,11 +330,15 @@ cost when work benefits from review/adversarial checking.
   window): request was preempted back to `Waiting` (`Running: 0, Waiting: 1` at 04:56:13),
   then `shm_broadcast` reported no block for 60 s ×4, then `RPC call to sample_tokens
   timed out` → `EngineDeadError`. Not a Roost fault and not concurrency (>4 was never
-  used). Working hypothesis: request preemption under chunked prefill (the crash dump's
-  `num_preempted_reqs=0` is reset by `make_stats()`, so it does not rule preemption out),
-  possibly interacting with an in-inference Triton JIT compile of the W4A16 skinny-GEMM
-  kernel at a new decode batch size. The cluster agent is testing `--max-num-seqs` /
-  scheduler settings.
+  used). A cold-Triton-cache reproduction was captured live while hung: all four
+  `VLLM::Worker` processes at 300–370 % CPU, threads sleeping (`kfd_wait_on_events`),
+  `gpu_busy_percent == 100` on all four nodes at once, VRAM used only 174 MiB, no
+  amdgpu reset/fault in the kernel log — a GPU kernel that never returns (the
+  `sample_tokens` / all-gather timeouts are just the watchdog waking). It reproduced
+  with no in-inference Triton JIT warning, so the JIT hypothesis is weakened; the
+  trigger was a second concurrent request (`Running: 1, Waiting: 1`). Evidence:
+  `/var/tmp/gpu-hang-evidence.md` on the head node. This is a vLLM/ROCm engine issue
+  on the cluster, not a Roost fault; the cluster agent continues the diagnosis.
 - The cluster endpoint was relaunched at 12:18 UTC (same scripts, `hermes` tool parser +
   `qwen3` reasoning parser) and **two-bird room trial** proved further:
   - provider shape tests (OpenAI text + tool call, Anthropic): PASS

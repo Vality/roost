@@ -198,3 +198,13 @@ requirements" at 0.9.
   expires-in 72 h (covers all of Wednesday), max-runs 200. Prompt: check cluster agent
   messages + endpoint health + quota, reply if anything to report, continue the
   objective. (reversible: yes)
+- [2026-12-21T20:46:00Z] **Switched the deployed room (:8788) to the cluster node as
+  primary with cloud as fallback** per the owner's end goal. `~/.config/roost/roost.yaml`
+  (backup: `roost.yaml.bak.pre-cluster-primary-2043`): provider `node` →
+  `http://192.168.0.67:8093` (context_size 8192, max_output_tokens 1024), provider
+  `local` → LiteLLM :4000 (cloud, 32768), `default_model: primary` → route
+  `primary = {provider: node, model: /home/vality/models/Qwen3-32B-W4A16,
+  fallbacks: [local/DeepSeek-Flash]}`, activation_seconds 300 (slower local endpoint).
+  Verified live: magpie activation at 20:46 ran on the cluster (usage model=primary,
+  7 POSTs to 8093, `done`, a real message posted), fallbacks_used=0. (reversible: yes —
+  restore the backup and restart) 

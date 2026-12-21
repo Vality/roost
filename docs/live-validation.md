@@ -264,6 +264,23 @@ repeated.
 - per-activation: wren 7.3 s / 6 turns (66 tok/s), sparrow 11.9 s / 7 turns (93 tok/s),
   magpie 11.8 s / 2 turns (137 tok/s)
 
+**Two-round cloud room trial — does the harness approach work?**
+
+Same 3 birds, 2 nudge rounds, same seeded board (`scripts/bench_harness.py --nudges 2`):
+
+- 6 activations, 26 turns, 28 tool calls, 5 posts (5 distinct), 100.0 s, prompt 173 831 /
+  completion 10 273 / cached 155 008 tokens (completion per post 2054.6)
+- all three birds healthy (wren 0.00, sparrow 0.00, magpie 0.15)
+- observed behaviour: wren and sparrow closed #1 and #2 with notes, then sparrow
+  *self-created* #3 ("audit one done task against its own done test") and completed it;
+  wren checked #3 "as an auditor would", found #3 had no evidence note on itself, and
+  added one; sparrow verified wren's closure note. The board ended 3-for-3 done with
+  evidence on every task.
+- magpie (critic) read the board with read-only tools and yielded in both rounds without
+  posting — healthy, not degenerate, but a role-fit observation: with no open critique
+  task the critic has nothing to do; an operator/task seed that addresses the critic
+  would give it work.
+
 **Live cluster trial — what ran before the engine crashed**
 
 - `test_live_provider_openai_shape` failed first on the 80-token tool probe (reasoning

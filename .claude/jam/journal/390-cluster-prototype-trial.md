@@ -215,3 +215,22 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Suite 375 passed, ruff clean. Released **v0.9.6** (187c996). Quota 22:29 UTC:
   interval 39 %, weekly 64 % → continue.
 
+
+
+## Update — 2026-12-21 23:05 UTC: context_auto + room rescue
+
+- `providers.<name>.context_auto` (new): reads `max_model_len` from `GET /v1/models`
+  at start and adopts it as `context_size`; deployed on the node provider (detected
+  32768). Exposed in `/api/metrics` (`context_detect`, router `context_size`).
+- The room had looped ~50 min on the clue-numbering contradiction (#11/#13). Posted an
+  operator ruling (msg 86): critique.md hard rule 1 wins → after clue 5 candidates are
+  2-3, never 1; clue numbering 1..5. Triggered a command wave; sparrow/magpie
+  overwrote critique.md and engine-contract.md with tiny literal-`\n` files — restored
+  from my transcript (engine-contract complete; critique.md first half up to "Hard
+  rules" only) and re-applied the ruling.
+- Wrote a working `check-birds.mjs` (validate + contract checks + candidatesAfter[4]
+  in 2..3). It reports 3 FAILs: `data/birds.json` is still just a 7-name list, not the
+  contract shape. Posted msg 96 telling sparrow to deliver the full file and the others
+  to stop re-editing the validator.
+- Owner directive: continue despite quota break; self-imposed stop only below ~10 %
+  interval. Relay to cluster agent: RCCL 10 KB tuning → DeepSeek gfx1151 indexer path.

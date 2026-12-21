@@ -107,6 +107,11 @@ class ClassifierConfig(BaseModel):
     gate_tools: list[str] = Field(default_factory=lambda: ["shell", "write_file", "bgtask_start",
                                                             "ssh_run", "mcp_call"])
     max_context_chars: int = 2000
+    # output budget for the classifier call. Reasoning models spend most of a small
+    # budget thinking and return no JSON; when the reply is empty the classifier
+    # retries once with `max_tokens_retry`.
+    max_tokens: int = 160
+    max_tokens_retry: int = 1024
     # when true the classifier may add a "discovery hint" about a tool the agent
     # overlooked; it is delivered on the agent's next activation (max one per turn)
     hints_enabled: bool = True

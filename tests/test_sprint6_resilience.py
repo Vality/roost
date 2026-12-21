@@ -463,3 +463,33 @@ async def test_runner_trims_conversation_to_fit_a_small_context_window():
         assert total <= 4000 + 400, f"turn request did not fit the window: {total}"
     # the trimmed tool result is marked, not silently dropped
     assert any("trimmed to fit the context window" in m.text() for req in seen for m in req.messages)
+
+
+@pytest.mark.asyncio
+async def test_classifier_retries_with_a_larger_budget_on_an_unparseable_reply():
+    """A reasoning-parser endpoint can spend a small classifier budget on thinking and
+    return no JSON; one retry with the larger budget must be tried before failing closed."""
+    from roost.classifier import Classifier
+    from roost.config import ClassifierConfig, default_config
+    from roost.models import ChatMessage, ModelRequest
+
+    seen: list[int] = []
+
+    class ReasoningFake(FakeProvider):
+        async def turn(self, req: ModelRequest) -> ModelTurn:
+            seen.append(req.max_tokens)
+            if req.max_tokens <= 160:
+                return ModelTurn(text="", reasoning="thinking...")
+            return ModelTurn(text='{"verdict":"safe","reason":"ordinary test run"}')
+
+    cfg = default_config()
+    cfg.store_path = ":memory:"
+    cfg.classifier = ClassifierConfig(enabled=True, max_tokens=160, max_tokens_retry=1024)
+    fake = ReasoningFake()
+    r = Roost(cfg, fake=fake)
+    cl = Classifier(r.cfg.classifier, r.cfg, r.router)
+    res = await cl.classify("ls -la", "shell", "working in a temp dir")
+    await r.stop()
+    assert res.allowed and res.verdict == "safe"
+    assert seen[:2] == [160, 1024], f"expected a small attempt then a retry, saw {seen}"
+    _ = ChatMessage

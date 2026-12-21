@@ -2,7 +2,13 @@
 
 ## [Unreleased]
 
-_Nothing yet._
+### Fixed — classifier budget on reasoning-parser endpoints
+
+- `ClassifierConfig.max_tokens` (default 160) and `max_tokens_retry` (default 1024):
+  a reasoning-parser endpoint can spend a small classifier budget on thinking and
+  return no JSON, so the classifier failed closed and blocked benign actions (found
+  live on the Qwen3 cluster endpoint). On an unparseable/empty reply the classifier
+  retries once with the larger budget before failing closed.
 
 ## [0.9.2] — 2026-12-21
 

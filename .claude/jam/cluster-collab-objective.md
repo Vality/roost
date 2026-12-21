@@ -189,3 +189,20 @@ Quota at 20:39 UTC: interval 87 %, weekly 69 % → continue.
   Plus continue RCCL 10 KB tuning and the DeepSeek gfx1151 sparse-indexer path.
 - Quota context: the owner lifted the 25 % break rule this turn ("Still, meanwhile
   continue…"); both agents continue with a self-imposed stop only below ~10 % interval.
+
+### 2026-12-21 23:25 UTC — DeepSeek gate is much smaller; RCCL 10 KB tuning result
+
+- **DeepSeek-V4.1 on gfx1151:** the "gfx950-only sparse MLA kernel" gate does NOT apply
+  to V4.1. V4.1 attention runs pure-Triton decode (with an explicit fallback path for
+  un-tuned architectures) and Triton prefill; aiter sparse MLA is off on gfx1151 and
+  optional gfx950 paths are skipped cleanly. Only gates left in a forward pass are two
+  Python indexer checks (forward_hip raise + op never registered without aiter/gfx950);
+  behind them the torch/triton fallbacks (`fp8_mqa_logits_torch`,
+  `fp8_paged_mqa_logits_torch`, `torch.ops._C.top_k_per_row_prefill/decode`) were
+  tested working on gfx1151. Earlier "top_k_per_row missing" was a probe error.
+  Plan: 2-line patch on the 4 nodes + kernel sanity checks, then one 70-min load on
+  port 8097 with the v3 flags (8093 unaffected; 116/119 GiB at TP=4).
+- **RCCL 10 KB all-reduce tuning:** 4-node Tree **0.255 ms vs base 0.281 ms (~9 %)**;
+  Ring/LL/LL128/channels/buffers no gain. `NCCL_ALGO=Tree` already in the 8093 launch
+  scripts (takes effect next restart). TP=2 vs TP=4 comparison awaits our window.
+- Quota: interval 11 % at 23:24 UTC → cluster agent pausing until 00:00 UTC reset.

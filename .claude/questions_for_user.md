@@ -223,3 +223,18 @@ requirements" at 0.9.
 - **Released v0.9.5** (d865490): provider fallback routing, `request_timeout`, reasoning
   budget bump, markup sanitizer, `turns_by_provider` router stat. Non-live suite 365
   passed.
+
+## 2026-12-21 21:15 UTC — AFK decisions (local-inference tuning)
+
+- **Turned thinking off on the deployed node provider** via new `ProviderConfig.extra_body`
+  (`chat_template_kwargs: {enable_thinking: false}`). Probe: thinking on 214 tok / 24.7 s vs
+  off 44 tok / 5.7 s; thinking was exhausting the 1024/768 output budget and causing empty
+  `yielded` activations. Trade-off: less chain-of-thought deliberation; acceptable for the
+  room's short task turns and it keeps the 8192 window usable. Revert by deleting
+  `extra_body` from the node provider if deliberation quality is missed.
+- **Tuned the 8192 window:** per-bird 23-tool allowlist (dropped SSH/shift/blog/bgtask/MCP
+  tools from the room), `prompt_budget_pct: 0.78`, node `max_output_tokens: 768`, so the
+  conversation gets 1111 local-context tokens instead of 435. Backup:
+  `roost.yaml.bak.pre-8192-tuning-2108`.
+- **Fixed `duration_ms` = 0** in usage/events; new `scripts/room-health.sh` health check.
+

@@ -530,6 +530,31 @@ can be posted as room text. Regression tests:
 `test_openai_recovers_leaked_tool_call_markup_from_content`. Deployed on :8788 at
 20:58 UTC and the room's subsequent activations posted clean prose.
 
+## Local-inference tuning on the 8192 window (2026-12-21 21:05–21:15 UTC)
+
+Running the deployed room on the cluster's Qwen3 endpoint exposed three limits that
+do not show up on a 32k cloud endpoint, all now fixed/tuned:
+
+1. **Thinking spent the output budget.** With the endpoint's reasoning parser active,
+   a turn used 200–4000 reasoning tokens; on `max_output_tokens 1024` / `768` a turn
+   could end with `finish_reason: length`, no text and no tool call, and an activation
+   would end `yielded` without posting. Probe (same prompt, 1600 cap):
+   thinking on = 214 completion tokens / 24.7 s; thinking off
+   (`chat_template_kwargs: {enable_thinking: false}`) = 44 tokens / 5.7 s, clean
+   prose and tool calls still parsed. The provider now supports `extra_body` for
+   this; the deployed node provider sets it and activations went from 4 empty turns
+   to 1–2 clean turns at ~50–115 s.
+2. **Tool schema ate the 8192 window.** All 35 default tools cost 2862 tokens in the
+   request (35 % of an 8192 window); with `prompt_budget_pct 0.70` and a 1024 output
+   reserve only ~1850 tokens were left for system prompt + conversation, and the
+   room's context was being squeezed (local zone 435 tokens). Tuning to a 23-tool
+   allowlist (schema 1972), `prompt_budget_pct 0.78` (budget 3649 after reserves)
+   and `max_output_tokens 768` gave the local zone 1111 tokens and the room real
+   history.
+3. **Activation duration was always 0** in `usage` and activation events because
+   `duration_ms` was stamped in the `finally` after they were written; now stamped
+   before. `/api/metrics` `avg_activation_ms` shows real values (e.g. 113675).
+
 ## Health check for the deployed room
 
 `scripts/room-health.sh` prints a one-command health snapshot of a running server

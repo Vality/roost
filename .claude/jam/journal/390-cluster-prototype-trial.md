@@ -271,3 +271,19 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Room health after resume: healthy (turns_by_provider {node: 47}, fallbacks 0).
   Sandbox data/birds.json validated 0 FAIL by operator; flock reviewed posts (112-114).
 
+
+## Update — 2026-12-22 01:03 UTC: v0.9.7 released; waiting on DeepSeek verdict
+
+- v0.9.7 (1fa09d5): `providers.<name>.context_auto`, `budget.max_prompt_tokens`,
+  `scripts/long_context_probe.py`, `scripts/switch_room.py`, bench `--no-thinking` in the
+  raw layer. 378 non-live tests, ruff clean.
+- Long-context path verified on cloud DeepSeek-Flash: 11/11 HIT up to ~940k prompt
+  tokens (1.5M → HTTP 400 over the 1M limit).
+- DeepSeek-V4.1 gfx1151 load on 8097: 32/48 shards at 01:00 (~57 s/shard, ETA ~01:16).
+  Room paused since 00:27:12; deployed config has context_auto + max_prompt_tokens
+  60000 ready for a 1M endpoint switch via `scripts/switch_room.py`.
+- Model-loading research documented (docs/model-loading.md): loads are NFS-bound
+  (60–215 MB/s/node; local NVMe 3.5–4 GB/s); `--safetensors-load-strategy prefetch`
+  is the cheap flag, local NVMe staging the fallback; cluster agent will try prefetch
+  on the next DeepSeek reload.
+

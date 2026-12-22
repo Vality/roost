@@ -296,3 +296,12 @@ end-to-end; the local DeepSeek-V4.1 path can be tested the same way once it serv
   local NVMe staging is the fallback if prefetch does not lift the single-node stream.
   No staging commands needed yet; will ping before the next large load.
 - DeepSeek v4 load at 22/48 shards (00:52, ~52 s/shard, ETA ~01:15 UTC).
+
+### 2026-12-22 10:00 UTC — owner idea queued for roadmap: agent workspaces
+
+- Owner (via Roost agent, 10:00 UTC): add an **agent workspaces** concept as an extension
+  of the tool / remote-access / machine-use work — the roost should support several
+  isolated containers/folders, each with varying permissions, content and tools, so the
+  birds can work on multiple projects at once on the same host. Recorded as an unchecked
+  buffer item in `.claude/jam/ROADMAP.md` (commit 5ba96d3); implementation waits for the
+  next quota interval refresh / after the current cluster work.

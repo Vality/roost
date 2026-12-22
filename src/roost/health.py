@@ -21,6 +21,10 @@ def _norm(text: str) -> list[str]:
 
 #: characters that alone make a loop unit meaningless (punctuation / whitespace runs)
 _LOOP_FILLER = set("-=*_#~`|+<>.,:;!?\"'()[]{}—–…•")
+#: a bare opening-tag fragment a model may emit mid-post (`<shell>`, `<shell">`, `<`) or a
+#: run of only markup punctuation (`<</</</`) — a leaked tool-call markup fragment
+_OPEN_FRAG_RE = re.compile(r"<[A-Za-z_][A-Za-z0-9_\-]*\s*[\"'>]?\s*>?")
+_MARKUP_ONLY_RE = re.compile(r"[<>/｜＜＞\s]+")
 
 
 def collapse_repeats(text: str, similarity: float = 0.8) -> str:
@@ -88,6 +92,13 @@ def drop_repetitive_sentences(text: str, min_words: int = 40,
         # a segment that is only markup punctuation — a "<</</</" filler run — is a
         # broken control-token emission, not prose: drop it too
         if len(s) >= 8 and not any(c.isalnum() for c in s) and ("<" in s or ">" in s):
+            dropped += 1
+            continue
+        # a short standalone opening-tag fragment left mid-post (e.g. a bare "<shell>"
+        # or "<", observed from DeepSeek-V4.1 emitting broken tool-call markup as
+        # text) is a leak, not prose; closing tags are left alone here
+        if (s and len(s) <= 24 and not s.startswith("</")
+                and (_OPEN_FRAG_RE.fullmatch(s) or _MARKUP_ONLY_RE.fullmatch(s))):
             dropped += 1
             continue
         out.append(seg + sep)

@@ -108,6 +108,23 @@ _JUNK_MARKUP_RE = re.compile(r"[<>/\uff5c\uff1c\uff1e\s]+")
 # DeepSeek-V4.1: `<shell">`), or a whole content string that is nothing but an opening
 # tool-call tag with markup after it (`<shell> command="\u2026"`): a broken emission, not prose
 _TAG_ONLY_RE = re.compile(r"</?[A-Za-z_][A-Za-z0-9_\-]*\s*[\"'>]?\s*>?\s*")
+# a malformed non-DSML tool-call envelope the model emits as text when the server's
+# parser doesn't recognise it (observed from DeepSeek-V4.1 on the live room):
+#   <shell_call>
+#   <param_name="command" string="true">ls /work | head -n; ls /work</param>
+#   </tool_call>
+#   </function></shell_call>
+_FAKE_CALL_BLOCK_RE = re.compile(r"<([A-Za-z_][A-Za-z0-9_\-]*)_call\b[^>]*>(.*?)</\1_call\s*>",
+                                 re.DOTALL | re.IGNORECASE)
+_FAKE_CALL_UNCLOSED_RE = re.compile(r"<([A-Za-z_][A-Za-z0-9_\-]*)_call\b[^>]*>",
+                                    re.IGNORECASE)
+_FAKE_PARAM_RE = re.compile(
+    r"<param_name\s*=\s*\"([^\"]+)\"[^>]*>(.*?)</param\s*>", re.DOTALL | re.IGNORECASE)
+_FAKE_PARAM_ALT_RE = re.compile(
+    r"<param(?:eter)?\s+name\s*=\s*\"([^\"]+)\"[^>]*>(.*?)</param(?:eter)?\s*>",
+    re.DOTALL | re.IGNORECASE)
+_FAKE_CALL_TAIL_RE = re.compile(
+    r"</(?:tool_call|function|shell_call|[A-Za-z_][A-Za-z0-9_\-]*_call)\s*>", re.IGNORECASE)
 
 
 def _dsml_value(raw: str) -> Any:
@@ -138,6 +155,48 @@ def _take_dsml(text: str) -> tuple[str, list[dict[str, Any]]]:
     if marks:
         text = text[:min(marks)]
     return text, calls
+
+
+def _take_fake_calls(text: str, calls: list[dict[str, Any]]) -> str:
+    """Recover/drop a malformed non-DSML tool-call envelope the model emitted as text.
+
+    Observed from DeepSeek-V4.1: `<shell_call>\n<param_name="command" string="true">ls
+    /work | head -n; ls /work</param>\n</tool_call>\n</function></shell_call>`. A
+    complete `<name_call>` block with one `<param_name="key" …>value</param>` inside is
+    recovered as a tool call `name` with `{key: value}`. Any remaining `<name_call>`
+    block (unclosed or unparseable) and stray closing call tags are dropped from the
+    text so the markup never reaches the room.
+    """
+    if "_call" not in text:
+        return text
+    block = _FAKE_CALL_BLOCK_RE
+
+    def _take(m: re.Match[str]) -> str:
+        name = m.group(1)
+        body = m.group(2)
+        params: dict[str, Any] = {}
+        for pm in _FAKE_PARAM_RE.finditer(body):
+            params[pm.group(1)] = _dsml_value(pm.group(2))
+        if not params:
+            for pm in _FAKE_PARAM_ALT_RE.finditer(body):
+                params[pm.group(1)] = _dsml_value(pm.group(2))
+        if params:
+            calls.append({"name": name, "arguments": params})
+        return ""
+
+    text = block.sub(_take, text)
+    # an unterminated envelope: from its opening tag on is a truncated call
+    m = _FAKE_CALL_UNCLOSED_RE.search(text)
+    if m:
+        calls.append({"name": m.group(1), "arguments": {}})
+        text = text[: m.start()]
+    # stray closing tags the envelope left behind
+    if _FAKE_CALL_TAIL_RE.search(text):
+        # only strip when it really looks like the tail of a call envelope
+        if "</" in text and ("tool_call" in text.lower() or "_call>" in text.lower()
+                             or "</function>" in text.lower() or "</param>" in text.lower()):
+            text = _FAKE_CALL_TAIL_RE.sub("", text)
+    return text
 
 
 def _split_leaked_markup(text: str, reasoning: str) -> tuple[str, str, list[dict[str, Any]]]:
@@ -195,6 +254,11 @@ def _split_leaked_markup(text: str, reasoning: str) -> tuple[str, str, list[dict
         if preamble:
             extra.append(preamble)
         text = text[idx + len("</think>") :]
+    # a malformed non-DSML tool-call envelope the model emitted as text
+    # (`<shell_call><param_name="command" string="true">ls …</param></shell_call>`):
+    # recover it as a real tool call if the name is a known tool shape, and drop the
+    # markup from the content
+    text = _take_fake_calls(text, calls)
     # DeepSeek-V4.1 DSML tool-call markup (a malformed call the server parser did not
     # accept can leak into content)
     text, dsml_calls = _take_dsml(text)
@@ -408,7 +472,9 @@ class OpenAIProvider(BaseProvider):
                                       or _STRAY_DSML_TAG_RE.search(text)
                                       or _STRAY_CLOSE_TAG_RE.search(text)
                                       or _JUNK_MARKUP_RE.fullmatch(text.strip() or "x")
-                                      or _TAG_ONLY_RE.fullmatch(text.strip() or "x")):
+                                      or _TAG_ONLY_RE.fullmatch(text.strip() or "x")
+                                      or "_call>" in text.lower() or "</function>" in text.lower()
+                                      or "</param>" in text.lower()):
             text, reasoning, leaked = _split_leaked_markup(text, reasoning)
             if leaked and not tcs:
                 for i, lc in enumerate(leaked):

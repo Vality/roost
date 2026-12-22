@@ -9,6 +9,7 @@ export const BirdSchema = z.object({
   channel: z.string(),
   model: z.string(),
   thinking: z.string(),
+  workspace: z.string().nullable().optional(),
   paused: z.boolean(),
   state: z.string(),
   intent: z.string().nullable().optional(),
@@ -129,6 +130,15 @@ export const roostShiftsRpc = defineRpc({
     action: z.enum(["status", "next", "openVote", "closeVote", "castVote", "setShift"]),
     shift: z.string().optional(),
   }),
+  output: AnyResult,
+});
+
+export const roostWorkspacesRpc = defineRpc({
+  name: "roost.workspaces",
+  input: z.discriminatedUnion("action", [
+    z.object({ action: z.literal("list") }),
+    z.object({ action: z.literal("show"), id: z.string() }),
+  ]),
   output: AnyResult,
 });
 

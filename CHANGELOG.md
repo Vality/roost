@@ -21,6 +21,9 @@
 - Tests: `tests/test_workspaces.py` (config parsing/validation, cross-workspace
   isolation, tool/perm/env/model overrides, channel inheritance, command, API, CLI,
   runner tool-catalogue filtering).
+- Paseo plugin: a **Workspaces** tab lists each workspace (root, tools, permissions,
+  sandbox profile, model, env keys, birds); the bird card shows `ws <id>` when a bird
+  acts in a workspace. RPC `roost.workspaces` (`list` / `show`).
 
 ## [0.9.7] — 2026-12-22
 

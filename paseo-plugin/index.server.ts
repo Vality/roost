@@ -12,6 +12,7 @@ import {
   roostStatusRpc,
   roostTasksRpc,
   roostTriggerRpc,
+  roostWorkspacesRpc,
 } from "./shared/rpc";
 
 export default function contribute(server: PluginServerContext) {
@@ -95,6 +96,12 @@ export default function contribute(server: PluginServerContext) {
     if (input.action === "note") return { result: await roostApi.blogNote(cfg, input.id, input.text) };
     if (input.action === "reject") return { result: await roostApi.blogReject(cfg, input.id, input.reason) };
     return { result: await roostApi.blogDraft(cfg, input.title, input.body) };
+  });
+
+  server.handle(roostWorkspacesRpc, async (input) => {
+    const cfg = await config();
+    if (input.action === "list") return { result: await roostApi.workspaces(cfg) };
+    return { result: await roostApi.workspace(cfg, input.id) };
   });
 
   server.handle(roostSetupRpc, async (input) => {

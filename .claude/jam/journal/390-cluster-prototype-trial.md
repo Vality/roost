@@ -1327,3 +1327,10 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   tok/s, mem, load success; order stock fp8 -> abliterated fp8 -> restore v15 W4A16
   keeper -> I resume the room. Only 8097 is touched; room falls back to cloud only
   if left unpaused, so I will pause during swaps.
+- 22:23 UTC: cluster agent started the A/B stage 1 — downloading both arms to the NAS in
+  parallel (hf download, 8 workers each): `/mnt/nas/models/DeepSeek-V4.1-Flash-1214-stock-fp8`
+  and `...-Uncensored-fp8`, 136 MB/s aggregate, ETA ~1–1.5 h for both. Endpoint untouched.
+- Checked template/tokenizer identity across arms (owner question from agent): sha256
+  chat_template.jinja fdcec095…, tokenizer.json c90dfa01…, tokenizer_config.json
+  6ac8c8dc… — byte-identical in stock fp8, abliterated fp8 and the W4A16 keeper. So the
+  A/B varies only the weights / quant format. Told the agent.

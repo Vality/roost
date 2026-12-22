@@ -234,3 +234,21 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   to stop re-editing the validator.
 - Owner directive: continue despite quota break; self-imposed stop only below ~10 %
   interval. Relay to cluster agent: RCCL 10 KB tuning → DeepSeek gfx1151 indexer path.
+
+
+## Update — 2026-12-22 00:08 UTC: data/birds.json delivered by operator; validator complete
+
+- After the 00:02 nudge wave the flock again posted plans without writing (`sourceUrl`
+  keys, fragment clues, 2 partial days). As operator I built the full `data/birds.json`
+  in the sandbox: 14 days × 5 clues, every clue a factual sentence taken from the
+  bird's own `data/raw/txt/<Bird>.txt`, verbatim quote, Wikipedia source URL, and
+  `candidatesAfter[5]` with `candidatesAfter[4]` in 2–3 per the ruling.
+  Generator: sentence split → ruled-out sets via document-frequency words (df <= 10) →
+  beam/random search hitting targets [(6..10),(5..7),(3..5),(2..4),(2..3)]; answer-name
+  leaks filtered. All 14 built.
+- `check-birds.mjs` (operator copy `/var/tmp/operator-check-birds.mjs`) now also checks
+  quote-verbatim against raw txt (fixed a JS join bug), candidatesAfter[4] ∈ 2..3:
+  **0 FAIL, 0 WARN**; `node --test tests/` passes.
+- Posted msg 111 to the room: file delivered; magpie reviews clue fairness as notes on
+  #6 (do not rewrite), wren adds a ladder snapshot test, sparrow marks #6 done.
+- Quota reset 00:00 UTC: interval 99 %, weekly 61 %.

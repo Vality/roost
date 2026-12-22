@@ -406,18 +406,26 @@ _MARKUP_SYM = set("*_`#>~|")
 
 
 def drop_markup_noise_blocks(text: str, min_block: int = 20, min_sym_share: float = 0.4,
-                             max_alnum_share: float = 0.35) -> str:
-    """Drop paragraphs that are a run of markdown-symbol noise instead of prose.
+                             max_alnum_share: float = 0.35, soupy_min: int = 15,
+                             soupy_alnum: float = 0.4, soupy_space: float = 0.08) -> str:
+    """Drop paragraphs that are a run of symbol noise instead of prose.
 
-    Observed from DeepSeek-V4.1 (live room 23:03 UTC): a post whose middle
-    paragraphs were `**I**am** **a** **a** **a** **builder** **t** **he** **a** ** **
-    …` (150 chars, 56 % markdown symbols, 24 % letters) and a 1076-char block of
-    `** ** ** ** …` (64 % symbols, 3 % letters). A block (blank-line separated) of at
-    least `min_block` chars is dropped when markdown-symbol characters (`* _ ` # > ~ |`)
-    make up >= `min_sym_share` of it and alphanumeric characters <= `max_alnum_share`.
-    Ordinary markdown (bold words, lists, `---` rules, quotes) is far below the
-    threshold — the most symbol-dense coherent block in the live corpus is 11 %. A
-    block with no alphanumerics at all is dropped too (a lone `**`).
+    Two shapes observed from DeepSeek-V4.1:
+    - markdown-symbol noise (live room 23:03 UTC): `**I**am** **a** **a** **a **
+      **builder** …` (150 chars, 56 % markdown symbols, 24 % letters) and a 1076-char
+      block of `** ** ** ** …` (64 % symbols, 3 % letters);
+    - punctuation soup (live room 23:10 UTC): `I'll--do--do----.</do--</ Ton--.</>.`
+      and `I'll'>ll'.'--</'` — fragmented words fused with dashes/tags and almost no
+      spaces (alnum <= 40 %, whitespace <= 8 %).
+
+    A block (blank-line separated) of >= `min_block` chars is dropped when markdown
+    symbols (`* _ ` # > ~ |`) are >= `min_sym_share` of it and alphanumerics are
+    <= `max_alnum_share`; or when it is >= `soupy_min` chars with alphanumerics
+    <= `soupy_alnum` and whitespace <= `soupy_space`. A block with no alphanumerics is
+    dropped unless it is a drawn rule (`---`, `***`) or a block of `** …` symbols;
+    a stray `**` is dropped. Ordinary markdown (bold words, lists, rules, quotes) is
+    far below the thresholds — the most symbol-dense coherent block in the live corpus
+    is 11 % symbols and its soupy blocks never fall below 54 % alnum.
     """
     if not text:
         return text
@@ -429,8 +437,12 @@ def drop_markup_noise_blocks(text: str, min_block: int = 20, min_sym_share: floa
     for b in blocks:
         sym = sum(c in _MARKUP_SYM for c in b)
         alnum = sum(c.isalnum() for c in b)
+        space = sum(c.isspace() for c in b)
         noise = (len(b) >= min_block and sym / len(b) >= min_sym_share
                  and alnum / len(b) <= max_alnum_share)
+        if (len(b) >= soupy_min and alnum / len(b) <= soupy_alnum
+                and space / len(b) <= soupy_space):
+            noise = True
         if alnum == 0:
             # a drawn rule (`---`, `***`, `===`) is kept; a stray `**` or a block of
             # `** ** …` symbols is noise

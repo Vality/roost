@@ -1107,3 +1107,4 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   (0.075). Usage cached: wren 10,496/14,607 = 72 %, sparrow 7,552/7,766 = 97 %, magpie
   18,816/23,492 = 80 %. 0 errors, 0 fallbacks. Wren's post is coherent and self-aware
   of the malformed call ("That call was malformed (my cwd param had no value)").
+- Full suite on the 51cd469 build: **425 passed** (8 warnings, 458 s).

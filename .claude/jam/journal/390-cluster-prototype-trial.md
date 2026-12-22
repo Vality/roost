@@ -1218,3 +1218,33 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   exit 0, all pass (the live-test stall is an environment/gateway timing thing, not
   a regression — 428 collected with live). Counts: 413 non-live before tonight's 3
   new tests + 3 = 416.
+
+## Update — 2026-12-22 21:54 UTC: malformed-args guard counts garbled shell commands and totals across the activation (`5a3d80e`)
+
+- 21:40 cycle on c3561ac (restart 21:39): wren 13,913 / 10,368 (75 %) comp 101 52 s
+  done (posted "That error was malformed again; let me issue a simple one that has no
+  value."); sparrow 91,201 / 75,520 (83 %) comp 381 151 s yielded (7 turns/4 tools,
+  no post); magpie 81,092 / 70,784 (87 %) comp 420 158 s done ("Checked the shell:
+  /work is the sandbox working directory (home)"). No degenerate posts this cycle.
+  Numbers sent to cluster agent 21:42 UTC.
+- Pattern from the last cycles (21:20 wren, 21:26 sparrow, 21:40 sparrow): shell
+  commands that are leaked markup or a JSON wrapper — `ls /</ ;</`,
+  `pwd; ls -la; echo "---"; ls</shell>`, `{"command": "ls /work`, a DSML param tag,
+  `ls /work/work</work>ls -la /work`. They ran as (harmless) shell noise, returned
+  exit 0/partial output, and did not count as malformed args. Fixed `5a3d80e`:
+  - `tools._garbled_shell_command`: a command containing `</`, a DSML token or a
+    leading `{"command": …` wrapper is refused with the `shell needs command` error
+    shape (so the runner's malformed-args guard counts it and it never runs).
+    Calibrated on all 738 logged shell commands: 25 flagged (all garbled), 0 clean
+    flagged (incl. heredocs with `python3 - <<'PY'` and `echo '</p>'` removed from
+    the test list because `</` is intentionally caught).
+  - runner malformed counter is now a **total across the activation** instead of a
+    strict streak: the 21:26 sparrow activation interleaved bad commands with valid
+    `echo` calls, resetting the streak and reaching the 10-turn cap (562 s). Nudge
+    once at 2–3, stop with `malformed_tool_args` at 4. Tests:
+    `test_garbled_shell_commands_are_refused_as_malformed_args` and the interleaved
+    case in `test_repeated_malformed_tool_args_end_the_activation_early`.
+- Test count: non-live suite **417 passed, 12 deselected in 44 s** on the 5a3d80e
+  build (the earlier 7–14 min full runs were the live tests hitting the 4000
+  gateway; `test_live.py` stalls there now — environment timing, not a regression).
+- Room restarted 21:53 UTC while all birds idle -> guard live; cycle running.

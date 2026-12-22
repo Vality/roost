@@ -556,3 +556,15 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Quality: magpie's post starts coherent then degenerates into repetition ("is a #2
   is a #2…") — same model-side degeneration as v9; no DSML markup leaked this time.
 - 131k probe not yet run (waiting on cluster agent go).
+
+## Update — 2026-12-22 11:00 UTC: 131k probe HIT on v11 — long-context path proven end to end
+
+- Single point depth 0.5, max_tokens 64, timeout 3600 s on 8097 (v11): requested ctx
+  192000 → **prompt 128,929 tokens, HIT**, comp 64, **351.77 s** total (~366 tok/s
+  prefill; no stall, no watchdog dump).
+- Long-context ladder on the local DeepSeek endpoint (mxfp4 engram, 4 nodes):
+  8k 6/6 (v7), 32k 3/3 (v10, 120-176 s), **129k 1/1 (v11, 352 s)**.
+- Room trial on v11: no crash, no stalls (KV cap 8 GiB + 1200 s step timeout fixed the
+  memory-pressure crash), but model-side degeneration remains in posts.
+- Decision pending with the cluster agent: switch the deployed room to 8097 via
+  `scripts/switch_room.py` for a longer trial vs keep 8093 Qwen.

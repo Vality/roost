@@ -390,3 +390,18 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   agent's request while it ran the 4-node NVMe copies and the mxfp4 conversion.
 - Heartbeat 04:30 UTC: quota interval 14 % (reset 05:00), 8093 up, 8097 down; both agents
   holding until 05:00 UTC when the cluster agent resumes the DeepSeek v5 debug.
+
+## Update — 2026-12-22 06:18 UTC: think blocks pass through (owner directive); v7 debug run loading
+
+- Owner directive via cluster agent: send think blocks to the client when thinking is
+  enabled, collapsed but expandable in the UI, full text in the logs.
+- Roost (23d84d9): when a bird's `thinking` is on, the turn's reasoning is attached as
+  `meta.thinking` on the posted message (plain reply, report, and `say` tool paths);
+  the status page renders it as a `<details>` block and the Paseo plugin as a collapsed
+  ThinkBlock; the full reasoning text is always recorded in the event log (`thought`
+  events). Thinking off attaches nothing. 2 new tests, suite green, plugin typecheck OK.
+- DeepSeek v7 (06:14 UTC launch, room paused 06:08): cluster agent patched the gfx1151
+  sparse-indexer MQA logits with two new Triton kernels (SHUFFLE paged decode + dense
+  prefill, validated against torch: decode max abs diff ~1e-5, dense top-32 match).
+  Load at 26/48 shards at 06:17; watcher armed on 8097; will run long_context_probe
+  once the 23-tok / 2800-tok / 7500-tok smoke passes.

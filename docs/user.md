@@ -706,8 +706,8 @@ early (either one also resets the trip counter).
 
 A looping model's post is cleaned before it is stored (and so before it enters the
 prompt context): `collapse_repeats` in `health.py` drops near-duplicate paragraph
-blocks, collapses tandem character loops (a unit of 1–160 chars repeated ≥ 4 times,
-e.g. `/c/c/c/c/…` or `— — — —`, down to one copy) and removes sentences that echo a
+blocks, collapses tandem character loops (a unit of 1–160 chars repeated ≥ 4 times
+and ≥ 100 chars in total, e.g. `/c/c/c/c/…` or `— — — —`, down to one copy) and removes sentences that echo a
 sentence already kept (≥ 6 words, word-trigram Jaccard ≥ 0.8). Short repeated
 fragments (a markdown rule, a bullet list) and drawn punctuation runs are left
 alone, and a text that is *wholly* repetition is returned unchanged so the

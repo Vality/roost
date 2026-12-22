@@ -102,6 +102,8 @@ _STRAY_CLOSE_TAG_RE = re.compile(
     r"</(?:p|br|div|span|body|html|text|head|script|output|result)\s*>|</?say\s*>",
     re.IGNORECASE)
 _SAY_TAG_RE = re.compile(r"</?say\s*>", re.IGNORECASE)
+# a message consisting only of markup brackets / fullwidth bars / slashes is junk
+_JUNK_MARKUP_RE = re.compile(r"[<>/\uff5c\uff1c\uff1e\s]+")
 
 
 def _dsml_value(raw: str) -> Any:
@@ -201,6 +203,10 @@ def _split_leaked_markup(text: str, reasoning: str) -> tuple[str, str, list[dict
     if "<yield>" in text.lower() or "</yield>" in text.lower():
         text = _YIELD_TAG_RE.sub("", text)
     text = _CTRL_TOKEN_RE.sub("", text)
+    # a fragment made only of markup punctuation (e.g. "<\uff5c\uff5c\uff5c</\uff5c>")
+    # is a broken control-token emission, not a message: drop it
+    if text and _JUNK_MARKUP_RE.fullmatch(text.strip()):
+        text = ""
     extra_reasoning = "\n".join(s.strip() for s in extra if s and s.strip())
     if extra_reasoning and reasoning:
         extra_reasoning = reasoning + "\n" + extra_reasoning
@@ -392,7 +398,8 @@ class OpenAIProvider(BaseProvider):
                                       or _CTRL_TOKEN_RE.search(text)
                                       or _DSML_MARK in text or "</｜DSML｜" in text
                                       or _STRAY_DSML_TAG_RE.search(text)
-                                      or _STRAY_CLOSE_TAG_RE.search(text)):
+                                      or _STRAY_CLOSE_TAG_RE.search(text)
+                                      or _JUNK_MARKUP_RE.fullmatch(text.strip() or "x")):
             text, reasoning, leaked = _split_leaked_markup(text, reasoning)
             if leaked and not tcs:
                 for i, lc in enumerate(leaked):

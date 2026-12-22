@@ -728,3 +728,9 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   mismatch NO (v14 --no-swa-bounded-replay), thinking ON also loops. Model-side.
 - Room healthy on keeper (turns node:5, 0 fallbacks); next nudge ~13:45. Quota 45 % / 37 %.
 - Remaining owner-directed item queued: agent workspaces (roadmap buffer item, 5ba96d3).
+
+## Update — 2026-12-22 13:07 UTC: relaunch sweep on v12 keeper reproducible
+
+- Seq sweep on the relaunched v12 keeper (4096x2, 8192x2, 16384x2, 32768; 64 gen tok):
+  TTFT 10.90/10.99, 21.42/21.33, 42.35/42.35, 84.66 s; prefill 373-387 tok/s; decode
+  7.38-8.16 tok/s — identical to the 11:51 sweep, no outliers. 8097 free again.

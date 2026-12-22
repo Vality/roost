@@ -200,3 +200,8 @@ A single self-contained HTML page (no build step, no external assets):
 - **WebSocket** `WS /ws` — server pushes the same event objects as JSON. Client
   may send `{"type": "message", "text": "...", "channel"?, "author"?}`; the server
   replies `{"kind": "ack", "message": …, "command": …, "triggered": […], "reply": …}`.
+
+Message objects carry `meta` (a dict); when a bird's thinking is enabled, a posted message
+includes `meta.thinking` with the reasoning text of the turn that produced it (rendered
+collapsed in the status page). The full reasoning of every turn is also in the event log
+(`store.list_events(kind="thought")`).

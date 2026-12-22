@@ -1334,3 +1334,11 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   chat_template.jinja fdcec095…, tokenizer.json c90dfa01…, tokenizer_config.json
   6ac8c8dc… — byte-identical in stock fp8, abliterated fp8 and the W4A16 keeper. So the
   A/B varies only the weights / quant format. Told the agent.
+- 22:31 UTC sync: quota 54 % interval / 23 % weekly -> continue. A/B downloads in
+  flight: stock 42.1 GB, abliterated 35.7 GB (~4.2 GB/min aggregate -> ETA ~00:35-00:45
+  UTC). 8097 healthy (8093 down as expected). Room idle on the v15 keeper since 21:57
+  (next nudge ~22:53 UTC). Cluster agent wrote both arm launch scripts
+  (/var/tmp/vllm-ds4-ab-a{1,2}-r{0..3}.sh); will ping me before each 8097 restart ->
+  I pause the room (`POST /api/pause` with the bearer token; `pause_all` cancels
+  in-flight activations too) and wait idle, then it stages + restarts, then I probe with
+  /var/tmp/chatmode-probe.py and resume via `POST /api/resume`.

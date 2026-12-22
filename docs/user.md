@@ -749,7 +749,8 @@ A malformed non-DSML tool-call envelope the model emitted as *content* (e.g.
 `<shell_call><param_name="command" string="true">ls /work</param></shell_call>`) is
 recovered as a real tool call in the provider parser (`_take_fake_calls`), and its
 markup is dropped from the text; a content that is only one tag fragment (e.g.
-`<shell">`) parses to empty.
+`<shell">`) parses to empty. A self-closing `<say text="…" />` emitted as
+content has its `text` attribute recovered as the message.
 
 ### Think blocks (reasoning)
 

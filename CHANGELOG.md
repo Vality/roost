@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed — recover the text of a self-closing `<say text="…" />` emitted as content
+
+- DeepSeek-V4.1 emitted `<say text="What I actually found: state on disk." />` as a
+  whole post (live room 18:08 UTC) and the tag leaked as text. `_SAY_ATTR_RE` now
+  recovers the `text` attribute (and parse_response triggers on it). Ordinary prose
+  mentioning "say text" is untouched. Test:
+  `test_openai_recovers_text_from_a_self_closing_say_tag`.
+
 ### Fixed — a post that cleans to empty is not stored as an empty room message
 
 - The sanitizer cleaned a sparrow post (18:08 UTC) to nothing and it was still stored

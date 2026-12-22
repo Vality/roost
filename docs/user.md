@@ -714,11 +714,18 @@ coherent and then degrades into a word-salad tail (a run of ≥ 12 tiny sentence
 cut at the start of that tail. A single long sentence (≥ 40 words) whose
 distinct-word ratio is ≤ 0.45 is a paraphrase loop ("… and what you are looking for —
 and what you are looking for — …") and is dropped, as is a segment that is only
-markup punctuation (a `<</</</` filler run). Short repeated fragments (a markdown
-rule, a bullet list), drawn punctuation runs and lists of varied short answers are
-left alone, and
-a text that is *wholly* repetition is returned unchanged so the degeneracy detector
-sees its real shape. Text with no repetition is byte-identical.
+markup punctuation (a `<</</</` filler run) or a short standalone opening-tag
+fragment left mid-post (`<shell>`, `<`, `<shell">`). Short repeated fragments (a
+markdown rule, a bullet list), closing tags, drawn punctuation runs and lists of
+varied short answers are left alone, and a text that is *wholly* repetition is
+returned unchanged so the degeneracy detector sees its real shape. Text with no
+repetition is byte-identical.
+
+A malformed non-DSML tool-call envelope the model emitted as *content* (e.g.
+`<shell_call><param_name="command" string="true">ls /work</param></shell_call>`) is
+recovered as a real tool call in the provider parser (`_take_fake_calls`), and its
+markup is dropped from the text; a content that is only one tag fragment (e.g.
+`<shell">`) parses to empty.
 
 ### Think blocks (reasoning)
 

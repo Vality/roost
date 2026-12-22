@@ -776,3 +776,28 @@ def test_openai_drops_a_message_that_is_only_a_leaked_tag_fragment():
         t = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
             "content": ok}}]})
         assert t.text == ok, (ok, t.text)
+
+
+def test_openai_recovers_fake_non_dsml_tool_call_envelope():
+    """DeepSeek-V4.1 emitted a malformed non-DSML envelope as content text (live room
+    16:59 UTC): `<shell_call>\\n<param_name="command" string="true">ls /work</param>\\
+n</tool_call>\\n</function></shell_call>`. The call is recovered and the markup dropped."""
+    prov = OpenAIProvider(ProviderConfig(kind="openai", base_url="http://x", api_key="k"))
+    raw = ('<shell_call>\n<param_name="command" string="true">ls /work | head -n; ls /work'
+           '</param>\n</​tool_call>\n</function></shell_call>')
+    turn = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
+        "content": raw}}]})
+    assert turn.text == ""
+    assert len(turn.tool_calls) == 1
+    tc = turn.tool_calls[0]
+    assert tc.name == "shell" and tc.arguments == {"command": "ls /work | head -n; ls /work"}
+    # an unclosed envelope is dropped from the text and recovered with no args
+    turn2 = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
+        "content": "Before text.\n\n<read_file_call>\n<param_name=\"path\" string=\"true\">a.txt"}}]})
+    assert turn2.text == "Before text." and turn2.tool_calls
+    assert turn2.tool_calls[0].name == "read_file"
+    # ordinary prose mentioning a function call is untouched
+    plain = "The function returns None when the call fails."
+    turn3 = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
+        "content": plain}}]})
+    assert turn3.text == plain and not turn3.tool_calls

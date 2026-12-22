@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Added — recover a malformed non-DSML tool-call envelope emitted as content
+
+- DeepSeek-V4.1 emitted a fake tool-call envelope as message text (live room 16:59
+  UTC): `<shell_call>\n<param_name="command" string="true">ls /work | head -n; ls /work
+  </param>\n</tool_call>\n</function></shell_call>`. `_take_fake_calls` in the OpenAI
+  provider parser recovers a complete `<name_call>` with one `<param_name="key" …>`
+  into a real tool call (`shell` with `{command: …}`) and drops the markup; an
+  unclosed envelope is dropped and recovered with no args. A short standalone opening
+  tag fragment left mid-post (`<shell>`, `<`, `<shell">`) is dropped by
+  `drop_repetitive_sentences`. Closing tags and prose mentioning a call are untouched.
+  Verified on the 144-post corpus: only the degenerate posts change. Tests added.
+
 ### Fixed — drop a post that is only a leaked tag fragment (`<shell">`)
 
 - DeepSeek-V4.1 posted a bare `<shell">` as a whole message (live room 16:50 UTC).

@@ -868,3 +868,19 @@ def test_sanitizer_drops_filler_markup_runs_and_borderline_loops():
              "Sparrow verified the file on disk, and Magpie reviewed the README. The room "
              "agrees on the next step: restore the engine tests, then close task nine.")
     assert drop_repetitive_sentences(prose) == prose
+
+
+def test_sanitizer_drops_standalone_tag_fragments_mid_post():
+    """A short bare opening-tag fragment or markup-punctuation run left mid-post (the
+    model's broken tool-call markup) is dropped; closing tags and prose are untouched."""
+    from roost.health import drop_repetitive_sentences
+
+    text = ("I'll check the task state.\n\n<\n\n<shell>\n\nLet me read the file and report.\n\n"
+            "</status>")
+    out = drop_repetitive_sentences(text)
+    assert "I'll check the task state." in out and "Let me read the file and report." in out
+    assert "<shell>" not in out and "Shell." not in out
+    assert "\n<\n" not in out
+    # closing tags and prose are left alone
+    tagged = "The status is shown in <status> tags.\n\n</status>"
+    assert drop_repetitive_sentences(tagged) == tagged

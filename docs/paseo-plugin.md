@@ -12,6 +12,7 @@ A tabbed workspace panel plus a Command Center entry ("Roost"):
 |---|---|
 | **Room** | birds with role, model, state, health and current intent; the live feed; a composer for plain messages, `@mentions` and `!commands`; pause/resume/trigger |
 | **Tasks** | the shared task board: status pills, add a task, cycle status (`todo → in_progress → done`), delete, leave a note |
+| **Workspaces** | the agent workspaces: each isolated project root with its tools, permissions, sandbox profile, model, env keys and birds; bird cards in Room show `ws <id>` when a bird acts in a workspace |
 | **Shifts** | current shift, set a shift, next shift, vote (open / cast / close, tally) |
 | **SSH** | pending key-borrowing requests: Approve (one-off), Approve 1h, Deny; open windows |
 | **Blog** | counts, pending drafts with Approve / Reject / Add note, and a draft form |
@@ -38,7 +39,7 @@ Open the **Roost** workspace panel or pick **Roost** in the Command Center.
 
 ## RPCs
 
-The plugin registers 10 RPCs. The first five are the v0.1 room surface; the rest
+The plugin registers 11 RPCs. The first five are the v0.1 room surface; the rest
 return the raw Roost JSON body as `{ result }`:
 
 | RPC | Calls |
@@ -49,6 +50,7 @@ return the raw Roost JSON body as `{ result }`:
 | `roost.trigger` | `POST /api/birds/{id}/trigger` |
 | `roost.control` | `POST /api/pause`, `/api/resume`, `/api/birds/{id}/pause|resume` |
 | `roost.tasks` | `list` / `add` / `update` / `remove` / `note` → `/api/tasks…` |
+| `roost.workspaces` | `list` / `show` → `GET /api/workspaces[/{id}]` |
 | `roost.shifts` | `status` / `next` / `openVote` / `castVote` / `closeVote` / `setShift` |
 | `roost.ssh` | `status` / `approve` / `deny` |
 | `roost.blog` | `status` / `entries` / `approve` / `note` / `reject` / `draft` |

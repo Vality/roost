@@ -1050,3 +1050,4 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   80 %, magpie 27,264/32,215 = 85 %. 0 errors, 0 fallbacks. Posts coherent and short:
   sparrow 49 chars, magpie 74 chars. Sent the 18:13 status to the cluster agent; full
   suite re-running on the 841d9ab build.
+- Full suite on the 841d9ab build: **423 passed** (8 warnings, 491 s).

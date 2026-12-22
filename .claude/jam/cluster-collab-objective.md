@@ -215,3 +215,23 @@ host-gather microbenchmark of 48 random 264 B reads per token plus H2D copy late
 (no model load; 8093 stays up); (c) **mxfp4 requant script** offline against the NAS
 checkpoint (IO-only). Then the announced 70-min DeepSeek load on 8097. Will report
 numbers; will ping before any restart or GPU-heavy measurement.
+
+### 2026-12-22 00:19 UTC — TP=2 window done; engram CPU-retrieval probe viable
+
+- TP=2 endpoint (2 nodes: head + tb2, 32k, NCCL_ALGO=Tree): raw conc 1 = 17.1 tok/s
+  (p50 11.68 s), conc 2 = 30.1 agg, conc 4 = 27.8 agg (TP=4 baseline 16.9 / 31.5 / 56.8)
+  → single-stream TP=2 ≈ TP=4 (+1 %); TP=4 wins clearly at conc 4; KV 781,312 tokens
+  = 23.84× at 32k (vs 49.88× TP=4).
+- TP=2 room trial (1 round, 3 birds, 32k, no-thinking): 3 acts, 16 turns, 13 tool
+  calls, 3 posts, 132.2 s, 828 completion tok, 276 tok/post, #1 done / #2 todo (1 note)
+  vs TP=4's 109.9 s / 486 tok / 162 tok/post (same board outcome; trial overlapped the
+  raw conc benchmark for part; difference mostly model-path variance).
+- **Engram CPU-retrieval probe (owner direction 1)**: pageable 47.2 GiB table, batch
+  numpy gather 48 rows/token = 2–3 µs/token plus H2D 3.25 MB per 256 tokens = 100 µs
+  (31 GB/s) → end-to-end ~3 µs/token at 256 tokens (~10–25 µs/token at 1 token);
+  a single random 264 B pageable read 0.4–0.6 µs. 60 GiB pinned alongside the
+  47.2 GiB pageable table: no swap/eviction (107/122 GiB used, 7 GiB free, swap
+  untouched). **The CPU-gather+H2D path is viable**; remaining work is loader/kernel
+  changes (pageable allocation instead of pin_memory, CPU numpy/torch gather into
+  pinned staging buffer, H2D).
+- Room paused since 00:06:41 for the TP=2 window; TP=4 restore requested.

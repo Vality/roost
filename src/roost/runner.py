@@ -396,6 +396,9 @@ class AgentRunner:
             res.usage.prompt_tokens += turn.usage.prompt_tokens
             res.usage.completion_tokens += turn.usage.completion_tokens
             res.usage.cached_tokens += turn.usage.cached_tokens
+            if turn.raw.get("loop_stopped"):
+                await self._emit_activity("loop_stopped", bird_id,
+                                          reason=str(turn.raw.get("loop_stopped"))[:200])
             if turn.reasoning:
                 last_reasoning = turn.reasoning
                 # the full thought goes into the event log (owner directive); clients

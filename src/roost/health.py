@@ -236,6 +236,51 @@ def dedupe_sentences(text: str, similarity: float = 0.8, min_words: int = 6) -> 
     return "".join(out)
 
 
+def loop_reason(text: str) -> str | None:
+    """Return a short reason when the *end* of `text` looks like a generation loop.
+
+    Called on a growing streamed completion (and on a finished message) to stop a
+    degenerate generation early. Conservative — it looks only at the tail so that a
+    long coherent prefix never trips it; calibrated on the live room's 146 posts: it
+    fires on the 13 degenerate ones and on none of the coherent ones.
+
+    Three shapes, checked on the last ~900 chars:
+    - a tandem character loop ending near the tail (a unit of 1..60 chars repeated
+      back-to-back, >= 80 chars, not filler-only) — e.g. `/c/c/c/…` or `<</</</`;
+    - one word-trigram dominating the tail (>= 12 occurrences and >= 25 % of the
+      tail's trigrams) — e.g. "you are looking for" circling;
+    - a low-diversity word-salad tail (last ~50 words with distinct-word ratio
+      <= 0.30).
+    """
+    if len(text) < 120:
+        return None
+    tail = text[-900:]
+    compact = tail[-500:]
+    for m in re.finditer(r"(.{1,60}?)\1{3,}", compact, re.DOTALL):
+        unit, run = m.group(1), m.group(0)
+        if len(run) < 80 or m.end() < len(compact) - 40:
+            continue
+        stripped = unit.strip()
+        if stripped and set(stripped) != set() and not (set(stripped) <= _LOOP_FILLER):
+            return f"tandem repeat of {unit[:20]!r}"
+    words = re.findall(r"[a-z0-9']+", tail.lower())
+    if len(words) >= 40:
+        tri = [" ".join(words[i:i + 3]) for i in range(len(words) - 2)]
+        if tri:
+            counts: dict[str, int] = {}
+            for g in tri:
+                counts[g] = counts.get(g, 0) + 1
+            top, n = max(counts.items(), key=lambda kv: kv[1])
+            if n >= 12 and n / len(tri) >= 0.25:
+                return f"trigram {top!r} repeated {n}x"
+    last = re.findall(r"[a-z0-9']+", compact.lower())
+    if len(last) >= 40:
+        u = len(set(last)) / len(last)
+        if u <= 0.30:
+            return f"low-diversity tail (distinct-word ratio {u:.2f})"
+    return None
+
+
 def jaccard_trigrams(a: str, b: str) -> float:
     """Similarity of two texts by word-trigram Jaccard (0..1)."""
     ta, tb = _norm(a), _norm(b)

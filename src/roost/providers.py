@@ -102,6 +102,9 @@ _STRAY_CLOSE_TAG_RE = re.compile(
     r"</(?:p|br|div|span|body|html|text|head|script|output|result)\s*>|</?say\s*>",
     re.IGNORECASE)
 _SAY_TAG_RE = re.compile(r"</?say\s*>", re.IGNORECASE)
+# the model sometimes emits a self-closing `<say text="..." />` as content text
+# (observed from DeepSeek-V4.1, live room 18:08 UTC); recover its text
+_SAY_ATTR_RE = re.compile(r"<\s*say\b[^>]*?\btext\s*=\s*\"([^\"]*)\"[^>]*?/?>", re.IGNORECASE)
 # a message consisting only of markup brackets / fullwidth bars / slashes is junk
 _JUNK_MARKUP_RE = re.compile(r"[<>/\uff5c\uff1c\uff1e\s]+")
 # a message that is only a single leaked opening-tag fragment (observed from
@@ -266,6 +269,8 @@ def _split_leaked_markup(text: str, reasoning: str) -> tuple[str, str, list[dict
     text = _STRAY_DSML_TAG_RE.sub("", text)
     # only strip closing tags when they look like a markup run (a lone tag could be part
     # of legitimate text about HTML), or the `<say>` wrapper the model sometimes emits
+    if _SAY_ATTR_RE.search(text):
+        text = _SAY_ATTR_RE.sub(lambda m: m.group(1), text)
     if len(_STRAY_CLOSE_TAG_RE.findall(text)) >= 2 or _SAY_TAG_RE.search(text):
         text = _STRAY_CLOSE_TAG_RE.sub("", text)
     if "<yield>" in text.lower() or "</yield>" in text.lower():
@@ -474,7 +479,8 @@ class OpenAIProvider(BaseProvider):
                                       or _JUNK_MARKUP_RE.fullmatch(text.strip() or "x")
                                       or _TAG_ONLY_RE.fullmatch(text.strip() or "x")
                                       or "_call>" in text.lower() or "</function>" in text.lower()
-                                      or "</param>" in text.lower()):
+                                      or "</param>" in text.lower()
+                                      or _SAY_ATTR_RE.search(text)):
             text, reasoning, leaked = _split_leaked_markup(text, reasoning)
             if leaked and not tcs:
                 for i, lc in enumerate(leaked):

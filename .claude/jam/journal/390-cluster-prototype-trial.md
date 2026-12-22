@@ -634,3 +634,18 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Degeneration on v12 same as v11 (cluster A/B: 6 prompts temp 0/0.6 — loops at temp 0,
   some clean; model-side). mxfp4-vs-fp8 A/B comes with v13 (fp8 + disk).
 - Mistral 5 Nano W4A16 quant output hygiene finished on shredder (QUANT-NOTES.md, SHA256SUMS).
+
+## Update — 2026-12-22 12:07 UTC: prompt-format audit found a malformed reasoning replay; fixed
+
+- Owner nudge: check the harness prompt/conversation format reaching the model. Dumped the
+  exact prompt via scripts and rendered it through the real DeepSeek chat template.
+- Found: the runner replayed each turn's reasoning as a SEPARATE assistant text message
+  wrapped in literal `<reasoning>...</reasoning>`; DeepSeek-V4.1's template rendered that
+  as `<｜Assistant｜><think></think><reasoning>…</reasoning><｜end▁of▁sentence｜></think>`
+  before the tool-call turn — a malformed turn (double think markers, stray EOS).
+- Fix (ad877a7): `ChatMessage.reasoning`; OpenAI shape sends `reasoning_content` on the
+  assistant message (vLLM maps it to the template's thinking slot), Anthropic shape sends
+  a thinking block. Verified via the real template: `<｜Assistant｜><think>thought</think>`
+  + DSML calls + EOS, single clean turn. 2 tests added; suite green; rendered output looks
+  right for both thinking modes. Also `cargo`-less; no other prompt-format issues seen in
+  the dump (system prompt, task-board bundle, nudge, tool schema all clean).

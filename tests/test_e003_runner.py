@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sys
 import time
@@ -649,3 +650,39 @@ def test_collapse_repeats_drops_near_duplicate_paragraphs():
     # text without repetition is untouched
     plain = "First paragraph.\n\nSecond, different paragraph about birds."
     assert collapse_repeats(plain) == plain
+
+
+@pytest.mark.asyncio
+async def test_turn_timeout_seconds_is_configurable_beyond_the_180s_cap():
+    """A slow long-context endpoint can need more than the old 180 s turn cap."""
+
+    class SlowFake(FakeProvider):
+        async def turn(self, req):
+            await asyncio.sleep(1.5)
+            return ModelTurn(text="late")
+
+    cfg = default_config()
+    cfg.store_path = ":memory:"
+    cfg.sandbox = SandboxConfig(profile="none", timeout_seconds=10)
+    cfg.classifier = ClassifierConfig(enabled=False)
+    cfg.run.default_interval_seconds = 3600
+    for b in cfg.birds:
+        b.nudge = {}
+    cfg.run.activation_seconds = 5.0
+    cfg.run.turn_timeout_seconds = 1.0
+    r = Roost(cfg, fake=SlowFake())
+    try:
+        res = await r.trigger_bird("wren", reason="nudge")
+    finally:
+        await r.stop()
+    assert res.outcome == "timeout", res.outcome
+
+    # a larger configured cap lets the same turn finish
+    cfg2 = cfg.model_copy(deep=True)
+    cfg2.run.turn_timeout_seconds = 3.0
+    r2 = Roost(cfg2, fake=SlowFake())
+    try:
+        res2 = await r2.trigger_bird("wren", reason="nudge")
+    finally:
+        await r2.stop()
+    assert res2.outcome == "done", res2.outcome

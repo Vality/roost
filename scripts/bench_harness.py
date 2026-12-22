@@ -151,6 +151,9 @@ async def room_bench(base_url: str, model: str, nudges: int, out_path: str | Non
     cfg.channels[0].cwd = wd
     cfg.run.default_interval_seconds = 3600
     cfg.run.activation_seconds = activation_seconds
+    # a slow long-context endpoint needs more than the 180 s default per turn;
+    # the activation budget already bounds the whole run
+    cfg.run.turn_timeout_seconds = float(activation_seconds)
     cfg.run.max_turns_per_activation = turns_limit
     cfg.run.max_tool_calls_per_activation = tool_calls_limit
     cfg.mission = ("Keep the roost's task board honest: pick one small concrete task from the board, "

@@ -239,6 +239,9 @@ class RunConfig(BaseModel):
     min_interval_seconds: float = 2.0  # floor for fast mode
     turn_seconds: int = 60  # time block per bird in time_blocked / alternating
     activation_seconds: int = 90  # per-activation time budget
+    # hard cap on one model turn (seconds); a slow long-context endpoint can need more
+    # than the old 180 s default (e.g. a 32k prefill on a local DeepSeek endpoint)
+    turn_timeout_seconds: float = 180.0
     warning_seconds: float = 15.0  # inject expiry warning at this remaining time
     max_turns_per_activation: int = 16
     max_tool_calls_per_activation: int = 24

@@ -369,7 +369,8 @@ class AgentRunner:
             req = ModelRequest(
                 model=model_ref, system=built.system, messages=messages, tools=tool_specs,
                 max_tokens=max_out, temperature=temp, thinking=thinking)
-            turn_timeout = max(1.0, min(remaining, 180.0))
+            turn_cap = float(getattr(run_cfg, "turn_timeout_seconds", 180.0) or 180.0)
+            turn_timeout = max(1.0, min(remaining, turn_cap))
             try:
                 turn: ModelTurn = await asyncio.wait_for(self.router.turn(req), timeout=turn_timeout)
             except TimeoutError:

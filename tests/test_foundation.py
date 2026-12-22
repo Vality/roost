@@ -865,3 +865,18 @@ def test_streaming_reassembles_sse_chunks_and_stops_a_loop_early():
     assert turn2.raw.get("loop_stopped"), turn2.raw
     assert len(turn2.text) < len(loop_body) // 2
     assert turn2.usage.completion_tokens > 0
+
+
+def test_openai_recovers_text_from_a_self_closing_say_tag():
+    """DeepSeek-V4.1 emitted `<say text="What I actually found: state on disk." />` as
+    whole content (live room 18:08 UTC). Its text attribute is recovered, not leaked."""
+    prov = OpenAIProvider(ProviderConfig(kind="openai", base_url="http://x", api_key="k"))
+    turn = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
+        "content": '<say text="What I actually found: state on disk." />'}}]})
+    assert turn.text == "What I actually found: state on disk.", turn.text
+    mixed = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
+        "content": 'Before <say text="hello" /> after.'}}]})
+    assert mixed.text == "Before hello after."
+    plain = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
+        "content": "a normal sentence about say text"}}]})
+    assert plain.text == "a normal sentence about say text"

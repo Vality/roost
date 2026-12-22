@@ -903,3 +903,20 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   left for the tool's own validation. Test added.
 - Room restarted 16:43:30 UTC to load it (all idle), which started another immediate
   cycle on v15. Watching it; will report numbers.
+
+## Update — 2026-12-22 16:53 UTC: paraphrase-loop pass (f059f65); cycle 3 numbers
+
+- Cycle 3 (restart at 16:43:30 on the coercion build): sparrow yielded 1 turn/0 tools/
+  56.3 s (score 0.225), magpie done 1/0/221.6 s (0.075), wren done 8 turns/6 tools/
+  431.8 s (0.0). Usage: sparrow 3,456/8,864 = 39 % (short 8.8k prompt), magpie
+  3,456/8,976 = 39 %, wren 72,832/80,294 = **91 %** cached. 0 errors, 0 fallbacks.
+- Posts: wren's 8-char `<shell">` (junk markup fragment — the _split_leaked_markup
+  stray-close-tag path left a broken opening fragment; note for a later sanitizer
+  pass); magpie 2,818 chars: coherent head then a single-sentence paraphrase loop
+  circling "what you are looking for" (distinct-word ratio 0.06).
+- New pass `drop_repetitive_sentences` in `collapse_repeats` (f059f65): a single
+  sentence-shaped segment of >= 30 words with distinct-word ratio <= 0.25 is dropped.
+  Calibrated on all 140 live posts: cleans the 6 degenerate ones, leaves the other
+  134 byte-identical; ordinary prose at that length is >= 0.5. Test added. Room
+  restarted 16:52:16 UTC to load it (all idle) -> another cycle started immediately.
+- Full suite status: pre-paraphrase run in progress; will confirm after.

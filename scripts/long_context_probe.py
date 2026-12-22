@@ -137,7 +137,7 @@ def main() -> int:
     total = 0
     for ctx in [int(x) for x in args.contexts.split(",") if x.strip()]:
         for depth in [float(x) for x in args.depths.split(",") if x.strip()]:
-            code = "%06x" % rng.getrandbits(24)
+            code = f"{rng.getrandbits(24):06x}"
             prompt = build_haystack(ctx, depth, code, rng) + "\n\n" + QUERY
             total += 1
             try:

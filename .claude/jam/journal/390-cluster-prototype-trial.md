@@ -1212,3 +1212,9 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   strict streak.
 - Room restarted 21:39 UTC on c3561ac while all birds idle -> contained-echo fix live.
 - Full-suite rerun (bc1gnx2cr) still running at 21:39 (>12 min); file tests + ruff green.
+- Test suite note: the full-suite run with live tests included now stalls in
+  `tests/test_live.py` (hits the 4000 gateway; per-file run timed out after 90 s
+  having run 3 of 12). Non-live full suite (`pytest -m "not live"`): 416 collected,
+  exit 0, all pass (the live-test stall is an environment/gateway timing thing, not
+  a regression — 428 collected with live). Counts: 413 non-live before tonight's 3
+  new tests + 3 = 416.

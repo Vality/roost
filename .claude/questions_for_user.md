@@ -328,3 +328,16 @@ requirements" at 0.9.
 - Added `budget.max_prompt_tokens` (cap the prompt budget on a huge advertised window,
   e.g. 1M → 60k) so switching the room to a 1M endpoint does not prefill 700k tokens per
   activation. Room is paused since 00:27:12 while 8093 is down for the DeepSeek load.
+
+## 2026-12-22 — Agent workspaces (owner idea, queued for the roadmap)
+
+- Owner asked (10:00 UTC) to add an **agent workspaces** concept as an extension of the
+  tool / remote-access / machine-use work: several isolated containers, folders or
+  similar, each with varying permissions, content and tools, so birds can work on
+  multiple projects at once on the same host.
+- Recorded in `.claude/jam/ROADMAP.md` as an unchecked buffer item (5ba96d3) and in the
+  collab objective. Deferred to the next interval refresh / after the current cluster
+  work, as the owner asked ("add this to the roadmap for when the interval refreshes").
+- Open design questions noted in the roadmap item: workspace owned by bird vs channel vs
+  first-class entity; container lifecycle; isolation level (path confinement vs
+  namespace/container); per-workspace secrets scoping.

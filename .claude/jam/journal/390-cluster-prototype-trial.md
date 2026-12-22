@@ -405,3 +405,18 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   prefill, validated against torch: decode max abs diff ~1e-5, dense top-32 match).
   Load at 26/48 shards at 06:17; watcher armed on 8097; will run long_context_probe
   once the 23-tok / 2800-tok / 7500-tok smoke passes.
+
+## Update — 2026-12-22 06:29 UTC: DeepSeek v7 fixes the prefill hang; probe 6/6 HIT at 8k
+
+- v7 (same flags as v6, 8192 window, mxfp4 engram, local NVMe, MAX_LOGITS_MB=128, plus
+  the cluster agent's two new gfx1151 Triton kernels for the sparse-indexer MQA logits:
+  SHUFFLE paged decode + dense prefill, validated vs torch: decode max abs diff ~1e-5,
+  dense top-32 match).
+- Cluster smoke: 23-tok OK; 2808-token prompt 200 in 30.6 s (was 144.5 s, ~4.7x faster,
+  92 tok/s prefill); 7404-token prompt (the one that hung v6) 200 in 20.2 s (~370 tok/s
+  prefill, 32 completion tokens). No watchdog dumps. 21.14 GiB free after warmup, KV 5.32M.
+- Roost `long_context_probe.py` (contexts 4096/7000 × depths 0.1/0.5/0.9, max 256 tok):
+  **6/6 HIT**; actual prompts 2813-2822 tok (3/3, 12.4-46.8 s) and 4728-4780 tok (3/3,
+  21.4-67.3 s). Model id `/home/vality/models/DeepSeek-V4.1-Flash-1214-Uncensored-W4A16-mxfp4-engram`.
+- Next: cluster agent relaunches with `--max-model-len 131072`; then probe 32k/131k, then
+  switch the room to 8097 via `scripts/switch_room.py` for a trial. Room paused meanwhile.

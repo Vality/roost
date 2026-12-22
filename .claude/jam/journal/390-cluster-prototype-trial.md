@@ -499,3 +499,18 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   mhc_pre_delayed_torch / watchdog signature, not fixed by chunk size.
 - Both agents at quota break until 10:00 UTC. After reset: Roost runs the 32k probe
   and a concurrent 3-bird check on v10, then pings the cluster agent.
+
+## Update — 2026-12-22 10:10 UTC: v10 probe 3/3 HIT at 32k (~4x faster), concurrent check clean
+
+- 32k probe on v10 (131k endpoint, requested ctx 47500 -> prompt ~31.9k): **3/3 HIT**
+  at depths 0.10/0.50/0.90; prompt 31940/31922/31948 tok, comp 256; **120.5 s / 176.0 s /
+  119.9 s** (v8 was 474/552/498 s — ~4x faster).
+- Concurrent 3-bird check (3 parallel ~4.1k-token prompts, 128 max tok, thinking off,
+  /var/tmp/concurrent_3bird.py): all 3 OK in 38.7 s wall (each 38.3-38.7 s; prompt
+  4100-4157, comp 13-14) — the v9 370-s concurrent batch outlier did not reproduce.
+- Full 3-bird room trial on v10 running now (bench_harness room only, thinking off,
+  900 s activation/turn, 32768 context), with the DSML sanitizer in place.
+- Owner directive (10:00 UTC): add an "agent workspaces" concept to the roadmap —
+  several isolated containers/folders with varying permissions/content/tools so birds
+  can work on multiple projects on one host; recorded as an unchecked buffer item in
+  `.claude/jam/ROADMAP.md` (5ba96d3) + collab objective + questions_for_user.

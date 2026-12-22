@@ -670,3 +670,68 @@ def test_provider_read_timeout_follows_request_timeout_for_slow_endpoints():
     short = OpenAIProvider(ProviderConfig(kind="openai", base_url="http://x", api_key="k",
                                           request_timeout=60))
     assert short._http().timeout.read == 180.0
+
+
+def test_openai_replays_assistant_reasoning_as_reasoning_content_not_literal_tags():
+    """Interleaved thinking: an assistant turn's reasoning is sent as its own
+    `reasoning_content` field on the assistant message (vLLM maps it into the chat
+    template's thinking slot). It must never be a separate assistant text message
+    wrapping the text in literal <reasoning> tags — that renders a malformed prompt
+    on DeepSeek-V4.1 (double think markers, stray end-of-sentence)."""
+    prov = OpenAIProvider(ProviderConfig(kind="openai", base_url="http://x", api_key="k"))
+    req = ModelRequest(model="m", system="s", messages=[
+        ChatMessage(role="user", content="board"),
+        ChatMessage(role="assistant", content="", reasoning="look at the board first",
+                    tool_calls=[ToolCall(id="c1", name="task_list", arguments={})]),
+        ChatMessage(role="tool", content="#1", tool_call_id="c1"),
+    ], max_tokens=100)
+    msgs = prov.build_payload(req)["messages"]
+    assistants = [m for m in msgs if m["role"] == "assistant"]
+    assert len(assistants) == 1
+    a = assistants[0]
+    assert a["reasoning_content"] == "look at the board first"
+    assert "<reasoning>" not in json.dumps(a) and "<reasoning>" not in json.dumps(msgs)
+
+
+@pytest.mark.asyncio
+async def test_runner_keeps_reasoning_on_the_assistant_message_not_a_text_message():
+    """The runner records a turn's reasoning on the assistant message it belongs to
+    (ChatMessage.reasoning), not as an extra assistant text message."""
+    from roost.config import ClassifierConfig, default_config
+    from roost.core import Roost
+    from roost.models import ToolCall, Usage
+    from roost.providers import FakeProvider
+
+    calls = {"n": 0}
+
+    class ReasonFake(FakeProvider):
+        async def turn(self, req: ModelRequest) -> ModelTurn:
+            self.calls.append(req)
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return ModelTurn(text="", reasoning="first thought",
+                                 tool_calls=[ToolCall(id="c1", name="task_list", arguments={})],
+                                 usage=Usage(prompt_tokens=5, completion_tokens=5))
+            return ModelTurn(text="all done", reasoning="final thought",
+                             usage=Usage(prompt_tokens=5, completion_tokens=5))
+
+    cfg = default_config()
+    cfg.store_path = ":memory:"
+    cfg.classifier = ClassifierConfig(enabled=False)
+    cfg.run.default_interval_seconds = 3600
+    for b in cfg.birds:
+        b.nudge = {}
+        b.thinking = "medium"
+    fake = ReasonFake()
+    r = Roost(cfg, fake=fake)
+    try:
+        await r.trigger_bird("wren", reason="nudge")
+    finally:
+        await r.stop()
+    assert len(fake.calls) == 2
+    msgs = fake.calls[1].messages
+    # no assistant text message carries literal <reasoning> tags
+    assert not any(m.content.startswith("<reasoning>") for m in msgs if isinstance(m.content, str))
+    # the reasoning rides on the assistant message that made the tool call
+    tool_assistant = [m for m in msgs if m.role == "assistant" and m.tool_calls]
+    assert tool_assistant and tool_assistant[-1].reasoning == "first thought"

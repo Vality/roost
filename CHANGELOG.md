@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed — drop a post that is only a leaked tag fragment (`<shell">`)
+
+- DeepSeek-V4.1 posted a bare `<shell">` as a whole message (live room 16:50 UTC).
+  `_TAG_ONLY_RE` now treats a content that is nothing but one tag fragment as a broken
+  emission (parses to empty), via the same path as the junk-markup drop; prose that
+  mentions a tag or contains `<`/`>` comparisons is untouched. Test:
+  `test_openai_drops_a_message_that_is_only_a_leaked_tag_fragment`.
+
 ### Changed — message cleaner drops long paraphrase-loop sentences
 
 - `drop_repetitive_sentences`: a single sentence-shaped segment of ≥ 30 words whose

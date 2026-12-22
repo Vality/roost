@@ -801,3 +801,67 @@ n</tool_call>\\n</function></shell_call>`. The call is recovered and the markup 
     turn3 = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
         "content": plain}}]})
     assert turn3.text == plain and not turn3.tool_calls
+
+
+def test_streaming_reassembles_sse_chunks_and_stops_a_loop_early():
+    """With `stream: true` the provider reassembles SSE chunks (content, reasoning,
+    tool-call arguments, usage) and stops a generation that falls into a loop: the
+    partial text is returned with raw.loop_stopped set.”"""
+    import httpx
+
+    prov = OpenAIProvider(ProviderConfig(kind="openai", base_url="http://x", api_key="k",
+                                         stream=True, loop_stop=True))
+    assert prov.cfg.stream is True
+
+    def sse(chunks: list[dict]) -> bytes:
+        out = []
+        for c in chunks:
+            out.append(f"data: {json.dumps(c)}\n\n")
+        out.append("data: [DONE]\n\n")
+        return "".join(out).encode()
+
+    def chunk(delta: dict, finish: str | None = None) -> dict:
+        return {"choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+
+    # normal streamed turn: content + a tool call, with usage
+    body = sse([
+        chunk({"role": "assistant", "content": ""}),
+        chunk({"content": "Hello "}),
+        chunk({"content": "world."}),
+        {"choices": [{"index": 0, "delta": {"tool_calls": [
+            {"index": 0, "id": "call_1", "function": {"name": "say", "arguments": "{\"text\":"}}]},
+            "finish_reason": None}]},
+        {"choices": [{"index": 0, "delta": {"tool_calls": [
+            {"index": 0, "function": {"arguments": " \"hi\"}"}}]}, "finish_reason": "tool_calls"}]},
+        {"choices": [], "usage": {"prompt_tokens": 11, "completion_tokens": 5,
+                                  "prompt_tokens_details": {"cached_tokens": 7}}},
+    ])
+    client = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200, content=body,
+                                                                                       headers={"content-type": "text/event-stream"})))
+    prov = OpenAIProvider(ProviderConfig(kind="openai", base_url="http://x", api_key="k",
+                                         stream=True), client)
+    req = ModelRequest(model="m", system="", messages=[ChatMessage(role="user", content="hi")],
+                       max_tokens=64)
+    turn = asyncio.run(prov.turn(req))
+    asyncio.run(client.aclose())
+    assert turn.text == "Hello world."
+    assert turn.tool_calls and turn.tool_calls[0].name == "say"
+    assert turn.tool_calls[0].arguments == {"text": "hi"}
+    assert turn.usage.prompt_tokens == 11 and turn.usage.completion_tokens == 5
+    assert turn.usage.cached_tokens == 7 and turn.stop_reason == "tool_use"
+    assert "loop_stopped" not in turn.raw
+
+    # a looping stream: the same words over and over; the provider should stop reading
+    # early and flag the stop
+    loop_chunks = [chunk({"content": "You are looking for what you are looking for — and "})] * 40
+    loop_chunks.append(chunk({}, "stop"))
+    loop_body = sse(loop_chunks)
+    client2 = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200, content=loop_body,
+                                                                                         headers={"content-type": "text/event-stream"})))
+    prov2 = OpenAIProvider(ProviderConfig(kind="openai", base_url="http://x", api_key="k",
+                                          stream=True, loop_stop=True), client2)
+    turn2 = asyncio.run(prov2.turn(req))
+    asyncio.run(client2.aclose())
+    assert turn2.raw.get("loop_stopped"), turn2.raw
+    assert len(turn2.text) < len(loop_body) // 2
+    assert turn2.usage.completion_tokens > 0

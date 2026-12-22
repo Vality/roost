@@ -40,6 +40,10 @@ providers:
                              # turns off a local Qwen3 model's thinking (much faster turns)
     context_auto: false      # true: adopt the endpoint's served window from /v1/models
                              # (max_model_len) as context_size at start — for local vLLM
+    stream: false            # true: stream the response (SSE) and stop a generation that
+                             # falls into a repetition loop mid-way (vLLM cancels the
+                             # request when the client disconnects). Off by default
+    loop_stop: true          # with stream: true, abort when the generated text loops
     extra_headers: {}
   # anthropic:
   #   kind: anthropic

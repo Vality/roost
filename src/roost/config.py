@@ -34,6 +34,17 @@ class ProviderConfig(BaseModel):
     # default: a huge advertised cloud limit (e.g. 1M) would blow up the prompt budget.
     # Built for local vLLM endpoints whose window changes across restarts (8k -> 32k).
     context_auto: bool = False
+    # stream the chat-completions response (SSE) instead of waiting for the whole body.
+    # Lets the harness watch the generated text as it arrives and stop a model that has
+    # fallen into a repetition loop mid-generation (a local endpoint stops generating
+    # when the client closes the stream) — e.g. a 1024-token degenerate turn that
+    # would otherwise burn a few minutes of decode. Off by default: cloud endpoints
+    # return complete responses and their parsers may shape streamed tool calls
+    # differently.
+    stream: bool = False
+    # stop a streamed generation once its text loops (see `health.loop_reason`).
+    # Only meaningful with `stream: true`.
+    loop_stop: bool = True
 
     def resolved_key(self) -> str:
         if self.api_key:

@@ -488,6 +488,8 @@ class OpenAIProvider(BaseProvider):
         headers = self._headers()
         headers.setdefault("Authorization", f"Bearer {self.cfg.resolved_key()}")
         payload = self.build_payload(req)
+        if getattr(self.cfg, "stream", False):
+            return await self._turn_stream(url, headers, payload)
         resp = await _post_with_retry(self._http(), url, headers, payload)
         if resp.status_code >= 400:
             raise ProviderError(f"provider HTTP {resp.status_code}: {resp.text[:300]}",
@@ -499,6 +501,116 @@ class OpenAIProvider(BaseProvider):
         if isinstance(data, dict) and data.get("error"):
             raise ProviderError(f"provider error: {data['error']}", body=json.dumps(data)[:1000])
         return self.parse_response(data)
+
+    async def _turn_stream(self, url: str, headers: dict[str, str],
+                           payload: dict[str, Any]) -> ModelTurn:
+        """POST with `stream: true`, reassemble the SSE chunks into an OpenAI-style
+        response dict, and stop early if the generated text falls into a loop.
+
+        The abort closes the HTTP stream; a vLLM endpoint cancels the request when the
+        client disconnects (verified: only the tokens already sent are generated), so
+        a degenerate 1024-token turn costs a fraction of the decode instead of minutes.
+        The partial text is returned with stop_reason `end_turn` and `raw.loop_stopped`
+        set so the caller can log the abort.
+        """
+        import asyncio as _asyncio
+
+        from .health import loop_reason
+        body = dict(payload)
+        body["stream"] = True
+        body.setdefault("stream_options", {"include_usage": True})
+        loop_stop = bool(getattr(self.cfg, "loop_stop", True))
+        # a streamed attempt that fails before any content arrives may be retried once
+        last_exc: Exception | None = None
+        for attempt in range(2):
+            content: list[str] = []
+            reasoning: list[str] = []
+            tool_calls: dict[int, dict[str, Any]] = {}
+            finish: str | None = None
+            usage: dict[str, Any] = {}
+            loop_hit: str | None = None
+            try:
+                async with self._http().stream("POST", url, headers=headers, json=body) as resp:
+                    if resp.status_code >= 400:
+                        txt = (await resp.aread()).decode("utf-8", "replace")[:300]
+                        raise ProviderError(f"provider HTTP {resp.status_code}: {txt}",
+                                            status=resp.status_code)
+                    async for line in resp.aiter_lines():
+                        if not line or not line.startswith("data:"):
+                            continue
+                        chunk_s = line[5:].strip()
+                        if chunk_s == "[DONE]":
+                            break
+                        try:
+                            chunk = json.loads(chunk_s)
+                        except json.JSONDecodeError:
+                            continue
+                        if isinstance(chunk, dict) and chunk.get("error"):
+                            raise ProviderError(f"provider error: {chunk['error']}")
+                        if chunk.get("usage"):
+                            usage = chunk["usage"]
+                        for ch in chunk.get("choices") or []:
+                            if ch.get("finish_reason"):
+                                finish = ch["finish_reason"]
+                            delta = ch.get("delta") or {}
+                            if delta.get("content"):
+                                content.append(delta["content"])
+                            if delta.get("reasoning_content"):
+                                reasoning.append(delta["reasoning_content"])
+                            elif delta.get("reasoning"):
+                                reasoning.append(delta["reasoning"])
+                            for tc in delta.get("tool_calls") or []:
+                                idx = int(tc.get("index", len(tool_calls)))
+                                slot = tool_calls.setdefault(
+                                    idx, {"id": tc.get("id") or f"call_{idx}",
+                                          "type": "function",
+                                          "function": {"name": "", "arguments": ""}})
+                                fn = tc.get("function") or {}
+                                if fn.get("name") and not slot["function"]["name"]:
+                                    slot["function"]["name"] = fn["name"]
+                                if fn.get("arguments"):
+                                    slot["function"]["arguments"] += fn["arguments"]
+                            # watch the growing text for a loop (only when no tool call
+                            # is being streamed: a tool-call argument can repeat a token
+                            # list legitimately)
+                            if loop_stop and not tool_calls and (len(content) % 8 == 0):
+                                guess = "".join(content)
+                                if len(guess) > 240:
+                                    hit = loop_reason(guess)
+                                    if hit:
+                                        loop_hit = hit
+                                        break
+                        if loop_hit:
+                            break
+            except ProviderError:
+                raise
+            except httpx.HTTPError as exc:
+                last_exc = exc
+                if attempt == 0 and not content:
+                    await _asyncio.sleep(0.5)
+                    continue
+                raise ProviderError(f"provider stream failed: {exc}") from exc
+            data: dict[str, Any] = {
+                "choices": [{"finish_reason": finish or ("stop" if not loop_hit else "stop"),
+                             "message": {
+                                 "content": "".join(content),
+                                 "reasoning_content": "".join(reasoning),
+                                 "tool_calls": [tool_calls[i] for i in sorted(tool_calls)]
+                                 if tool_calls else None,
+                             }}],
+                "usage": usage,
+            }
+            turn = self.parse_response(data)
+            if loop_hit:
+                # a loop abort closes the stream before the server sends its usage
+                # chunk; estimate the completion length from the text so accounting
+                # still shows the (much smaller) real spend
+                if not turn.usage.completion_tokens and turn.text:
+                    turn.usage.completion_tokens = max(1, len(turn.text) // 4)
+                turn.raw["loop_stopped"] = loop_hit
+                turn.stop_reason = "end_turn"
+            return turn
+        raise ProviderError(f"provider stream failed: {last_exc}")
 
 
 # --- Anthropic Messages ----------------------------------------------------------------

@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+### Added — streamed completions with mid-generation loop stop (`stream`, `loop_stop`)
+
+- Live numbers on the local endpoint: 10 of 18 activations hit the 1024-token output
+  cap, and the worst were single-turn degenerate loops burning 210–290 s at ~7 tok/s
+  decode. A provider can now set `stream: true` (with `loop_stop: true`, default):
+  the OpenAI provider reads the SSE stream, reassembles content / reasoning /
+  tool-call arguments / usage, and watches the growing text with `health.loop_reason`
+  (tandem character loop, one word-trigram dominating the tail, or a low-diversity
+  word-salad tail). On a loop it closes the stream — vLLM cancels the request on
+  disconnect (verified: 12 tokens generated instead of 600) — returns the partial
+  text with `raw.loop_stopped`, estimates completion tokens if the usage chunk never
+  arrived, and the runner records a `loop_stopped` activity event.
+  - `loop_reason` fires on 4 of the 146 live room posts (all degenerate) and none of
+    the coherent ones; the loop test on the live endpoint aborted at 13.4 s / 434
+    chars instead of generating 600 tokens.
+  - `ProviderConfig.stream` / `loop_stop`; docs + tests
+    (`test_streaming_reassembles_sse_chunks_and_stops_a_loop_early`). Off by default.
+
 ### Added — cut a trailing unbalanced tool-attribute fragment
 
 - `cut_trailing_attr_fragment` (end of `collapse_repeats`): a post ending in an

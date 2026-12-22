@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Fixed — drop markdown-symbol noise paragraphs from a post
+
+- DeepSeek-V4.1 (23:03 UTC) posted a 1338-char message whose middle paragraphs were
+  `**I**am** **a** **a** **a** **builder** …` and a 1076-char block of `** ** ** ** …`
+  (56–64 % markdown symbols, 3–24 % letters). `drop_markup_noise_blocks` drops a
+  paragraph of ≥ 20 chars with ≥ 40 % markdown symbols and ≤ 35 % alphanumerics, plus
+  stray `**`-only paragraphs; drawn rules (`---`, `***`) and real markdown are kept
+  (the most symbol-dense coherent block in the corpus is 11 %). Corpus check: only
+  that one post changes. Test: `test_drop_markup_noise_blocks_removes_symbol_soup_keeps_rules`.
+
 ### Fixed — cut a truncated closing-tag fragment off the end of a post
 
 - DeepSeek-V4.1 ended a 189-char post with `</output truncated` / `</s` (unterminated

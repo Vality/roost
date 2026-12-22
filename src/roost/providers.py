@@ -229,7 +229,12 @@ class BaseProvider:
 
     def _http(self) -> httpx.AsyncClient:
         if self._client is None:
-            self._client = httpx.AsyncClient(timeout=httpx.Timeout(connect=10.0, read=180.0,
+            # the read timeout must cover a slow turn (a long-context prefill on a local
+            # endpoint); the router's per-provider `request_timeout` bounds the whole
+            # call, so this is a backstop, not the main limit
+            rt = getattr(self.cfg, "request_timeout", None) or 0
+            read_timeout = float(rt) if float(rt or 0) > 180.0 else 180.0
+            self._client = httpx.AsyncClient(timeout=httpx.Timeout(connect=10.0, read=read_timeout,
                                                                      write=30.0, pool=30.0))
         return self._client
 

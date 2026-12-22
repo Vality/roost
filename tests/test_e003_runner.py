@@ -884,3 +884,21 @@ def test_sanitizer_drops_standalone_tag_fragments_mid_post():
     # closing tags and prose are left alone
     tagged = "The status is shown in <status> tags.\n\n</status>"
     assert drop_repetitive_sentences(tagged) == tagged
+
+
+def test_cut_trailing_attr_fragment_drops_an_unbalanced_tool_attribute():
+    """A post ending in `command="cd /c && /c/a/c` (broken tool-call markup, no
+    closing quote) loses that fragment; a balanced attribute is kept."""
+    from roost.health import collapse_repeats, cut_trailing_attr_fragment
+
+    text = ('I\'ll check the sandbox directly — let me do the following tools.'
+            '\n\ncommand="cd /c && /c/a/c')
+    out = cut_trailing_attr_fragment(text)
+    assert out == "I'll check the sandbox directly — let me do the following tools."
+    assert cut_trailing_attr_fragment(text) in collapse_repeats(text)
+    assert "command=" not in collapse_repeats(text)
+    # balanced attribute / ordinary prose untouched
+    balanced = 'Config example:\n\nname="roost"'
+    assert cut_trailing_attr_fragment(balanced) == balanced
+    plain = "The command is `ls -la`."
+    assert cut_trailing_attr_fragment(plain) == plain

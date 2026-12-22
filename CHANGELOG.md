@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added — cut a trailing unbalanced tool-attribute fragment
+
+- `cut_trailing_attr_fragment` (end of `collapse_repeats`): a post ending in an
+  unbalanced `key="value` fragment — observed from DeepSeek-V4.1 at 17:09 UTC: a
+  message ending `command="cd /c && /c/a/c` with no closing quote — loses that tail.
+  Balanced attributes and ordinary prose are untouched. Calibrated on the 146-post
+  corpus: cleans the 13th degenerate post, leaves the rest unchanged. Test added.
+
 ### Added — recover a malformed non-DSML tool-call envelope emitted as content
 
 - DeepSeek-V4.1 emitted a fake tool-call envelope as message text (live room 16:59

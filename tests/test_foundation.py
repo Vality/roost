@@ -748,3 +748,15 @@ def test_openai_strips_leaked_bogus_closing_tags_from_content():
     plain = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
         "content": "Prose about a < b and x</y> remains."}}]})
     assert plain.text == "Prose about a < b and x</y> remains."
+
+
+def test_openai_drops_a_message_that_is_only_junk_markup():
+    """DeepSeek-V4.1 can emit a bare fragment of fullwidth bars and angle brackets
+    (observed in a live room post). A message of only markup punctuation is dropped."""
+    prov = OpenAIProvider(ProviderConfig(kind="openai", base_url="http://x", api_key="k"))
+    junk = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
+        "content": "<｜｜｜｜｜｜</｜｜</</｜｜</｜｜｜</｜</｜>"}}]})
+    assert junk.text == ""
+    ok = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
+        "content": "a < b and c > d"}}]})
+    assert ok.text == "a < b and c > d"

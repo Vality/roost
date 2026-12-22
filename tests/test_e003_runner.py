@@ -814,3 +814,30 @@ async def test_misnamed_single_tool_argument_is_coerced(tmp_path):
                       extra={"sandbox": r.sandbox, "classifier": None})
     res = await r.tools.execute("shell", {"string": "cat f.txt"}, ctx)
     assert res.ok and "ok" in res.content
+
+
+def test_drop_repetitive_sentences_removes_a_paraphrase_loop():
+    """A long single sentence circling one phrase ('… and what you are looking for — and
+    what you are looking for — …') is a paraphrase loop; ordinary prose of the same
+    length is kept. Observed from DeepSeek-V4.1 on the live room (2.4k-char loop)."""
+    from roost.health import collapse_repeats, drop_repetitive_sentences
+
+    loop = ("You are looking for what you are looking for — and where you are looking for — and "
+            * 25) + "done."
+    assert drop_repetitive_sentences(loop) == ""
+    text = "I'll check the sandbox directly. " + loop
+    out = drop_repetitive_sentences(text)
+    assert out.startswith("I'll check the sandbox directly") and len(out) < 60
+    # collapse_repeats applies it too (the tandem loop pass may already shrink the
+    # repeated unit to one copy; either way the loop is gone)
+    cleaned = collapse_repeats(text)
+    assert cleaned.startswith("I'll check the sandbox directly") and len(cleaned) < 200
+    assert cleaned.count("looking for") <= 3
+    # ordinary long prose (high unique-word ratio) is untouched
+    prose = ("The board is current and the tests pass. Wren finished the dependency task, "
+             "Sparrow verified the file on disk, and Magpie reviewed the README. The room "
+             "agrees on the next step: restore the engine tests, then close task nine.")
+    assert drop_repetitive_sentences(prose) == prose
+    # a short repeated sentence is not a >=30-word loop
+    short = "And. And. And. And."
+    assert drop_repetitive_sentences(short) == short

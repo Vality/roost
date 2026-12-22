@@ -90,6 +90,25 @@ def build_parser() -> argparse.ArgumentParser:
                     help="validate an existing config file at PATH and exit "
                          "(no server, no model calls)")
 
+    sp = sub.add_parser("workspace", help="list or manage agent workspaces (isolated project roots)")
+    ws_sub = sp.add_subparsers(dest="workspace_cmd")
+    wl = ws_sub.add_parser("list", help="list workspaces and the birds assigned to them")
+    wl.add_argument("--json", action="store_true")
+    ws_sub.add_parser("show", help="show one workspace").add_argument("id")
+    wa = ws_sub.add_parser("add", help="add a workspace to roost.yaml")
+    wa.add_argument("id")
+    wa.add_argument("root", help="filesystem root the workspace's tools are confined to")
+    wa.add_argument("--name", default=None)
+    wa.add_argument("--description", default="")
+    wa.add_argument("--tools", default=None,
+                    help="comma-separated tool allowlist (default: the bird's own allowlist)")
+    wa.add_argument("--model", default=None, help="model route override for birds in this workspace")
+    wa.add_argument("--sandbox-profile", default=None)
+    wa.add_argument("--perm", action="append", default=[],
+                    metavar="KEY=VALUE", help="permission override, e.g. write_outside_cwd=false")
+    wr = ws_sub.add_parser("remove", help="remove a workspace from roost.yaml")
+    wr.add_argument("id")
+
     return p
 
 
@@ -315,6 +334,105 @@ def cmd_status(args: argparse.Namespace) -> int:
         print(json.dumps(info, indent=2, default=str))
         return 0
     print(format_status(info))
+    return 0
+
+
+def cmd_workspace(args: argparse.Namespace) -> int:
+    """`roost workspace list|show|add|remove` — manage agent workspaces."""
+    import yaml
+
+    sub = getattr(args, "workspace_cmd", None) or "list"
+    if sub in ("list", "show"):
+        cfg = load_config(args.config)
+        birds_for: dict[str, list[str]] = {}
+        for b in cfg.birds:
+            wid = b.workspace
+            if not wid:
+                ch = cfg.channel(b.channel)
+                wid = getattr(ch, "workspace", None) if ch is not None else None
+            if wid:
+                birds_for.setdefault(wid, []).append(b.id)
+
+        def _info(w):
+            return {"id": w.id, "name": w.display_name(), "root": w.root,
+                    "description": w.description, "tools": w.tools,
+                    "permissions": dict(w.permissions or {}),
+                    "sandbox_profile": w.sandbox_profile, "model": w.model,
+                    "env": sorted((w.env or {}).keys()),
+                    "birds": birds_for.get(w.id, [])}
+
+        if sub == "show":
+            w = cfg.workspace(args.id)
+            if w is None:
+                print(f"no workspace {args.id!r}", file=sys.stderr)
+                return 1
+            info = _info(w)
+            print(json.dumps(info, indent=2))
+            return 0
+        infos = [_info(w) for w in cfg.workspaces]
+        if getattr(args, "json", False):
+            print(json.dumps(infos, indent=2))
+            return 0
+        if not infos:
+            print("No workspaces configured. Add one with `roost workspace add <id> <root>`.")
+            return 0
+        for i in infos:
+            tools = ", ".join(i["tools"]) if i["tools"] else "bird default"
+            birds = ", ".join(i["birds"]) or "-"
+            print(f"- {i['id']} — {i['name']} ({i['root']}) tools: {tools} birds: {birds}")
+        return 0
+
+    # add / remove edit the raw YAML so other config fields are preserved verbatim
+    cfg_path = Path(args.config)
+    if not cfg_path.exists():
+        print(f"config file not found: {cfg_path}", file=sys.stderr)
+        return 1
+    data = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
+    wss = list(data.get("workspaces") or [])
+    if sub == "remove":
+        kept = [w for w in wss if str(w.get("id")) != args.id]
+        if len(kept) == len(wss):
+            print(f"no workspace {args.id!r} in {cfg_path}", file=sys.stderr)
+            return 1
+        data["workspaces"] = kept
+    else:
+        if any(str(w.get("id")) == args.id for w in wss):
+            print(f"workspace {args.id!r} already exists in {cfg_path}", file=sys.stderr)
+            return 1
+        entry: dict[str, object] = {"id": args.id, "root": args.root}
+        if args.name:
+            entry["name"] = args.name
+        if args.description:
+            entry["description"] = args.description
+        if args.tools:
+            entry["tools"] = [t.strip() for t in args.tools.split(",") if t.strip()]
+        if args.model:
+            entry["model"] = args.model
+        if args.sandbox_profile:
+            entry["sandbox_profile"] = args.sandbox_profile
+        perms: dict[str, object] = {}
+        for kv in args.perm or []:
+            if "=" not in kv:
+                print(f"--perm expects KEY=VALUE, got {kv!r}", file=sys.stderr)
+                return 1
+            k, v = kv.split("=", 1)
+            lv = v.strip().lower()
+            perms[k.strip()] = (True if lv in ("true", "yes", "1", "on")
+                                else False if lv in ("false", "no", "0", "off") else v.strip())
+        if perms:
+            entry["permissions"] = perms
+        wss.append(entry)
+        data["workspaces"] = wss
+    # validate before writing
+    from .config import config_from_dict
+    from .setup import save_config_dict
+    try:
+        config_from_dict(data)
+    except Exception as exc:
+        print(f"invalid workspace config: {exc}", file=sys.stderr)
+        return 1
+    save_config_dict(data, cfg_path)
+    print(f"{'removed' if sub == 'remove' else 'added'} workspace {args.id!r} in {cfg_path}")
     return 0
 
 
@@ -906,6 +1024,7 @@ def main(argv: list[str] | None = None) -> int:
         "send": cmd_send, "run": cmd_run, "repl": cmd_repl, "doctor": cmd_doctor,
         "setup": cmd_setup, "install-service": cmd_install_service,
         "backup": cmd_backup, "restore": cmd_restore, "maintenance": cmd_maintenance,
+        "workspace": cmd_workspace,
     }.get(args.command)
     if fn is None:
         parser.print_help()

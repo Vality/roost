@@ -38,11 +38,34 @@ class ToolContext:
     def bird(self):
         return self.cfg.bird(self.bird_id)
 
+    def workspace(self):
+        """The workspace this bird acts in (bird.workspace > channel.workspace > None)."""
+        b = self.bird
+        if b is not None and getattr(b, "workspace", None):
+            return self.cfg.workspace(b.workspace)
+        ch = self.cfg.channel(self.channel)
+        if ch is not None and getattr(ch, "workspace", None):
+            return self.cfg.workspace(ch.workspace)
+        return None
+
+    def permission(self, key: str, default: Any = False) -> Any:
+        """A bird permission with the active workspace's override applied."""
+        b = self.bird
+        base = (b.permissions or {}).get(key, default) if b is not None else default
+        ws = self.workspace()
+        if ws is not None and key in (ws.permissions or {}):
+            return ws.permissions[key]
+        return base
+
     def cwd(self) -> str | None:
-        """The working directory for shell/file tools: bird cwd > channel cwd > sandbox root."""
+        """The working directory for shell/file tools: an explicit bird cwd, else the
+        bird's workspace root, else the channel cwd, else the sandbox root."""
         b = self.bird
         if b and b.cwd:
             return b.cwd
+        ws = self.workspace()
+        if ws is not None and ws.root:
+            return ws.root
         ch = self.cfg.channel_cwd(self.channel)
         if ch:
             return ch
@@ -50,7 +73,15 @@ class ToolContext:
         return sb.cfg.workdir_root if sb is not None else None
 
     def sandbox(self):
-        return self.extra.get("sandbox")
+        """The sandbox runner, with the active workspace's profile override applied."""
+        sb = self.extra.get("sandbox")
+        if sb is None:
+            return None
+        ws = self.workspace()
+        if ws is not None and ws.sandbox_profile and ws.sandbox_profile != sb.cfg.profile:
+            from .sandbox import Sandbox
+            sb = Sandbox(sb.cfg.model_copy(update={"profile": ws.sandbox_profile}))
+        return sb
 
     def classifier(self):
         return self.extra.get("classifier")
@@ -129,14 +160,8 @@ class ToolRegistry:
         b = ctx.bird
         if b is None:
             return True
-        perms = b.permissions or {}
-        # explicit category switch
-        if tool.category in perms and perms[tool.category] is False:
-            return False
-        # legacy aliases
-        if tool.category == "shell" and perms.get("shell") is False:
-            return False
-        if tool.category in ("write", "read") and tool.category in perms and perms[tool.category] is False:
+        # explicit category switch (a workspace's `permissions` may override the bird's)
+        if ctx.permission(tool.category, True) is False:
             return False
         return True
 
@@ -160,12 +185,16 @@ class ToolRegistry:
         return None
 
     def specs_for(self, bird_tools: list[str] | None, *, channel_tools: list[str] | None = None,
-                  mcp_tools: list[ToolSpec] | None = None) -> list[ToolSpec]:
-        """The ToolSpecs a bird should see. `bird_tools` is its allowlist ('*' = all)."""
+                  mcp_tools: list[ToolSpec] | None = None,
+                  workspace_tools: list[str] | None = None) -> list[ToolSpec]:
+        """The ToolSpecs a bird should see. `bird_tools` is its allowlist ('*' = all);
+        `workspace_tools` (when set) restricts the set further."""
         allow = set(bird_tools or ["*"])
+        ws_allow = set(workspace_tools) if workspace_tools is not None else None
         specs: list[ToolSpec] = []
         for name, t in self._tools.items():
-            if "*" in allow or name in allow:
+            if ("*" in allow or name in allow) and (
+                    ws_allow is None or "*" in ws_allow or name in ws_allow):
                 specs.append(t.spec())
         for s in mcp_tools or []:
             specs.append(s)
@@ -179,6 +208,11 @@ class ToolRegistry:
         b = ctx.bird
         if b is not None and not b.allows(name):
             return ToolResult(ok=False, error=f"tool {name!r} is not enabled for {ctx.bird_id}")
+        # per-workspace allowlist: a workspace may restrict the tool set further
+        ws = ctx.workspace()
+        if ws is not None and ws.tools is not None and "*" not in ws.tools and name not in ws.tools:
+            return ToolResult(ok=False,
+                              error=f"tool {name!r} is not enabled in workspace {ws.id!r}")
         # per-bird permission by category (and legacy shell/write keys)
         if not self.permission_allows(ctx, t):
             return ToolResult(ok=False,
@@ -447,11 +481,14 @@ async def _tool_shell(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     if sb is None:
         return ToolResult(ok=False, error="sandbox is not configured")
     b = ctx.bird
-    if b is not None and not b.permissions.get("shell", True):
+    if b is not None and not ctx.permission("shell", True):
         return ToolResult(ok=False, error="shell is disabled for this bird by its permissions")
     # (the classifier gate is applied centrally in ToolRegistry.execute via gate_tools)
     bird_user = getattr(b, "os_user", None) if b is not None else None
-    res = await sb.run(cmd, cwd=args.get("cwd") or ctx.cwd(), timeout=args.get("timeout"), os_user=bird_user)
+    ws = ctx.workspace()
+    ws_env = dict(ws.env) if (ws is not None and ws.env) else None
+    res = await sb.run(cmd, cwd=args.get("cwd") or ctx.cwd(), timeout=args.get("timeout"),
+                       os_user=bird_user, extra_env=ws_env)
     content = ""
     if res.stdout:
         content += res.stdout
@@ -469,14 +506,14 @@ async def _tool_write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult
     if not path_s:
         return ToolResult(ok=False, error="write_file needs `path`")
     b = ctx.bird
-    if b is not None and not b.permissions.get("write", True):
+    if b is not None and not ctx.permission("write", True):
         return ToolResult(ok=False, error="writing files is disabled for this bird by its permissions")
     cwd = ctx.cwd() or "."
     p = Path(path_s)
     if not p.is_absolute():
         p = Path(cwd) / p
     # confined to cwd unless the bird is explicitly allowed
-    allow_outside = bool(b and b.permissions.get("write_outside_cwd", False))
+    allow_outside = bool(ctx.permission("write_outside_cwd", False))
     try:
         resolved = p.resolve()
         base = Path(cwd).resolve()
@@ -503,8 +540,7 @@ async def _tool_read_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     if not p.is_absolute():
         p = Path(cwd) / p
     # L6: confine reads to the working directory unless explicitly permitted
-    b = ctx.bird
-    allow_outside = bool(b and (b.permissions or {}).get("read_outside_cwd", False))
+    allow_outside = bool(ctx.permission("read_outside_cwd", False))
     try:
         resolved = p.resolve()
         base = Path(cwd).resolve()
@@ -527,8 +563,7 @@ async def _tool_list_dir(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     p = Path(args.get("path") or ".")
     if not p.is_absolute():
         p = Path(cwd) / p
-    b = ctx.bird
-    allow_outside = bool(b and (b.permissions or {}).get("read_outside_cwd", False))
+    allow_outside = bool(ctx.permission("read_outside_cwd", False))
     try:
         resolved = p.resolve()
         base = Path(cwd).resolve()
@@ -657,7 +692,7 @@ async def _tool_bgtask_start(ctx: ToolContext, args: dict[str, Any]) -> ToolResu
     if not cmd:
         return ToolResult(ok=False, error="bgtask_start needs `command`")
     b = ctx.bird
-    if b is not None and not b.permissions.get("shell", True):
+    if b is not None and not ctx.permission("shell", True):
         return ToolResult(ok=False, error="shell is disabled for this bird")
     # (the classifier gate is applied centrally in ToolRegistry.execute via gate_tools)
     sb = ctx.sandbox()
@@ -672,8 +707,11 @@ async def _tool_bgtask_start(ctx: ToolContext, args: dict[str, Any]) -> ToolResu
     row = store.add_bgtask(BackgroundTask(bird_id=ctx.bird_id, channel=ctx.channel, command=cmd,
                                           pid=None, status="running"))
     bird_user = getattr(b, "os_user", None) if b is not None else None
+    ws = ctx.workspace()
+    ws_env = dict(ws.env) if (ws is not None and ws.env) else None
     pid = await sb.start_background(cmd, cwd=args.get("cwd") or ctx.cwd(),
-                                    on_exit=on_exit, os_user=bird_user) if sb else None
+                                    on_exit=on_exit, os_user=bird_user,
+                                    extra_env=ws_env) if sb else None
     store.update_bgtask(row.id, pid=pid)
     return ToolResult(ok=True, content=f"started background task #{row.id} (pid {pid})",
                       data={"task_id": row.id, "pid": pid})

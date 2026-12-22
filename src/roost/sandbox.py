@@ -79,11 +79,15 @@ class Sandbox:
         return []
 
     def build_command(self, command: str, cwd: str | None,
-                      os_user: str | None = None) -> tuple[list[str], dict[str, str]]:
-        """Return (argv, env) for the profile. `os_user` overrides the account for `user`."""
+                      os_user: str | None = None,
+                      extra_env: dict[str, str] | None = None) -> tuple[list[str], dict[str, str]]:
+        """Return (argv, env) for the profile. `os_user` overrides the account for `user`;
+        `extra_env` (e.g. a workspace's env vars) is merged over the defaults."""
         profile = self.effective_profile()
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": cwd or "/var/tmp",
                "LANG": "C.UTF-8", "TERM": "dumb"}
+        if extra_env:
+            env.update({str(k): str(v) for k, v in extra_env.items()})
         if profile == "none":
             return ["bash", "-lc", command], env
         if profile == "host":
@@ -123,7 +127,8 @@ class Sandbox:
                 "--chdir", "/work", "/bin/bash", "-lc", command], env
 
     async def run(self, command: str, cwd: str | None = None,
-                  timeout: float | None = None, os_user: str | None = None) -> SandboxResult:
+                  timeout: float | None = None, os_user: str | None = None,
+                  extra_env: dict[str, str] | None = None) -> SandboxResult:
         profile = self.effective_profile()
         timeout = timeout or self.cfg.timeout_seconds
         workdir = cwd or self.cfg.workdir_root
@@ -131,7 +136,7 @@ class Sandbox:
             Path(workdir).mkdir(parents=True, exist_ok=True)
         except OSError:
             workdir = "/var/tmp"
-        argv, env = self.build_command(command, workdir, os_user=os_user)
+        argv, env = self.build_command(command, workdir, os_user=os_user, extra_env=extra_env)
         try:
             proc = await asyncio.create_subprocess_exec(
                 *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
@@ -167,7 +172,8 @@ class Sandbox:
                              profile=profile)
 
     async def start_background(self, command: str, cwd: str | None = None,
-                               on_exit: Any = None, os_user: str | None = None) -> int | None:
+                               on_exit: Any = None, os_user: str | None = None,
+                               extra_env: dict[str, str] | None = None) -> int | None:
         """Start a command in the background and return its pid.
 
         The process is detached from the activation (new session) so it keeps running
@@ -179,7 +185,7 @@ class Sandbox:
         """
         workdir = cwd or self.cfg.workdir_root
         Path(workdir).mkdir(parents=True, exist_ok=True)
-        argv, env = self.build_command(command, workdir, os_user=os_user)
+        argv, env = self.build_command(command, workdir, os_user=os_user, extra_env=extra_env)
         profile = self.effective_profile()
         # capture output into a temp file next to the workdir so the process never blocks
         out_path = Path(workdir) / f".roost-bg-{os.getpid()}-{int(time.time() * 1000)}.log"

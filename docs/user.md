@@ -246,6 +246,7 @@ Type these in the feed (they start with `!`) or POST them to `/api/command`.
 | `!help` | list commands |
 | `!about` | what the roost is |
 | `!birds` | list birds with role, state, model |
+| `!workspace [show <id>]` | list workspaces (root, tools, permissions) and their birds, or one workspace's details |
 | `!mcp [tools <server> [refresh]]` | list MCP servers and their state, or one server's tools |
 | `!skills [rescan]` | list skills (optionally re-reading the skills directories) |
 | `!status` | health summary of every bird |
@@ -598,7 +599,52 @@ or `["*"]`); `skills_list` and `skill_load` give details and the body.
   can attach to it.
 - `none` — run as the current user in the branch directory (dev/tests).
 
-The working directory for a bird is: bird `cwd` → channel `cwd` → `sandbox.workdir_root`.
+The working directory for a bird is: bird `cwd` → workspace `root` → channel `cwd` →
+`sandbox.workdir_root`.
+
+## Agent workspaces
+
+A workspace is a named project area — its own filesystem root plus optional tool
+allowlist, permission overrides, sandbox profile, environment and model route. A bird
+(by `workspace:` on the bird) or a whole channel (by `workspace:` on the channel) acts
+in one, so a single roost can work on several projects side by side on the same host
+without one bird's files being reachable from another's.
+
+```yaml
+workspaces:
+  - id: alpha
+    name: Alpha project
+    root: /home/me/code/alpha
+    tools: [read_file, write_file, list_dir, shell]   # optional; omit = the bird's allowlist
+    permissions: {write_outside_cwd: false}           # overrides the bird's permission keys
+    sandbox_profile: bwrap                            # optional override of sandbox.profile
+    env: {NODE_ENV: development}                      # extra env for shell/bgtask
+    model: local/small                                # optional model route for these birds
+  - id: docs
+    root: /home/me/docs
+    tools: [read_file, list_dir]
+```
+
+How a workspace applies to a bird (bird `workspace:` wins over its channel's):
+
+- **cwd** — relative file paths and shell commands resolve against `root`; an explicit
+  bird `cwd` still wins. `write_file`/`read_file`/`list_dir` refuse paths outside the
+  workspace root unless the effective `read_outside_cwd`/`write_outside_cwd` permission
+  (bird or workspace override) allows them.
+- **tools** — the workspace allowlist is intersected with the bird's allowlist, both in
+  the tool list offered to the model and enforced in the tool executor.
+- **permissions** — any key present in `permissions` overrides the bird's value for that
+  workspace (e.g. `shell: false`, `write_outside_cwd: false`).
+- **env** — merged over the sandbox environment for `shell` and `bgtask_start`.
+- **sandbox_profile** — replaces the roost sandbox profile for that workspace's commands.
+- **model** — pins the model route for birds in the workspace unless the bird has its
+  own `model`.
+
+Unknown workspace ids are ignored (the bird falls back to its channel cwd / roost
+defaults), so a typo does not stop the roost from starting. Manage them with
+`roost workspace list|show <id>|add <id> <root> [--tools …] [--perm KEY=VALUE] [--model …]
+|remove <id>` (edits `roost.yaml` and validates before writing), `!workspace
+[show <id>]`, or `GET /api/workspaces` / `GET /api/workspaces/{id}`.
 
 ## Destructive-action classifier
 

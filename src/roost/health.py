@@ -61,8 +61,8 @@ def collapse_repeats(text: str, similarity: float = 0.8) -> str:
     return out
 
 
-def drop_repetitive_sentences(text: str, min_words: int = 30,
-                              max_unique_ratio: float = 0.25) -> str:
+def drop_repetitive_sentences(text: str, min_words: int = 40,
+                              max_unique_ratio: float = 0.45) -> str:
     """Drop a long sentence that is a paraphrase loop (very low vocabulary diversity).
 
     A degenerate model can emit a single sentence that circles one phrase for hundreds
@@ -80,8 +80,14 @@ def drop_repetitive_sentences(text: str, min_words: int = 30,
     for i in range(0, len(parts), 2):
         seg = parts[i]
         sep = parts[i + 1] if i + 1 < len(parts) else ""
-        words = re.findall(r"[a-z0-9']+", seg.lower())
+        s = seg.strip()
+        words = re.findall(r"[a-z0-9']+", s.lower())
         if len(words) >= min_words and len(set(words)) / len(words) <= max_unique_ratio:
+            dropped += 1
+            continue
+        # a segment that is only markup punctuation — a "<</</</" filler run — is a
+        # broken control-token emission, not prose: drop it too
+        if len(s) >= 8 and not any(c.isalnum() for c in s) and ("<" in s or ">" in s):
             dropped += 1
             continue
         out.append(seg + sep)

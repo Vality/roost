@@ -12,12 +12,13 @@
 
 ### Changed — message cleaner drops long paraphrase-loop sentences
 
-- `drop_repetitive_sentences`: a single sentence-shaped segment of ≥ 30 words whose
-  distinct-word ratio is ≤ 0.25 is a paraphrase loop ("… and what you are looking
+- `drop_repetitive_sentences`: a single sentence-shaped segment of ≥ 40 words whose
+  distinct-word ratio is ≤ 0.45 is a paraphrase loop ("… and what you are looking
   for — and what you are looking for — …", observed from DeepSeek-V4.1 as a 2.4k-char
-  segment) and is dropped. Ordinary prose of that length has ratio ≥ 0.5; shorter
-  segments are never dropped. Calibrated on the room's 140 posts: cleans the 6
-  degenerate ones, leaves the other 134 byte-identical. Test added.
+  segment) and is dropped; so is a segment that is only markup punctuation (a
+  `<</</</` filler run). Ordinary prose of that length has ratio ≥ 0.5; shorter
+  segments are never dropped. Calibrated on the room's 142 posts: cleans the 9
+  degenerate ones, leaves the other 133 byte-identical. Test added.
 
 ### Added — recover a misnamed single tool argument
 

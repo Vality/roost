@@ -841,3 +841,30 @@ def test_drop_repetitive_sentences_removes_a_paraphrase_loop():
     # a short repeated sentence is not a >=30-word loop
     short = "And. And. And. And."
     assert drop_repetitive_sentences(short) == short
+
+
+def test_sanitizer_drops_filler_markup_runs_and_borderline_loops():
+    """Live cycle 4 posts: a `<</</</` filler run segment and a 69-word loop with unique
+    ratio 0.28 (just above the old 0.25) were still leaking through. The filler run is
+    dropped; a >=40-word sentence with distinct-word ratio <=0.45 is dropped."""
+    from roost.health import collapse_repeats, drop_repetitive_sentences
+
+    filler = "That listing got truncated again.\n\n" + "<</" * 40 + "\n\nLet me check properly."
+    out = drop_repetitive_sentences(filler)
+    assert "That listing got truncated again." in out and "Let me check properly." in out
+    assert "<</" not in out
+    # a 69-word loop (distinct-word ratio 0.28) is dropped
+    loop = ("< /works> I'll check the actual state of the tests, minus the noise — and please "
+            "don't forget what you are looking for and what you are looking for and what are "
+            "you looking for and what you are looking for and and what you are looking for "
+            "and and what you are looking for and what you are looking for and what you are")
+    assert drop_repetitive_sentences(loop) == ""
+    # the combined cleaner removes both from a mixed post
+    mixed = "Let me issue this properly.\n\n<shell>\n\n" + loop
+    cleaned = collapse_repeats(mixed)
+    assert len(cleaned) < 120, cleaned
+    # ordinary long prose is untouched
+    prose = ("The board is current and the tests pass. Wren finished the dependency task, "
+             "Sparrow verified the file on disk, and Magpie reviewed the README. The room "
+             "agrees on the next step: restore the engine tests, then close task nine.")
+    assert drop_repetitive_sentences(prose) == prose

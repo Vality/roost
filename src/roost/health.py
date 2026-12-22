@@ -25,6 +25,10 @@ _LOOP_FILLER = set("-=*_#~`|+<>.,:;!?\"'()[]{}—–…•")
 #: run of only markup punctuation (`<</</</`) — a leaked tool-call markup fragment
 _OPEN_FRAG_RE = re.compile(r"<[A-Za-z_][A-Za-z0-9_\-]*\s*[\"'>]?\s*>?")
 _MARKUP_ONLY_RE = re.compile(r"[<>/｜＜＞\s]+")
+#: a message that is nothing but one stray HTML-ish tag with a phrase in it
+#: (`<and do you say="">`, observed from DeepSeek-V4.1 21:21 UTC) — a broken markup
+#: emission, not prose. No closing tag and `<` inside, so `<status>ok</status>` is safe.
+_SINGLE_TAG_ONLY_RE = re.compile(r"<\s*[A-Za-z_][^<>]{0,200}>")
 
 
 #: a model that emitted its `say` arguments as literal JSON text in the message body
@@ -130,6 +134,10 @@ def collapse_repeats(text: str, similarity: float = 0.8) -> str:
     out = drop_tool_markup_fragments(out)
     out = drop_phrase_loop_paragraphs(out)
     if is_fragment_soup(out):
+        return ""
+    # a message that is only one stray tag (`<and do you say="">`) is a broken
+    # markup emission, not prose: drop it so the post is not stored
+    if _SINGLE_TAG_ONLY_RE.fullmatch(out.strip()):
         return ""
     return out
 

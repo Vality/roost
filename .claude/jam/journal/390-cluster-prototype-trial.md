@@ -667,3 +667,14 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   for a ~8 min relaunch test with the 6 prompts + a 2-4k prompt. Greenlit.
 - Model card sampling: temperature 1.0, top-p 0.95, top-k 20, thinking ON for hard
   prompts. Plan: add top_k to the room extra_body and try temp 0.8-1.0 on the keeper.
+
+## Update — 2026-12-22 12:36 UTC: v14 dead end; KEEPER = v12; bench sampling flags added
+
+- v14 (`--no-swa-bounded-replay`): still degenerates at 2048 tokens temp 0 (rep5 0.83,
+  max8 132) and costs prefill: 4096 TTFT 19.87 s = 206 tok/s vs v12 10.89 s = 376 tok/s
+  (~1.8x slower). The replay mismatch is NOT the cause. Keeper = v12 (mxfp4 engram +
+  disk_offload, replay ON, 131k, KV 8 GiB cap, 1200 s step timeout, deepseek_v41 parser).
+- Relaunching v12 on 8097 (~7-8 min). Then Roost runs the room trial with model-card
+  sampling (temp 0.8-1.0, top_p 0.95, top_k 20) + the fixed reasoning replay.
+- `scripts/bench_harness.py` gained room sampling flags `--temp`, `--top-p`, `--top-k`,
+  `--repetition-penalty` (merged into the room provider's extra_body) — b99c63e.

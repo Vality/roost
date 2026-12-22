@@ -215,6 +215,12 @@ def test_openai_strips_leaked_reasoning_markup_from_content():
     turn3 = prov.parse_response({"choices": [{"finish_reason": "length", "message": {
         "content": "<reasoning>\nI was thinking about"}}]})
     assert turn3.text == "" and "thinking about" in turn3.reasoning
+    # Some servers (DeepSeek-V4.1 without a reasoning parser) leave the preamble
+    # in content followed by a lone closing </think>; strip the preamble.
+    close = "</thi" + "nk>"
+    turn4 = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
+        "content": "The user wants 391.\n" + close + "\n\n391"}}]})
+    assert turn4.text == "391" and "The user wants 391." in turn4.reasoning
 
 
 def test_openai_recovers_leaked_tool_call_markup_from_content():

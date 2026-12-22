@@ -132,6 +132,15 @@ def _split_leaked_markup(text: str, reasoning: str) -> tuple[str, str, list[dict
         if idx >= 0:
             extra.append(text[idx + len("<think>"):])
             text = text[:idx]
+    # Some servers (e.g. DeepSeek-V4.1 without a reasoning parser) leave the
+    # reasoning preamble in content followed by a lone closing `</think>`.
+    low = text.lower()
+    idx = low.find("</think>")
+    if idx >= 0 and "<think>" not in low:
+        preamble = text[:idx].strip()
+        if preamble:
+            extra.append(preamble)
+        text = text[idx + len("</think>") :]
     if "<yield>" in text.lower() or "</yield>" in text.lower():
         text = _YIELD_TAG_RE.sub("", text)
     text = _CTRL_TOKEN_RE.sub("", text)
@@ -310,6 +319,7 @@ class OpenAIProvider(BaseProvider):
         reasoning = m.get("reasoning_content") or m.get("reasoning") or ""
         text = m.get("content") or ""
         if isinstance(text, str) and ("<reasoning>" in text.lower() or "<think>" in text.lower()
+                                      or "</think>" in text.lower()
                                       or "<tool_call>" in text or "</tool_call>" in text
                                       or "<yield>" in text.lower()
                                       or _CTRL_TOKEN_RE.search(text)):

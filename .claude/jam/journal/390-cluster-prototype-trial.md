@@ -1248,3 +1248,40 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   build (the earlier 7–14 min full runs were the live tests hitting the 4000
   gateway; `test_live.py` stalls there now — environment timing, not a regression).
 - Room restarted 21:53 UTC while all birds idle -> guard live; cycle running.
+
+## Update — 2026-12-22 22:05 UTC: owner question on degeneration cause + sustained tok/s; chat-vs-thinking mode probe
+
+- Owner asked (21:58 UTC): do we know the cause of the degeneration yet (it doesn't
+  happen on the online model), and what sustained tok/s do we get from DeepSeek.
+- Answer given (evidence-annotated):
+  - Cause NOT solved. Ruled out by A/B: mxfp4 vs fp8 engram (v12 vs v13 identical),
+    disk-offload path (bit-identical lookup), KV/file cache, SWA bounded-replay
+    mismatch (v14 dead end + 1.8x slower prefill), sampling (temp 0/0.6/0.8/1.0 +
+    top_p/top_k + rep 1.05, thinking on/off — none cured), Roost prompt format
+    (reasoning replay fixed). Remaining lead (INFERRED): the abliterated W4A16
+    auto-round finetune itself — degenerates at temp 0 on trivial prompts (35-token
+    "post update" and 28-token code prompt both loop). UNTESTED gap: no A/B against
+    the stock (non-abliterated, non-4-bit) DeepSeek-V4.1 checkpoint on the same
+    probe — that is the discriminating experiment proposed.
+  - Sustained throughput: isolated seq sweep 373–387 tok/s prefill (4k–32k, linear),
+    7.4–8.3 tok/s single-stream decode (reproducible twice on v12/v15). In the live
+    room (prefix caching ~84 %): 36 activations in streaming era 17:37–now =
+    16,699 comp tokens / 4,593 s activation wall = 3.6 comp tok/s averaged incl.
+    prefill; median per-activation decode ~3.1 tok/s, best ~6.6; ~108 comp tok/turn.
+    Whole keeper era 13:47–21:55: 54,221 comp / 11,393 s = 4.8 tok/s. /metrics:
+    254 reqs, 2.2 M prompt, 33k gen, avg TTFT 8.0 s, avg e2e 34 s. Cloud
+    DeepSeek-Flash for contrast: 67 tok/s single, 279 agg at conc 4 (different
+    model) — room cloud trial 78–140 comp tok/s per bird.
+- New probe (owner question follow-up): same 3 short prompts at room sampling
+  (temp 0.8, top_p 0.95, top_k 20, rep 1.05), comparing chat mode
+  (`enable_thinking=false` — what the room uses), default (thinking_template default
+  = thinking mode) and no-kwarg. Chat mode: "post update" loops ("wait, no — I'm
+  the builder… hang on — that's not it… **Project Update — Wren** 🐦 … Wait, who
+  is — that's not it--- 🐩"), code prompt breaks mid-function ("result.append.append"),
+  list prompt breaks ("(but this is usually not possible) to get things faster).
+  Let's dive into some more common)"). Default/thinking: reasoning lands in content
+  with `</think>` orphan (vLLM build has no separate reasoning channel for this
+  template), loops in 400 tokens on the post prompt, code truncated at
+  `def merge_sorted_lists()\n\n</\n`. So the degeneration is present in BOTH
+  template modes — thinking_mode is not the fix, and thinking-off is not the cause.
+- Also started a rep-penalty probe (1.0 / 1.05 / 1.1) on the same 3 prompts.

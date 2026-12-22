@@ -1190,3 +1190,12 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - 21:30 cycle start on the 21:26 build: magpie yielded 2 turns/0 tools/86.2 s
   (7,518 prompt / 7,296 cached = 97 %, comp 119, score 0.225); wren and sparrow
   still running. Full suite rerun in progress (file-scoped tests pass, ruff clean).
+- 21:26-build cycle: magpie yielded 2 turns/86.2 s (7,518 / 7,296 = 97 %, comp 119,
+  score 0.225); wren done 2 turns/1 tool/112.9 s (6,919 / 3,328 = 48 %, comp 256) —
+  its post (325 chars) was the first live case of a new shape: a coherent first
+  sentence then short echoes of it ("Shell is clean and returns output. … Let me
+  find. … It's the sandbox working directory"). Jaccard dedupe missed them (short
+  sentence vs long). Fixed `c3561ac`: `drop_contained_echoes` (trigram containment
+  ≥ 80 %, ≥ 3 shared, drops ≥ 2 echoes) — corpus: only degenerate posts change.
+  sparrow still in flight (malformed `cd /work ; ls /</ ;</` call at 21:33). Suite
+  rerun in progress; file tests + ruff green.

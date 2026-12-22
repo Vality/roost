@@ -573,6 +573,33 @@ Restart hazard from the cluster agent: after the RDMA module is loaded, NCCL see
 the launch scripts now export `NCCL_IB_DISABLE=1` to keep the Socket transport. An
 unresponsive endpoint after a future restart likely has this cause.
 
+## Long-context path: 32k -> 940k on DeepSeek-Flash (2026-12-22 00:28 UTC)
+
+First end-to-end long-context test (new `scripts/long_context_probe.py`): one random
+6-hex code placed at a depth fraction of a code-corpus filler haystack, asked at
+temperature 0, against cloud DeepSeek-Flash (LiteLLM :4000; the endpoint advertises
+`max_input_tokens: 1000000`). Requested haystack size / actual prompt tokens / result:
+
+| requested ctx | actual prompt tokens | depths | result |
+|---|---|---|---|
+| 32k | 22 025–22 105 | 0.25, 0.75 | 2/2 HIT (1.5–1.7 s, 22–50 comp tok) |
+| 128k | 88 044–88 194 | 0.25, 0.75 | 2/2 HIT (2.4–2.6 s) |
+| 512k | 352 047–352 241 | 0.10, 0.50, 0.90 | 3/3 HIT (7.3–8.7 s) |
+| 1M | 703 719–704 410 | 0.10, 0.50, 0.90 | 3/3 HIT (14.3–15.7 s) |
+| 1.4M | 940 088–940 118 | 0.10, 0.90 | 2/2 HIT (16.9–20.8 s) |
+| 1.5M | over the 1M limit | — | HTTP 400 (expected; past `max_input_tokens`) |
+
+**11/11 HIT** up to ~940k actual prompt tokens; the 1.5M request is rejected with HTTP
+400 as expected. So the long-context path works on the cloud model at up to ~1M tokens
+(and fast: 15–20 s for a 940k prefill). The cluster's local DeepSeek-V4.1 checkpoint is
+natively 1,048,576 (`max_position_embeddings`, YaRN 16×65536) with ~1.65 KB/token
+compressed MLA KV (1M ≈ 1.54 GiB), but its bring-up script caps `--max-model-len 4096`;
+it is still loading on port 8097 (aiter/gfx950 indexer gate patched for gfx1151).
+
+Note: the filler is 1 line per expected token — the probe's `--contexts` are
+approximate (actual prompt tokens are ~4.4× lower for this filler); use the reported
+`prompt_tokens` column as the real size.
+
 ## Health check for the deployed room
 
 `scripts/room-health.sh` prints a one-command health snapshot of a running server

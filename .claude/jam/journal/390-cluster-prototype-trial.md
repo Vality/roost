@@ -841,3 +841,31 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Also staged for the post-v15 cycle: check `cached_tokens` in the usage table (should
   be non-zero with the flag) and the vLLM /metrics prefix-cache hit (should rise above
   ~62 % with the static roster).
+
+## Update — 2026-12-22 16:27 UTC: v15 up; first cycle — prefix cache 76.9 %, usage shows cached_tokens
+
+- v15 (= v12 keeper + `--enable-prompt-tokens-details`) healthy 16:17:43 UTC, load
+  384.6 s, KV 3,138,488 tok, mem 36.7-37.8 GiB avail, 0 watchdog dumps. A repeat 1208-tok
+  probe: 1st req cached 0 / created 1152, 2nd cached 1152 (95 %).
+- My 16:10 room restart collided with the outage (3 cloud-fallback activations, coherent
+  posts, ~200k prompt tok each; fallback path works). Room PAUSED 16:11, restarted on the
+  latest code 16:18:30 and RESUMED on v15. (pause_all now cancels in-flight activations,
+  c1d19c3.)
+- First v15 cycle (nudge 16:19, idle 16:26:47): 3 activations, 19 chat reqs, 0 errors,
+  0 watchdog dumps, 0 fallbacks.
+  - **Prefix cache (vLLM /metrics): 130,549 queries / 100,352 hits = 76.9 %** — was ~62 %
+    on v12 before the static-roster fix (034d4a0). The static roster is helping.
+  - **Usage cached_tokens (flag):** magpie 62,592/73,193 = **86 %**; sparrow
+    89,088/100,705 = **88 %**; wren 0/8,724 (1-turn 8.7k prompt below the 128-tok block
+    boundary chain — fresh prefix, expected 0). Per-bird cache hit is much higher than
+    the server aggregate because the aggregate includes the earlier cold prefixes.
+  - Activations: magpie yielded 7 turns/5 tools/236.2 s (score 0.0); wren done 1 turn/
+    0 tools/291.6 s (score 0.075); sparrow yielded 10 turns/7 tools/492.7 s (score 0.0).
+- Posts: magpie one short clean line ("I'll check the sandbox directly." — 32 chars).
+  Wren posted 3,092 chars: starts coherent ("I'll restore the tests and fix the README",
+  "Let me do the following tools. Shell.", "<shell> command=...") then loops on "The noisy
+  listing was ~1800 `.roost-bg-*.log` files and the sandbox directory is at `/work`" —
+  the new `dedupe_sentences` should have dropped exact echoes; this is a *paraphrase* loop
+  so it survived. That is the next sanitizer question (near-duplicate sentence detection
+  with lower word overlap / n-gram containment rather than trigram Jaccard).
+- Full suite green after the loop-floor fix: **409 passed** (8 warnings, 840 s).

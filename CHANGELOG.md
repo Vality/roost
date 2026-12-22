@@ -2,6 +2,33 @@
 
 ## [Unreleased]
 
+_Nothing yet._
+
+## [0.9.7] — 2026-12-22
+
+### Added — `scripts/long_context_probe.py` (needle-at-depth long-context test)
+
+- A needle-in-a-haystack probe for any OpenAI-compatible endpoint: one random 6-hex code
+  at a depth fraction of a code-corpus filler haystack, temperature 0, checks `content`
+  and `reasoning` separately (never concatenated). Supports `--no-thinking` for Qwen3
+  endpoints. Used on cloud DeepSeek-Flash: **11/11 HIT** up to ~940k prompt tokens
+  (22k/88k/352k/704k/940k); a 1.5M request returns HTTP 400 (over the 1M limit). See
+  [live-validation](live-validation.md).
+
+### Added — `scripts/switch_room.py` (switch the deployed room's endpoint in one command)
+
+- Operator helper for `~/.config/roost/roost.yaml`: `--base-url`, `--model`,
+  `--context-auto`/`--context-size`, `--no-thinking`/`--thinking`, `--fallback`; writes
+  a timestamped backup, restarts `roost.service`, runs the room-health check; `--show`
+  prints the current routing. Built for moving the room between Qwen3-32B (8093) and a
+  long-context DeepSeek endpoint without hand-editing YAML.
+
+### Changed — bench harness `--no-thinking` applies to the raw layer too
+
+- `scripts/bench_harness.py --no-thinking` now also sets
+  `chat_template_kwargs.enable_thinking=false` on the raw throughput requests (not only
+  the room trial), so raw and room comparisons use the same reasoning-off setting.
+
 ### Added — `budget.max_prompt_tokens` (ceiling for very large context windows)
 
 - With `context_auto` a 1M-token endpoint would give the room a 700k-token prompt budget

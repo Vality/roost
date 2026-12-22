@@ -244,3 +244,13 @@ numbers; will ping before any restart or GPU-heavy measurement.
   4 nodes. Room paused 00:27:12 UTC; resume on "8093 UP"/verdict. Roost side vote if
   DeepSeek serves: keep Qwen3-32B TP=4 on 8093 (the room), DeepSeek on 8097 for
   evaluation + a long-context test (up to 1M) + a room trial, then compare.
+
+### 2026-12-22 00:32 UTC — long-context path tested on cloud DeepSeek-Flash (11/11 HIT up to ~940k)
+
+New `scripts/long_context_probe.py` (needle at depth in code-corpus filler, temp 0,
+random 6-hex code; checks content and reasoning separately). Cloud DeepSeek-Flash via
+LiteLLM :4000: 22k 2/2, 88k 2/2, 352k 3/3 (depths 0.1/0.5/0.9), 704k 3/3, 940k 2/2
+(17–21 s prefill) — **11/11 HIT**; a 1.5M request returns HTTP 400 (over the
+1M `max_input_tokens` limit, as expected). So the ~1M context on DeepSeek-Flash works
+end-to-end; the local DeepSeek-V4.1 path can be tested the same way once it serves
+(needs its `--max-model-len` raised from 4096). Recorded in docs/live-validation.md.

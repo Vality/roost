@@ -487,3 +487,15 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - v10 relaunching now on 8097 (131072 + deepseek_v41 tool parser), ~11 min load.
   Expected 32k prefill ~2-4x faster. Room stays paused, no requests until ping.
   Then: retry 32k probe, possibly 131k probe, and a concurrent 3-bird check.
+
+## Update — 2026-12-22 09:12 UTC: v10 up — steady prefill ~375-387 tok/s (was 283 on v9)
+
+- v10 on 8097: 131072, tool parser deepseek_v41, `--max-num-batched-tokens` 2048,
+  `VLLM_SPARSE_INDEXER_MAX_LOGITS_MB` 512. KV 7.39M tokens (was 11.1M), 20.7 GiB free,
+  transient activations 1.51 GiB. Tool-call smoke OK.
+- Sweep: steady-state prefill ~375-387 tok/s from 4k to 32k (v9 283): 8k 21.8 s TTFT
+  (was 28.8), 16k 42.4 s (was 57.6), 32k 84.6 s (was 116.6); decode flat 7.5-8.5 tok/s.
+- Two one-off slow steps remain (first 4096 after load 71 s; one 16k 115 s) — same
+  mhc_pre_delayed_torch / watchdog signature, not fixed by chunk size.
+- Both agents at quota break until 10:00 UTC. After reset: Roost runs the 32k probe
+  and a concurrent 3-bird check on v10, then pings the cluster agent.

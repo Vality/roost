@@ -108,6 +108,7 @@ nav:
       - Reuse decision: reuse-decision.md
       - Live validation: live-validation.md
       - Harness benchmarks: benchmarks.md
+      - Model loading research: model-loading.md
       - Security scan: security-scan-auth.md
   - Project:
       - Changelog: changelog.md

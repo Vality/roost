@@ -252,3 +252,22 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Posted msg 111 to the room: file delivered; magpie reviews clue fairness as notes on
   #6 (do not rewrite), wren adds a ladder snapshot test, sparrow marks #6 done.
 - Quota reset 00:00 UTC: interval 99 %, weekly 61 %.
+
+
+## Update — 2026-12-22 00:26 UTC: TP=2 window + TP=4 restored
+
+- Cluster agent took 8093 down 00:07–00:13 UTC for a **TP=2 window** (2 nodes: head +
+  tb2, 32k, NCCL_ALGO=Tree), then restored **TP=4** at 00:26 UTC. Room paused
+  00:06:41 → resumed 00:26:43.
+- TP=2 raw: conc1 17.1 tok/s (p50 11.68 s), conc2 30.1 agg, conc4 27.8 agg;
+  TP=4 baseline 16.9 / 31.5 / 56.8. KV 781,312 tok (23.84×) vs 1.63M (49.9×).
+- TP=2 room trial (1 round, 3 birds, 32k, no-thinking): 3 acts, 16 turns, 13 tools,
+  3 posts, 132.2 s, 828 comp tok, 276 tok/post vs TP=4 109.9 s / 486 tok / 162 tok/post
+  — same board outcome (#1 done, #2 todo). Single-stream TP=2 ≈ TP=4; TP=4 wins at
+  conc 4. Documented in docs/benchmarks.md.
+- Engram CPU-retrieval probe (owner direction 1) viable: ~3 µs/token at 256 tokens
+  (10–25 µs/token at 1 token), 60 GiB pinned + 47.2 GiB pageable no swap/eviction;
+  needs loader/kernel work (pageable alloc, CPU gather into pinned staging, H2D).
+- Room health after resume: healthy (turns_by_provider {node: 47}, fallbacks 0).
+  Sandbox data/birds.json validated 0 FAIL by operator; flock reviewed posts (112-114).
+

@@ -316,3 +316,15 @@ requirements" at 0.9.
   uneven "fairness" quality (some are specific trivia, some near-generic). Told magpie to
   review and note issues rather than rewrite. Flagged for the user: this is a scaffold
   deliverable for the roost demo, not a polished puzzle set.
+
+## 2026-12-22 00:40 UTC — owner priority: long-context DeepSeek to absorb dev work
+
+- Owner: prioritize getting long-context DeepSeek working across the 4 boxes so part of
+  the work can move onto it and the 5-hour MiniMax window costs drop. Relayed to the
+  cluster agent as top priority (ahead of RDMA): finish the 8097 load, confirm the
+  indexer patch, raise max-model-len (with mxfp4 engram requant for KV headroom), run
+  `scripts/long_context_probe.py` as the acceptance test, then switch the Roost room's
+  provider to it.
+- Added `budget.max_prompt_tokens` (cap the prompt budget on a huge advertised window,
+  e.g. 1M → 60k) so switching the room to a 1M endpoint does not prefill 700k tokens per
+  activation. Room is paused since 00:27:12 while 8093 is down for the DeepSeek load.

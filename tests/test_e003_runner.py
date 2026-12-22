@@ -1070,3 +1070,23 @@ def test_single_stray_tag_post_is_dropped():
     assert collapse_repeats("The HTML <b>bold</b> tag.") == "The HTML <b>bold</b> tag."
     assert collapse_repeats("Use <div class=\"x\"> to wrap it.") == "Use <div class=\"x\"> to wrap it."
 
+
+def test_drop_contained_echoes_removes_short_repeats_of_earlier_sentences():
+    """A short sentence echoing part of a longer earlier sentence (Jaccard too low for
+    dedupe_sentences) is dropped when >= 2 such echoes occur; one-off echoes stay."""
+    from roost.health import collapse_repeats, drop_contained_echoes
+
+    post = ("Shell is clean and returns output — it's the sandbox working directory "
+            "itself. Let me look at what the actual state — wait. Let me find the right.\n\n"
+            "Let me.\n\nBut that's not the same. I'll look at what you are looking for. "
+            "Let me.\n\nShell is clean and returns output.\n\nNow. Let me find.\n\n"
+            "Wait. It's the sandbox working directory")
+    out = drop_contained_echoes(post)
+    assert "Shell is clean and returns output." not in out
+    assert "It's the sandbox working directory" not in out
+    assert out.startswith("Shell is clean and returns output — it's the sandbox")
+    assert len(collapse_repeats(post)) <= len(out) + 5
+    # a single contained echo in normal prose is left alone
+    prose = "We validate the payload before writing. Then we log it. Validate the payload."
+    assert drop_contained_echoes(prose) == prose
+

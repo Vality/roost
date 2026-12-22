@@ -128,6 +128,7 @@ def collapse_repeats(text: str, similarity: float = 0.8) -> str:
             out = "\n\n".join(kept)
     out = collapse_loops(out)
     out = dedupe_sentences(out, similarity=similarity)
+    out = drop_contained_echoes(out)
     out = drop_repetitive_sentences(out)
     out = cut_degenerate_tail(out)
     out = cut_trailing_attr_fragment(out)
@@ -327,6 +328,53 @@ def cut_degenerate_tail(text: str, min_segs: int = 20, win: int = 10, max_words:
             out += s + (sep if j < i - 1 else "")
         return out.strip()
     return text
+
+
+def drop_contained_echoes(text: str, min_words: int = 3, min_cont: float = 0.8,
+                          min_overlap: int = 3, min_dropped: int = 2) -> str:
+    """Drop sentence echoes that are contained inside an earlier sentence.
+
+    `dedupe_sentences` uses symmetric Jaccard, so a short echo that repeats part of a
+    longer earlier sentence slips through: observed from DeepSeek-V4.1 (live room
+    21:30 UTC) — "Shell is clean and returns output — it's the sandbox working
+    directory itself. … Shell is clean and returns output. … It's the sandbox working
+    directory" — and a similar "Let me do the following tools." / "OK Let me do the
+    following tools." pair (16:47 UTC). A sentence of >= `min_words` words whose word
+    trigrams are >= `min_cont` covered by an earlier kept sentence's trigrams (at
+    least `min_overlap` shared) is dropped, but only when at least `min_dropped`
+    sentences are removed — a single one-off echo in coherent prose is left alone.
+    """
+    if not text:
+        return text
+    parts = re.split(r"((?<=[.!?])\s+|\n+)", text)
+
+    def tris(s: str) -> set[str]:
+        t = _norm(s)
+        return {" ".join(t[i:i + 3]) for i in range(len(t) - 2)} if len(t) >= 3 else set()
+
+    kept: list[str] = []
+    out: list[str] = []
+    dropped = 0
+    for i, seg in enumerate(parts):
+        if i % 2 == 1:
+            out.append(seg)
+            continue
+        s = seg.strip()
+        if not s:
+            out.append(seg)
+            continue
+        words = re.findall(r"[A-Za-z0-9']+", s)
+        ts = tris(s)
+        if len(words) >= min_words and ts and any(
+                (k3 := tris(k)) and len(ts & k3) >= max(min_overlap, min_cont * len(ts))
+                for k in kept):
+            dropped += 1
+            continue
+        kept.append(s)
+        out.append(seg)
+    if dropped < min_dropped:
+        return text
+    return "".join(out).strip()
 
 
 def collapse_loops(text: str, max_unit: int = 160, min_repeats: int = 4,

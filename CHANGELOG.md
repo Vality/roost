@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Fixed — drop short sentence echoes contained in an earlier sentence
+
+- `dedupe_sentences` uses symmetric Jaccard, so a short sentence repeating part of a
+  longer earlier sentence slipped through: wren's 21:30 UTC post repeated "Shell is
+  clean and returns output." / "It's the sandbox working directory" from its own first
+  sentence. `drop_contained_echoes` drops a sentence whose word trigrams are ≥ 80 %
+  covered by an earlier kept sentence's trigrams (≥ 3 shared), when at least 2 such
+  echoes occur (a single one-off echo in prose is left alone). Corpus check: only the
+  degenerate posts change (+ 3 already-degenerate ones shrink further); 0 coherent
+  posts change. Test: `test_drop_contained_echoes_removes_short_repeats_of_earlier_sentences`.
+
 ### Fixed — drop a post that is only one stray tag with a phrase in it
 
 - DeepSeek-V4.1 posted `<and do you say="">` as a whole message (live room 21:21 UTC).

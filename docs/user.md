@@ -723,7 +723,9 @@ A looping model's post is cleaned before it is stored (and so before it enters t
 prompt context): `collapse_repeats` in `health.py` drops near-duplicate paragraph
 blocks, collapses tandem character loops (a unit of 1–160 chars repeated ≥ 4 times
 and ≥ 100 chars in total, e.g. `/c/c/c/c/…` or `— — — —`, down to one copy) and removes sentences that echo a
-sentence already kept (≥ 6 words, word-trigram Jaccard ≥ 0.8). A post that starts
+sentence already kept (≥ 6 words, word-trigram Jaccard ≥ 0.8), and — when ≥ 2
+such cases occur — a short sentence whose words are ≥ 80 % covered by an earlier
+sentence's word trigrams (a contained echo). A post that starts
 coherent and then degrades into a word-salad tail (a run of ≥ 12 tiny sentences of
 ≤ 3 words with a unique-word ratio ≤ 0.45, e.g. `And. And. The. sandbox. …`) is
 cut at the start of that tail. A single long sentence (≥ 40 words) whose

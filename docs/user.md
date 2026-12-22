@@ -710,12 +710,15 @@ early (either one also resets the trip counter).
 
 A local model can spend a whole activation emitting tool calls whose arguments are
 empty or malformed (`shell {}` — observed ten turns in a row, burning the turn
-budget). After 2 consecutive turns whose every tool call failed on a missing or
+budget). After 2 turns whose every tool call failed on a missing or
 malformed argument the runner adds one `[TOOL ARGS]` correction message to the
-conversation; if the streak reaches 4 the activation ends with outcome
+conversation; if the count reaches 4 the activation ends with outcome
 `malformed_tool_args` (and the usual "ran out of budget without posting" system
-notice). One valid call resets the streak. A misnamed single argument is recovered
-before the tool runs (see below).
+notice). The count is a total across the activation, so malformed turns
+interleaved with valid calls still trip it. A shell command that contains leaked
+markup (`</shell>`) or a JSON wrapper (`{"command": …`) is refused with the same
+`shell needs command` error shape and counts as malformed. A misnamed single
+argument is recovered before the tool runs (see below).
 
 ### Message cleaning (degeneration sanitizer)
 

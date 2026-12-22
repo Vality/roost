@@ -64,6 +64,11 @@ class BudgetConfig(BaseModel):
     # default prompt budget = prompt_budget_pct of context_size
     prompt_budget_pct: float = 0.70
     prompt_budget_tokens: int | None = None
+    # hard ceiling for the prompt budget on a very large advertised context (e.g. a
+    # 1M-token endpoint): budget = min(pct * context_size, max_prompt_tokens). A room
+    # does not need a 700k-token prompt, and on a local endpoint a huge prompt costs
+    # prefill time on every activation. None = no extra cap.
+    max_prompt_tokens: int | None = None
     # share of the budget reserved for rolling summaries
     summaries_pct: float = 0.12
     # share reserved for the bird's own notes
@@ -450,8 +455,13 @@ class RoostConfig(BaseModel):
 
     def budget_tokens_for(self, model_ref: str | None) -> int:
         if self.budget.prompt_budget_tokens:
-            return self.budget.prompt_budget_tokens
-        return int(self.context_size_for(model_ref) * self.budget.prompt_budget_pct)
+            budget = self.budget.prompt_budget_tokens
+        else:
+            budget = int(self.context_size_for(model_ref) * self.budget.prompt_budget_pct)
+        cap = self.budget.max_prompt_tokens
+        if cap and cap > 0:
+            budget = min(budget, int(cap))
+        return budget
 
     def channel(self, cid: str) -> ChannelConfigModel | None:
         for c in self.channels:

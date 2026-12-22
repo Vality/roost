@@ -87,6 +87,8 @@ birds:
 budget:
   prompt_budget_pct: 0.70    # default prompt cap = 70% of the provider context_size
   prompt_budget_tokens: null # or set an absolute cap
+  max_prompt_tokens: null    # ceiling on the prompt budget (min(pct*ctx, this)) —
+                             # for 1M-context endpoints so the room does not prefill 700k
   summaries_pct: 0.12
   notes_pct: 0.08
   recent_pct: 0.30           # max share of the local-context budget the verbatim zone may use

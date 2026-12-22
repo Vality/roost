@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added — `budget.max_prompt_tokens` (ceiling for very large context windows)
+
+- With `context_auto` a 1M-token endpoint would give the room a 700k-token prompt budget
+  and prefill that on every activation. `budget.max_prompt_tokens` caps the prompt
+  budget: `budget = min(prompt_budget_pct × context_size, max_prompt_tokens)` (and caps
+  an explicit `prompt_budget_tokens` too). None = no extra cap.
+
 ### Added — `providers.<name>.context_auto` (adopt the endpoint's served window)
 
 - A provider marked `context_auto: true` reads the endpoint's served context window

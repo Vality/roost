@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Fixed — unwrap a literal `{"text": "…"}` wrapper and drop fragment-soup posts
+
+- DeepSeek-V4.1 posted a whole message as a literal JSON wrapper (`{"text": "State
+  check: /work …\n\n…"}` with `\n` left literal and the JSON truncated), whose body
+  was a soup of 18 tiny fragments ("it is. / You can. / Now let's. / I am. / The. /
+  So."). `unwrap_json_text` recovers the inner text (valid JSON parsed; truncated
+  wrapper stripped and unescaped); `is_fragment_soup` detects a message whose
+  non-list prose is ≥ 10 sentences with ≥ 50 % of them ≤ 2 words and a mean of ≤ 6
+  words, and `collapse_repeats` cleans such a post to empty (so it is dropped, not
+  stored). Markdown list lines are excluded, so a short bulleted plan is never
+  mistaken for soup; 0 of the live corpus's coherent posts changed. Tests:
+  `test_json_wrapped_fragment_soup_post_is_dropped`.
+
 ### Fixed — strip a bare `<param_name=…>` tag from content
 
 - DeepSeek-V4.1 started a post with a bare `<param_name="command" string="true">` tag

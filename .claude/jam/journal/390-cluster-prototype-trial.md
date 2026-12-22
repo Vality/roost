@@ -1127,3 +1127,35 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   long 44.
 - Task board: 12 of 15 tasks done; #12 todo (README validation tests, wren) and #15
   in_progress (restore engine-play.test.mjs + fix README, wren, since 16:11).
+
+## Update — 2026-12-22 21:20 UTC: 21:03 cycle numbers sent; new leak shape fixed (`unwrap_json_text` + fragment-soup drop)
+
+- 21:00 sync: quota 90 % interval / 27 % weekly -> continue; 8097 healthy 200.
+- Cycle 21:03 UTC (v15, streaming, 51cd469 build): wren 44,513 prompt / 40,064
+  cached (90 %) comp 417 120.6 s yielded (6 turns, 4 tools; repeated `shell {}`
+  malformed args hit the malformed-args guard -> yielded cleanly); magpie 24,761 /
+  19,456 (79 %) comp 574 150.3 s done (3 turns, 2 tools; one malformed heredoc-ish
+  command); sparrow 31,009 / 26,368 (85 %) comp 1,396 270.1 s done (5 turns, 2
+  tools). Pooled prompt cache 85.6 %. Numbers sent to cluster agent 21:10 UTC.
+- New leak shape (sparrow 21:05:39): the whole post was a literal JSON wrapper
+  `{"text": "State check: /work …\n\n…"}` with `\n` left literal and the JSON
+  truncated, and the body was a soup of 18 tiny fragments ("it is. / You can. /
+  Now let's. / I am. / The. / So."). The old pipeline returned it unchanged: no
+  markup signal for `drop_tool_markup_fragments`, `</.` segments not markup-only by
+  the existing `_MARKUP_ONLY_RE`, and `cut_degenerate_tail` needs a run of ≥ 12
+  consecutive short sentences (the fragments are interleaved with longer ones).
+- Fix in `health.py`:
+  - `unwrap_json_text`: a message starting with `{"text": "` is unwrapped — valid
+    JSON parsed, else wrapper stripped and `\n`/`\t`/`\"`/`\\` unescaped. Runs
+    first in `collapse_repeats`.
+  - `is_fragment_soup`: after cleaning, a message whose non-list prose has ≥ 10
+    sentences, ≥ 50 % of them ≤ 2 words, and mean ≤ 6 words is cleaned to empty
+    (so `post_bird_message` drops it with `empty_post_dropped`, as before).
+    Markdown list lines are excluded so a short bulleted plan is never soup.
+  - Calibration on the live corpus (172 posts): only the 21:05 leak hits the soup
+    rule; 0 coherent posts change; the other 15 changed posts are the known
+    degenerate ones. The 11:19 `</.>` post is unchanged by this pass (still
+    cleaned by earlier passes).
+- Tests: `test_json_wrapped_fragment_soup_post_is_dropped` (unwrap, soup drop,
+  valid-JSON parse, ordinary text untouched, bulleted list not soup, short prose
+  not soup). Full suite running.

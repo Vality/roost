@@ -1022,3 +1022,38 @@ async def test_post_that_cleans_to_empty_is_not_stored():
                       extra={"sandbox": r.sandbox, "classifier": None})
     res = await r.tools.execute("say", {"text": '<shell">'}, ctx)
     assert not res.ok and "empty after cleaning" in res.error
+
+
+def test_json_wrapped_fragment_soup_post_is_dropped():
+    """Observed from DeepSeek-V4.1 21:05 UTC: a post whose whole body is a literal
+    `{"text": "…"}` JSON string (unescaped `\\n` left literal, truncated) holding a
+    soup of tiny fragments ('it is. / You can. / Now let's. / I am.'). The wrapper is
+    unwrapped, and a pure fragment soup is cleaned to empty so it is not stored."""
+    from roost.health import collapse_repeats, is_fragment_soup, unwrap_json_text
+
+    leak = ('{"text": "State check: /work (the roost\'s sandbox working directory is its '
+            'home)) is a\\nbash tool named.</.\\n\\n</.</.\\n\\nit is.\\n\\nNo further '
+            'messages, so please just say what you did, or.\\n\\nLet me post a summary of '
+            'what you actually did, or.\\n\\nNo further messages, so please. You can.\\n\\n'
+            '</.\\n\\nNow let\'s.\\n\\nI am.</.\\n\\nIt is being nudged by the roost\'s '
+            'scheduler to act on your initiative. The. So.\\n\\nYou can.\\n\\nPlease do not '
+            'rest.\\n\\n</.\\n\\nLet me. So.\\n\\nI am.\\n\\n.</.\\n\\nNow let\'s.\\n\\n.\\n\\nI.')
+    inner = unwrap_json_text(leak)
+    assert "State check: /work" in inner and "\\n" not in inner and not inner.startswith("{")
+    assert is_fragment_soup(collapse_repeats(inner)) or collapse_repeats(leak) == ""
+    assert collapse_repeats(leak) == ""
+    # valid JSON is parsed rather than string-stripped
+    assert unwrap_json_text('{"text": "Hello there. A \\"quoted\\" line."}') == 'Hello there. A "quoted" line.'
+    # ordinary text, including braces, is untouched
+    plain = "The config uses {\"text\": ...} as a key. Nothing else to say."
+    assert unwrap_json_text(plain) == plain and collapse_repeats(plain) == plain
+    # a markdown list of short items is content, not soup
+    bullets = ("Plan:\n\n1. Read it.\n2. Fix it.\n3. Test it.\n4. Commit it.\n"
+               "5. Push it.\n6. Log it.\n7. Verify it.\n8. Report it.\n"
+               "9. Wait.\n10. Done.\n11. Rest.\n12. Sleep.")
+    assert not is_fragment_soup(bullets)
+    assert collapse_repeats(bullets) == bullets
+    # ordinary short-sentence prose is not soup
+    prose = "Done. The tests pass. I pushed the fix. The room is quiet now."
+    assert not is_fragment_soup(prose)
+

@@ -735,7 +735,13 @@ unbalanced attribute fragment (`command="cd /c && /c/a/c` — no closing quote) 
 that tail. A message that carries leaked tool-call markup (a tool tag name, `command=`,
 `_call>`) loses its markup-fragment segments (`<</shell>`, `</`, a bare `command="…`
 line). A 4-word phrase recurring ≥ 5 times (≥ 7 % of 4-grams) is treated as a phrase
-loop and the paragraphs carrying it are dropped. Short repeated fragments (a markdown rule, a bullet list), closing tags,
+loop and the paragraphs carrying it are dropped. A message wrapped in a literal
+`{"text": "…"}` JSON string (the model emitted its `say` arguments as content, often
+with `\n` left literal and truncated) is unwrapped first. A message whose non-list
+prose is a soup of tiny fragments (≥ 10 sentences, ≥ 50 % of them ≤ 2 words, mean
+≤ 6 words — e.g. `it is. You can. Now let's. I am. The. So.`) is cleaned to empty,
+so it is dropped rather than stored; markdown list lines are excluded, so a short
+bulleted plan is never mistaken for soup. Short repeated fragments (a markdown rule, a bullet list), closing tags,
 drawn punctuation runs and lists of varied short answers are left alone, and a text
 that is *wholly* repetition is returned unchanged so the degeneracy detector sees its
 real shape. Text with no repetition is byte-identical.

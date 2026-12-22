@@ -27,26 +27,90 @@ _OPEN_FRAG_RE = re.compile(r"<[A-Za-z_][A-Za-z0-9_\-]*\s*[\"'>]?\s*>?")
 _MARKUP_ONLY_RE = re.compile(r"[<>/｜＜＞\s]+")
 
 
+#: a model that emitted its `say` arguments as literal JSON text in the message body
+#: (`{"text": "State check: …\n\n…"}`, observed from DeepSeek-V4.1 21:05 UTC)
+_JSON_TEXT_WRAP_RE = re.compile(r'^\s*\{\s*"text"\s*:\s*"')
+
+
+def unwrap_json_text(text: str) -> str:
+    """Recover the text of a message wrapped in a literal `{"text": "…"}` JSON string.
+
+    A model can emit the would-be tool arguments as content text: the whole message is
+    a JSON object whose `"text"` value is the intended message, with `\\n` escapes left
+    literal (and often truncated, so the JSON does not parse). When the text starts with
+    that wrapper, return the inner string — parsed as JSON when valid, otherwise by
+    stripping the wrapper and unescaping the common escapes. Anything else is returned
+    unchanged.
+    """
+    if not text or not _JSON_TEXT_WRAP_RE.match(text):
+        return text
+    import json as _json
+    try:
+        obj = _json.loads(text)
+        if isinstance(obj, dict) and isinstance(obj.get("text"), str):
+            return obj["text"]
+    except (ValueError, TypeError):
+        pass
+    body = text[_JSON_TEXT_WRAP_RE.match(text).end():]  # type: ignore[union-attr]
+    body = re.sub(r'"\s*\}\s*\Z', "", body)
+    return (body.replace("\\n", "\n").replace("\\t", "\t").replace("\\r", "")
+            .replace('\\"', '"').replace("\\\\", "\\"))
+
+
+#: a markdown list / heading / quote / table line: its short items are content, not soup
+_LINE_LIST_RE = re.compile(r"^\s*(?:\d+[.)]\s|[-*+•]\s|#{1,6}\s|\||```|>|[A-Z][.)]\s)")
+
+
+def is_fragment_soup(text: str, min_segs: int = 10, tiny_share: float = 0.5,
+                     max_mean_words: float = 6.0) -> bool:
+    """True when a message is nothing but a soup of tiny sentence fragments.
+
+    Observed from DeepSeek-V4.1 (live room 21:05 UTC): a post of 18 fragments like
+    "it is. / You can. / Now let's. / I am. / The. / So." with a mean length of ~4
+    words. Markdown list lines (a bulleted plan of short entries) are excluded first so
+    a real list is never mistaken for soup. Among the remaining prose sentences, a
+    message is soup when there are >= `min_segs` of them, at least `tiny_share` are
+    <= 2 words, and the mean length is <= `max_mean_words` words. Calibrated on the live
+    corpus: 0 of its coherent posts match.
+    """
+    if not text:
+        return False
+    prose = "\n".join(ln for ln in text.split("\n")
+                      if ln.strip() and not _LINE_LIST_RE.match(ln))
+    parts = re.split(r"([.!?]\s+|\n+)", prose)
+    sents = [parts[i].strip() for i in range(0, len(parts), 2) if parts[i].strip()]
+    sents = [s for s in sents if not re.fullmatch(r"\d+", s)]
+    if len(sents) < min_segs:
+        return False
+    lengths = [len(re.findall(r"[a-z0-9']+", s.lower())) for s in sents]
+    tiny = sum(1 for n in lengths if n <= 2)
+    return (tiny / len(sents) >= tiny_share
+            and sum(lengths) / len(sents) <= max_mean_words)
+
+
 def collapse_repeats(text: str, similarity: float = 0.8) -> str:
     """Clean a degenerate message: drop near-duplicate blocks, loops and echoed lines.
 
     A model that gets stuck repeating itself can emit the same block over and over
     until the token budget runs out, and the whole thing becomes a room post — which
     then sits in the verbatim prompt context and feeds the loop on the next activation.
-    Three passes, each a no-op on ordinary text:
+    Each pass is a no-op on ordinary text:
 
+    0. a message wrapped in a literal `{"text": "…"}` JSON string is unwrapped;
     1. paragraph blocks (separated by blank lines) that are near-duplicates of an
        earlier block (word-trigram Jaccard >= `similarity`) are removed;
     2. a tandem character loop — a short unit repeated many times in a row ("/c/c/c/…",
        "— — — —") — is collapsed to one occurrence of the unit;
     3. a sentence that is a near-duplicate of a sentence already kept (>= 6 words,
-       Jaccard >= `similarity`) is dropped.
+       Jaccard >= `similarity`) is dropped;
+    4. remaining degenerate shapes (word-salad tails, leaked markup, phrase loops) are
+       dropped; a message that is only a soup of tiny fragments is dropped entirely.
 
     Text with no repetition is returned unchanged.
     """
     if not text or not text.strip():
         return text
-    out = text
+    out = unwrap_json_text(text)
     blocks = [b.strip() for b in re.split(r"\n\s*\n", out.strip()) if b.strip()]
     if len(blocks) >= 2:
         kept: list[str] = []
@@ -65,6 +129,8 @@ def collapse_repeats(text: str, similarity: float = 0.8) -> str:
     out = cut_trailing_attr_fragment(out)
     out = drop_tool_markup_fragments(out)
     out = drop_phrase_loop_paragraphs(out)
+    if is_fragment_soup(out):
+        return ""
     return out
 
 

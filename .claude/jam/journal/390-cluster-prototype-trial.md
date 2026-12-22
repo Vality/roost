@@ -977,3 +977,6 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Full suite after the sanitizer refinements + tag-fragment + envelope-recovery commits:
   **415 passed** (8 warnings, 632 s). Quota 52 % interval / 31 % weekly, continue.
 - Room is idle on v15 (8097); no restart planned. Next scheduled nudge ~17:22 UTC.
+- Full suite after d9183c7 (envelope recovery + fragment drop): **417 passed** (8
+  warnings, 1105 s). Room idle on v15 (17:28 UTC, next nudge ~18:05 after the 17:05
+  restart reset the timer).

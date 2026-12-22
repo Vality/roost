@@ -1359,3 +1359,12 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - 23:01 sync: quota 53 % interval / 23 % weekly -> continue. A/B downloads: stock
   144 GB, abliterated 134 GB at 23:00 (~4.2 GB/min -> ETA ~00:00-00:10 UTC). Keeper
   v15 serving; 8097 healthy; 8093 down as expected.
+- Post-restart cycle 23:02-23:03 (e7df? on 23:05 build): sparrow yielded 2/0/46.9 s
+  (14,412 / 10,496 = 73 %, comp 83); magpie yielded 5/2/102.0 s (29,715 / 25,216 =
+  85 %, comp 318); wren done 1/0/108.7 s (4,537 / 0 = 0 %, comp 334) — wren's 1338-char
+  post had a new noise shape: "**Parameters**\n\n**I**am** **a** **a** **a** **builder**
+  **t** **he** **a** ** ** …" and a 1076-char block of "** ** ** ** …" (56-64 % markdown
+  symbols, 3-24 % letters). Fixed `c637985`: `drop_markup_noise_blocks` (block >= 20
+  chars, >= 40 % `* _ ` # > ~ |`, <= 35 % alnum; stray `**`-only paragraphs too; rules
+  `---`/`***` and real markdown kept; corpus: only that post changes). Test added,
+  changelog + docs updated. Room restarted 23:08 UTC while idle -> live.

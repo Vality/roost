@@ -920,3 +920,23 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   134 byte-identical; ordinary prose at that length is >= 0.5. Test added. Room
   restarted 16:52:16 UTC to load it (all idle) -> another cycle started immediately.
 - Full suite status: pre-paraphrase run in progress; will confirm after.
+
+## Update — 2026-12-22 16:59 UTC: cycle 4 numbers; sanitizer widened (loop + filler runs)
+
+- Cycle 4 (restart 16:52:16 on the paraphrase build): wren done 3 turns/1 tool/180.7 s
+  (score 0.075); sparrow done 2/1/262.7 s (0.0); magpie yielded 3/0/267.8 s (0.225).
+  Usage cached: wren 20,736/25,961 = 80 %, magpie 21,760/27,451 = 79 %, sparrow
+  12,544/23,531 = 53 % (fresh prefixes after the restart). Cluster aggregate 82.6 %.
+  0 errors, 0 fallbacks, 66 chat reqs total on v15.
+- Posts: wren 1,042 chars — coherent head then a 69-word "what you are looking for"
+  loop with distinct-word ratio 0.28 (above the 0.25 floor); sparrow 401 chars —
+  a "<</</</" filler run and an imprecise echo. So two leaks to tighten:
+  - `drop_repetitive_sentences`: threshold now >= 40 words AND distinct-word ratio
+    <= 0.45 (was >=30 / <=0.25); plus a segment that is only markup punctuation with
+    < or > and >= 8 chars is dropped (the filler runs).
+  - Verified on the 142-post live corpus: cleans the 9 degenerate posts, other 133
+    byte-identical. `792c1b7`, tests + docs + changelog.
+- Also `14f0f6c`: a post that is only one leaked tag fragment (`<shell">`, observed
+  16:50 UTC) now parses to empty via `_TAG_ONLY_RE` in the same path as junk markup.
+- Room restarted 16:58:38 UTC to load both (all idle) -> another cycle started
+  immediately; will report.

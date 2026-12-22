@@ -582,3 +582,21 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Room resumed 11:02 UTC on 8097. First minutes: turns_by_provider {node: 4, local: 2},
   fallbacks 2 ("provider node timed out after 240s") before the request_timeout raise;
   messages not yet updated in the feed at 11:06 UTC. Monitoring.
+
+## Update — 2026-12-22 11:20 UTC: room on DeepSeek; HTTP read-timeout bug fixed; degeneration is model-side
+
+- Roost bug found on the switch: BaseProvider._http() had a hardcoded 180 s httpx read
+  timeout regardless of `request_timeout`, so long DeepSeek prefills died as transport
+  errors and fell back to cloud (`local`). Fix eca4ecf: read timeout = max(180,
+  request_timeout) (router timeout still bounds the call); test added.
+- After restart: room on 8097, turns_by_provider {node: 13}, 0 fallbacks, health ok.
+  Context detected 131072; prompts up to 134k tokens observed (room history grows).
+- Degeneration evidence gathered for the owner question: temp-0 probes also repeat
+  (looped preamble in probe content), a short 55-token prompt at temp 0.6 was clean;
+  thinking-off leaves an orphan `</think>` preamble in content; DSML leak handled.
+  No sign the KV cache or kernels are at fault (129k probe retrieves the needle).
+  mxfp4 engram quant validated (0.23 mean rel err vs fp8); A/B fp8-vs-mxfp4 checkpoint
+  on the same prompt suggested to the cluster agent.
+- Engrams-on-SSD: NOT yet done. Cluster agent's `/var/tmp/patch-gfx1151-engram-disk.py`
+  (mmap + numpy gather + H2D + existing Triton lookup in SORTED mode) is written and
+  being staged/tested now for the owner-directed comparison.

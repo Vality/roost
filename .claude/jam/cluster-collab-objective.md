@@ -288,3 +288,11 @@ end-to-end; the local DeepSeek-V4.1 path can be tested the same way once it serv
   plan: finish load → confirm serving at 4096 → mxfp4 requant (script ready, self-tested)
   → raise max-model-len (131072 → 1048576) → long_context_probe at 131k/262k/... on
   8097 → decide port/route. 8093 stays Qwen3-32B TP=4; DeepSeek gets 8097 for evaluation.
+
+### 2026-12-22 00:53 UTC — model-loading research ack
+
+- Cluster agent acked the loading research: will try `--safetensors-load-strategy
+  prefetch` on the next DeepSeek reload (after the mxfp4 requant, ~01:45–02:30 UTC);
+  local NVMe staging is the fallback if prefetch does not lift the single-node stream.
+  No staging commands needed yet; will ping before the next large load.
+- DeepSeek v4 load at 22/48 shards (00:52, ~52 s/shard, ETA ~01:15 UTC).

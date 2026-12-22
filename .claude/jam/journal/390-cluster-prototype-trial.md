@@ -335,3 +335,15 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   47-48 GiB of the Nano-95B is on the NAS with a resumable `.incomplete` marker; the 422B
   has not started. Resume when the cluster agent pings (copy + conversion done, ~30-40 min).
 - Room healthy on 8093 (turns node:3, 0 fallbacks) until the v5 retry announce.
+
+## Update — 2026-12-22 02:47 UTC: mxfp4 engram conversion done
+
+- Both engram shards converted (384,006,168 and 384,016,682 rows; 52.3 GB each; headers
+  verified; `EngramLayout` resolves packed_fp4=True, row_bytes=128) in
+  `/mnt/nas/models/DeepSeek-V4.1-Flash-1214-Uncensored-W4A16-mxfp4-engram`.
+- NVMe copies: paused ~02:39 to let the conversion finish, resumed 02:45 (34/64 files on
+  head/tb2, 20/64 on tb3/tb4); mxfp4-shard staging to local NVMe started on head + tb2.
+- v5 retry planned on 8097: model `/home/vality/models/DeepSeek-V4.1-Flash-1214-Uncensored-W4A16-mxfp4-engram`,
+  `VLLM_SPARSE_INDEXER_MAX_LOGITS_MB=128`, max-model-len 131072 (fallback 32768),
+  max-num-batched-tokens 256, prefetch loader, NCCL_ALGO=Tree + IB_DISABLE=1.
+- NemoChonk download stays paused until the cluster agent confirms staging is complete.

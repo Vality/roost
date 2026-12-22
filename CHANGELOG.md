@@ -16,7 +16,7 @@
 
 - `collapse_repeats` (applied to every bird post in `post_bird_message`) gains two
   passes beyond paragraph dedupe: `collapse_loops` collapses a unit repeated ≥ 4
-  times in a row (e.g. `/c/c/c/c/…`, `— — — —`) to one copy — filler-only units and
+  times in a row and ≥ 100 chars in total (e.g. `/c/c/c/c/…`, `— — — —`) to one copy — filler-only units and
   drawn punctuation runs are left alone; `dedupe_sentences` drops a sentence (≥ 6
   words) that is a near-duplicate (word-trigram Jaccard ≥ 0.8) of one already kept.
   Short repeated fragments (markdown rules, bullets) are untouched, a wholly

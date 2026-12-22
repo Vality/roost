@@ -60,13 +60,15 @@ def collapse_repeats(text: str, similarity: float = 0.8) -> str:
 
 
 def collapse_loops(text: str, max_unit: int = 160, min_repeats: int = 4,
-                   min_run: int = 24) -> str:
+                   min_run: int = 100) -> str:
     """Collapse a tandem character loop: the same unit repeated back-to-back.
 
     A model can get stuck emitting one token over and over ("/c/c/c/c/…" for the rest
     of its output budget) or a separator run ("— — — —"). A run of >= `min_repeats`
     consecutive copies of a unit of 1..`max_unit` characters and >= `min_run`
-    characters total is replaced by a single copy of the unit. Units that are only
+    characters total is replaced by a single copy of the unit. The total-length floor
+    keeps ordinary prose with a repeated word ("very very", "overflow overflow …")
+    untouched — observed loops are hundreds of characters. Units that are only
     whitespace or punctuation are left alone (a drawn line is not a loop).
     """
     if not text or len(text) < min_run:

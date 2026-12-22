@@ -649,3 +649,21 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   + DSML calls + EOS, single clean turn. 2 tests added; suite green; rendered output looks
   right for both thinking modes. Also `cargo`-less; no other prompt-format issues seen in
   the dump (system prompt, task-board bundle, nudge, tool schema all clean).
+
+## Update — 2026-12-22 12:16 UTC: v13 record (fp8 engram + disk) identical to v12; v14 SWA-replay lead
+
+- Cluster A/B (6 prompts, temp 0/0.6) v12 mxfp4 engram vs v13 fp8 engram: both arms
+  degenerate the same way -> degeneration is model-side (uncensored W4A16 + thinking off),
+  NOT the mxfp4 engram quant, not the KV cache, not the disk/software-fp8 path.
+- v13 (base fp8 checkpoint `.../DeepSeek-V4.1-Flash-1214-Uncensored-W4A16` + disk_offload):
+  load 398.8 s; mem ~37-38 GiB/node; KV 3.14M. Roost 32k probe 3/3 HIT, 119.1/118.5/
+  118.5 s (v12 118.6 s — identical). Room trial: 3 activations, 10 turns, 5 tool calls,
+  0 posts, 135.2 s; prompt 49,107 / comp 685; all three yielded (wren 8 turns/5 tools/
+  105.4 s, sparrow 1/0/14.9 s, magpie 1/0/14.9 s); no stalls, 0 watchdog dumps.
+- Cluster lead for long-context loops: Decoder SWA bounded replay is ON at model level on
+  gfx1151 while the attention-level SWA replay was forced OFF on RDNA (attention.py:644
+  requires CDNA 3/4; amd/model.py:862 gates on config flag only; nvidia/model.py:1112
+  checks swa_cache_layer.bounded_replay). v14 = v12 + --no-swa-bounded-replay is staged
+  for a ~8 min relaunch test with the 6 prompts + a 2-4k prompt. Greenlit.
+- Model card sampling: temperature 1.0, top-p 0.95, top-k 20, thinking ON for hard
+  prompts. Plan: add top_k to the room extra_body and try temp 0.8-1.0 on the keeper.

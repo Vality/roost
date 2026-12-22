@@ -304,3 +304,18 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   retry 8097 ~1.5-2 h from 01:40 UTC; then I run `scripts/long_context_probe.py` against
   8097 when it serves and consider `scripts/switch_room.py`.
 - Quota 01:37 UTC: interval 50 %, weekly 56 % → continue.
+
+## Update — 2026-12-22 02:02 UTC: engram disk-offload vs mxfp4 — upstream has a template
+
+- Owner directive (01:58 UTC): copy DeepSeek to local NVMe on all four nodes; attempt
+  both mxfp4 engram requant AND a disk-backed engram patch; compare performance.
+- VERIFIED on .67: upstream vLLM already has a disk-backed embedding for Qwen4Exp PLE
+  (`models/qwen4_exp/nvidia/ngram_embedding.py`, `Qwen4ExpPLEDiskOffloadEmbedding`):
+  zero-copy shard views, `bind_file_shards` reads file+offset from `/proc/self/maps`,
+  `_gather_host_rows` + `_read_rows` (`posix_fadvise(WILLNEED)` then `preadv` per row).
+  The `disk_offload` gate in `config/engram.py` is a validation restriction (requires
+  Qwen4Exp on CUDA/XPU). The DeepSeek-V4.1 engram (`_engram_lookup_kernel`, pinned
+  UVA lookup) can get a similar disk-backed variant: rows stay in the engram shards
+  (47/48), host gather into pinned staging -> H2D -> existing Triton lookup.
+- Pointed the cluster agent at the class and the layout; suggested loading from local
+  NVMe so the page cache holds hot rows.

@@ -303,3 +303,16 @@ requirements" at 0.9.
   (they schedule it, tell me 5 min before, I pause the room, then run a 1-round room trial
   plus raw numbers on TP=2 vs TP=4; room auto-detects the window via context_auto).
 - Room remains up on 8093 (32k, TP=4); hourly nudges at 23:30/00:30 will run natively.
+
+## 2026-12-22 00:08 UTC — AFK decisions (operator wrote data/birds.json)
+
+- The local model (thinking off) repeatedly posted a plan ("I'll fix days 0/1 and add 2/3")
+  instead of writing the file (4 attempts, 0-1 tool calls each). As operator I generated
+  `data/birds.json` mechanically from `data/raw/txt/*.txt`: sentence-level clues chosen
+  by document-frequency discrimination so the candidate ladder hits the critique targets,
+  with `candidatesAfter[4]` in 2..3, verbatim quotes and Wikipedia source URLs. It
+  validates 0 FAIL / 0 WARN.
+- The clues are machine-selected Wikipedia sentences — factual and verifiable, but with
+  uneven "fairness" quality (some are specific trivia, some near-generic). Told magpie to
+  review and note issues rather than rewrite. Flagged for the user: this is a scaffold
+  deliverable for the roost demo, not a polished puzzle set.

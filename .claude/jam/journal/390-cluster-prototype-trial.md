@@ -1342,3 +1342,20 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   I pause the room (`POST /api/pause` with the bearer token; `pause_all` cancels
   in-flight activations too) and wait idle, then it stages + restarts, then I probe with
   /var/tmp/chatmode-probe.py and resume via `POST /api/resume`.
+
+## Update — 2026-12-22 23:05 UTC: 22:55 cycle; trailing truncated-tag leak fixed (`e406e63`)
+
+- 22:55 cycle on the 5a3d80e build (room idle since 21:57): wren done 2 turns/1 tool/
+  83.0 s (19,432 / 10,496 = 54 %, comp 122) — clean post "Shell works. Now the actual
+  state of #15 — with a clean tool call."; magpie done 1 turn/85.6 s (5,142 / 0 = 0 %,
+  fresh) — its post cleaned to empty and dropped (`empty_post_dropped`); sparrow done
+  2 turns/1 tool/89.1 s (20,178 / 10,880 = 54 %, comp 161) — 189-char post with a new
+  leak shape at the end: `…Let me run a few more relevant commands. Let me\n\n
+  </output truncated\n\n</s` (unterminated closing tags).
+- Fixed `e406e63`: `cut_trailing_tag_fragment` cuts a trailing run of unterminated
+  `</…` fragments (no `>`); complete tags and prose untouched. Corpus check: only that
+  post changes. Test added; changelog + docs updated. Room restarted 23:05 UTC while
+  idle -> fix live.
+- 23:01 sync: quota 53 % interval / 23 % weekly -> continue. A/B downloads: stock
+  144 GB, abliterated 134 GB at 23:00 (~4.2 GB/min -> ETA ~00:00-00:10 UTC). Keeper
+  v15 serving; 8097 healthy; 8093 down as expected.

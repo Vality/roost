@@ -56,7 +56,52 @@ def collapse_repeats(text: str, similarity: float = 0.8) -> str:
             out = "\n\n".join(kept)
     out = collapse_loops(out)
     out = dedupe_sentences(out, similarity=similarity)
+    out = cut_degenerate_tail(out)
     return out
+
+
+def cut_degenerate_tail(text: str, min_segs: int = 20, win: int = 10, max_words: int = 3,
+                        uniq_ratio: float = 0.45, min_run: int = 12,
+                        tail_short_frac: float = 0.8) -> str:
+    """Cut a word-salad tail off a message that started coherently.
+
+    A model that degenerates late emits a run of tiny sentences built from the same
+    few words ("And. And. The. sandbox. And. The. …") until the token budget runs
+    out. When a message has >= `min_segs` sentences and a run of >= `min_run`
+    consecutive sentences each <= `max_words` words has a unique-word ratio <=
+    `uniq_ratio`, and the rest of the text to the end is mostly such short sentences
+    (>= `tail_short_frac`), everything from the start of that run on is dropped.
+    Short-sentence lists (a list of one-word answers) have a higher unique-word
+    ratio and are left alone; text with no such tail is returned unchanged.
+    """
+    if not text:
+        return text
+    parts = re.split(r"([.!?]\s+|\n+)", text)
+    sents: list[tuple[str, str]] = []
+    for i in range(0, len(parts), 2):
+        s = parts[i].strip()
+        sep = parts[i + 1] if i + 1 < len(parts) else ""
+        if s:
+            sents.append((s, sep))
+    if len(sents) < max(min_segs, min_run):
+        return text
+    words = [re.findall(r"[a-z0-9']+", s.lower()) for s, _ in sents]
+    short = [len(w) <= max_words for w in words]
+    for i in range(0, len(sents) - min_run + 1):
+        run = range(i, min(len(sents), i + win))
+        if not all(short[j] for j in run):
+            continue
+        ww = [w for j in run for w in words[j]]
+        if not ww or len(set(ww)) / len(ww) > uniq_ratio:
+            continue
+        tail = range(i, len(sents))
+        if sum(short[j] for j in tail) / max(1, len(tail)) < tail_short_frac:
+            continue
+        out = ""
+        for j, (s, sep) in enumerate(sents[:i]):
+            out += s + (sep if j < i - 1 else "")
+        return out.strip()
+    return text
 
 
 def collapse_loops(text: str, max_unit: int = 160, min_repeats: int = 4,

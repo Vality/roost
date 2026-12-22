@@ -12,6 +12,17 @@
   per-activation bundle (volatile content after the shared prefix). Test:
   `test_roster_is_static_and_live_state_lives_in_the_bundle`.
 
+### Changed — message cleaner cuts a word-salad tail (degenerate late output)
+
+- `cut_degenerate_tail` (run at the end of `collapse_repeats`): a post that starts
+  coherently and then degrades into a run of ≥ 12 consecutive tiny sentences (≤ 3
+  words) whose unique-word ratio is ≤ 0.45 — with the rest of the text mostly such
+  sentences — is cut at the start of that run. Observed on the first v15 cycle: wren's
+  3,092-char post opened coherently, then looped "And. And. The. sandbox. …" for 2.4k
+  chars. Calibrated on the room's 135 posts: cleans the 5 degenerate ones, leaves the
+  other 130 byte-identical; a numbered list of distinct one-word answers survives.
+  Test: `test_cut_degenerate_tail_truncates_a_word_salad_tail_only`.
+
 ### Fixed — `pause_all` now cancels in-flight activations too
 
 - `pause_all` (`!pause`, `POST /api/pause`) only set the `paused_all` flag, so an

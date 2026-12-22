@@ -759,3 +759,30 @@ async def test_pause_all_cancels_an_in_flight_activation():
         # (the scheduler honours paused_all; trigger_bird stays explicit)
     finally:
         await r.stop()
+
+
+def test_cut_degenerate_tail_truncates_a_word_salad_tail_only():
+    """A post that starts coherent then degrades into 'And. And. The. sandbox. …' is cut
+    at the start of the salad (observed from DeepSeek-V4.1 on the live room); ordinary
+    text and a short-word list with varied words are left alone."""
+    from roost.health import collapse_repeats, cut_degenerate_tail
+
+    head = "I'll restore the tests and fix the README.\n\nLet me check the sandbox at `/work` first."
+    salad = " ".join(["And.", "And.", "The.", "sandbox.", "And.", "The.", "And.", "The.",
+                      "This.", "The.", "sandbox.", "And."] * 4)
+    text = head + "\n\n" + salad
+    cut = cut_degenerate_tail(text)
+    assert cut.startswith("I'll restore the tests")
+    assert "Let me check the sandbox" in cut
+    assert "And. And." not in cut and len(cut) < 300
+    # the full cleaner applies it too
+    assert len(collapse_repeats(text)) < 300
+    # ordinary prose is untouched
+    plain = ("The board is current. Wren finished the task. Sparrow verified the file. "
+             "Magpie reviewed it. The room agrees on the next step. Nothing remains open.")
+    assert cut_degenerate_tail(plain) == plain
+    # a short list of distinct one-word answers survives (high unique-word ratio)
+    answers = " ".join(f"Bird{i}." for i in range(40))
+    assert cut_degenerate_tail(answers) == answers
+    # a short message is never tail-cut
+    assert cut_degenerate_tail("And. The. sandbox. And. The. sandbox.") == "And. The. sandbox. And. The. sandbox."

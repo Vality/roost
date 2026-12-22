@@ -9,12 +9,13 @@ import { SetupTab } from "./SetupTab";
 import { ShiftsTab } from "./ShiftsTab";
 import { SshTab } from "./SshTab";
 import { TasksTab } from "./TasksTab";
+import { WorkspacesTab } from "./WorkspacesTab";
 import { ErrorLine, Field, pill, Row, useRoostStyles } from "./ui";
 
 const STATUS_KEY = ["roost", "status"] as const;
 const FEED_KEY = ["roost", "feed"] as const;
 
-const TABS = ["Room", "Tasks", "Shifts", "SSH", "Blog", "Setup"] as const;
+const TABS = ["Room", "Tasks", "Workspaces", "Shifts", "SSH", "Blog", "Setup"] as const;
 type Tab = (typeof TABS)[number];
 
 /** The Roost workspace panel: a shell around the Room, Tasks, Shifts, SSH, Blog and Setup tabs. */
@@ -35,6 +36,7 @@ export function RoostPanel({ theme }: PluginWorkspacePanelProps) {
       </View>
       {tab === "Room" ? <RoomTab c={c} styles={styles} /> : null}
       {tab === "Tasks" ? <TasksTab c={c} styles={styles} /> : null}
+      {tab === "Workspaces" ? <WorkspacesTab c={c} styles={styles} /> : null}
       {tab === "Shifts" ? <ShiftsTab c={c} styles={styles} /> : null}
       {tab === "SSH" ? <SshTab c={c} styles={styles} /> : null}
       {tab === "Blog" ? <BlogTab c={c} styles={styles} /> : null}
@@ -118,7 +120,10 @@ function RoomTab({ c, styles }: { c: PluginWorkspacePanelProps["theme"]["colors"
                     {healthy ? "ok" : `! ${b.health?.reason ?? "unhealthy"}`}
                   </Text>
                 </View>
-                <Text style={styles.muted}>{b.id} · {b.model} · {b.state}{b.paused ? " (paused)" : ""}</Text>
+                <Text style={styles.muted}>
+                  {b.id} · {b.model} · {b.state}{b.paused ? " (paused)" : ""}
+                  {b.workspace ? ` · ws ${b.workspace}` : ""}
+                </Text>
                 <Text style={styles.text}>{b.intent || "…"}</Text>
                 <View style={styles.row}>
                   <Pressable style={styles.btn} onPress={() => trigger.mutate(b.id)}><Text style={styles.btnText}>Trigger</Text></Pressable>

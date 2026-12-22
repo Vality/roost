@@ -210,7 +210,8 @@ final text/quality pass toward 1.0.
       workspace ids ignored. Surfaces: `roost workspace list|show|add|remove`,
       `!workspace [show <id>]`, `GET /api/workspaces[/{id}]`, workspace fields in
       `/api/roost`, `/api/channels`, bird info. Tests: `tests/test_workspaces.py`.
-      Still open (follow-ups): remote-host / SSH-borrow workspaces, a Paseo plugin
-      workspace panel, per-workspace secrets scoping (env values are plain in yaml),
-      container lifecycle (on-demand start/idle stop), multi-workspace membership with
-      explicit per-turn switching (v1: one active workspace per bird, via bird or channel).
+      Paseo plugin: Workspaces tab + `ws <id>` on bird cards (`roost.workspaces` RPC).
+      Still open (follow-ups): remote-host / SSH-borrow workspaces, per-workspace
+      secrets scoping (env values are plain in yaml), container lifecycle (on-demand
+      start/idle stop), multi-workspace membership with explicit per-turn switching
+      (v1: one active workspace per bird, via bird or channel).

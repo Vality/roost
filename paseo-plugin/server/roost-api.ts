@@ -99,6 +99,11 @@ export const roostApi = {
   blogDraft: (cfg: RoostConfig, title: string, body: string) =>
     call<any>(cfg, "POST", "/api/blog/draft", { title, body }),
 
+  // --- agent workspaces ---
+  workspaces: (cfg: RoostConfig) => call<any>(cfg, "GET", "/api/workspaces"),
+  workspace: (cfg: RoostConfig, id: string) =>
+    call<any>(cfg, "GET", `/api/workspaces/${encodeURIComponent(id)}`),
+
   // --- setup steward ---
   setupStatus: (cfg: RoostConfig) => call<any>(cfg, "GET", "/api/setup"),
   setupStart: (cfg: RoostConfig) => call<any>(cfg, "POST", "/api/setup/start"),

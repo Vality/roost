@@ -678,3 +678,18 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   sampling (temp 0.8-1.0, top_p 0.95, top_k 20) + the fixed reasoning replay.
 - `scripts/bench_harness.py` gained room sampling flags `--temp`, `--top-p`, `--top-k`,
   `--repetition-penalty` (merged into the room provider's extra_body) — b99c63e.
+
+## Update — 2026-12-22 12:45 UTC: keeper v12 back; model-card sampling room trial — same degeneration
+
+- v12 keeper relaunched (log v12-r0b.log, startup 12:37:40, load 318.8 s, replay ON,
+  KV 3.14M, 131k). Smoke "391" clean; mem ~36.7-37.7 GiB/node.
+- Room trial with model-card sampling (temp 0.8, top_p 0.95, top_k 20, thinking off):
+  3 activations, 11 turns, 8 tool calls, 2 posts, 309.8 s; prompt 62,167 / comp 1,889.
+  wren yielded 8 turns/6 tools/216.9 s (1391 comp, 1 post — stumbled: "Posted a stray
+  note \"1\" (id) — that's"); sparrow yielded 1/0/21.9 s; magpie done 2/2/71.0 s (432
+  comp, post starts coherent then degenerates "…coming to a point where…"). Board #1
+  in_progress (note "1"), #2 todo. No stalls, 0 watchdog dumps, endpoint healthy.
+- Verdict: model-card sampling does not fix the degeneration either — still model-side
+  (uncensored W4A16 + thinking off). Not worse than temp 0.6 (2 posts vs 1).
+- Next: point the deployed room at 8097 (already set) with model-card sampling,
+  un-pause and let it run on the keeper; cluster agent free for its seq sweep / 131k probe.

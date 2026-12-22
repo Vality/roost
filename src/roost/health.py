@@ -63,7 +63,88 @@ def collapse_repeats(text: str, similarity: float = 0.8) -> str:
     out = drop_repetitive_sentences(out)
     out = cut_degenerate_tail(out)
     out = cut_trailing_attr_fragment(out)
+    out = drop_tool_markup_fragments(out)
+    out = drop_phrase_loop_paragraphs(out)
     return out
+
+
+def drop_phrase_loop_paragraphs(text: str, n: int = 4, min_count: int = 5,
+                                min_share: float = 0.07) -> str:
+    """Drop paragraphs that circle one phrase.
+
+    A degenerate model can spin on the same short phrase with small variations
+    across paragraphs ("Let me issue a proper one — what you are looking for. / Let me
+    now just issue one — what you are looking for. / …"). When a 4-word phrase occurs
+    >= `min_count` times and makes up >= `min_share` of all 4-grams in the message,
+    every paragraph (blank-line block) containing that phrase is dropped. Ordinary
+    prose rarely repeats a 4-gram 5+ times (0 of the live corpus's coherent posts did).
+    """
+    if not text:
+        return text
+    words = re.findall(r"[a-z0-9']+", text.lower())
+    if len(words) < max(30, min_count * n):
+        return text
+    grams = [" ".join(words[i:i + n]) for i in range(len(words) - n + 1)]
+    counts: dict[str, int] = {}
+    for g in grams:
+        counts[g] = counts.get(g, 0) + 1
+    phrase, cnt = max(counts.items(), key=lambda kv: kv[1])
+    if cnt < min_count or cnt / len(grams) < min_share:
+        return text
+    blocks = [b.strip() for b in re.split(r"\n\s*\n", text.strip()) if b.strip()]
+    kept = [b for b in blocks if phrase not in " ".join(b.lower().split())]
+    if len(kept) == len(blocks):
+        return text
+    return "\n\n".join(kept).strip()
+
+
+#: a sign the text carries leaked tool-call markup (as opposed to prose about HTML)
+_TOOL_MARKUP_SIGNAL_RE = re.compile(
+    r"</?(?:shell|param|parameter|parameter_names|invoke|calls|function|tool_call|shell_call)"
+    r"\b[^>]*>|\bcommand\s*=|\bcommand>\s|_call>", re.IGNORECASE)
+_ANGLE_RE = re.compile(r"<[^<>]*>|<</|</")
+#: a segment starting like a bare tool-argument line (`command="…`)
+_ATTR_LINE_START_RE = re.compile(
+    r"^\s*(?:command|path|content|cwd|timeout|query|url)\s*=\s*\"", re.IGNORECASE)
+
+
+def drop_tool_markup_fragments(text: str) -> str:
+    """Drop markup-fragment segments from a message that carries leaked tool-call markup.
+
+    Observed from DeepSeek-V4.1 (live room 18:04 UTC): a post containing
+    `<</shell>`, `command</shell</>`, `</` segments, and a post that was a bare
+    `command="ls -la …</shell>` argument line. Only applies when the message has a
+    tool-markup signal (a tool tag name, `command=`, `_call>`), so ordinary prose
+    about HTML or a `<status>…</status>` wrapper is left alone. A segment is dropped
+    when it is short (<= 60 chars), has angle brackets, and carries at most one word
+    outside the markup; or when it is an attribute line (`command="…`).
+    """
+    if not text or not _TOOL_MARKUP_SIGNAL_RE.search(text):
+        return text
+    parts = re.split(r"((?<=[.!?])\s+|\n+)", text)
+    out: list[str] = []
+    dropped = 0
+    for i in range(0, len(parts), 2):
+        seg = parts[i]
+        sep = parts[i + 1] if i + 1 < len(parts) else ""
+        s = seg.strip()
+        if s and (_ATTR_LINE_START_RE.match(s) or _is_markup_fragment(s)):
+            dropped += 1
+            continue
+        out.append(seg + sep)
+    if not dropped:
+        return text
+    return "".join(out).strip()
+
+
+def _is_markup_fragment(s: str, max_len: int = 60) -> bool:
+    if not s or len(s) > max_len or ("<" not in s and ">" not in s):
+        return False
+    rest = _ANGLE_RE.sub(" ", s)
+    # tool-argument keywords left between broken tags (`command</shell</>`) are markup too
+    rest = re.sub(r"\b(?:command|path|content|cwd|timeout|query|url|param_name|param|parameter|"
+                  r"string|shell|invoke|calls)\b", " ", rest, flags=re.IGNORECASE)
+    return len(re.findall(r"[A-Za-z]{3,}", rest)) <= 1
 
 
 #: a trailing unbalanced attribute fragment left by broken tool-call markup

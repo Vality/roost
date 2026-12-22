@@ -600,3 +600,19 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Engrams-on-SSD: NOT yet done. Cluster agent's `/var/tmp/patch-gfx1151-engram-disk.py`
   (mmap + numpy gather + H2D + existing Triton lookup in SORTED mode) is written and
   being staged/tested now for the owner-directed comparison.
+
+## Update — 2026-12-22 11:25 UTC: disk-engram patch IN on all 4 nodes; room paused for v12/v13
+
+- Cluster agent: `/var/tmp/patch-gfx1151-engram-disk.py` applied on all 4 nodes
+  (`--engram-config '{"disk_offload": true}'`); no host table; lookup gathers rows from
+  the shard mmap on host -> pinned staging -> H2D -> existing Triton decode kernel;
+  POSIX_FADV_WILLNEED prefault for prefill; handles mxfp4 and fp8. Validated on the real
+  mxfp4 shard: /proc/self/maps offsets exact, gather byte-identical to pread; 12,288
+  rows 3.75 s cold -> 95 ms with prefault; warm 3 ms.
+- v12 = v11 + disk_offload on the mxfp4 checkpoint (expect ~41 GiB free/node vs ~11);
+  v13 = fp8 + disk for the degeneration A/B (base fp8 cannot fit in RAM without disk).
+- v11 room baseline (11:02-11:19 UTC, paused 11:23 for the relaunch window): 13 turns on
+  node, 0 fallbacks, health ok, 4 posts. Usage rows: magpie 52,613/414/332 s yielded;
+  sparrow 109,056/657/466 s yielded; sparrow 19,655/284/138 s done; magpie 134,254/528/
+  186 s max_turns; wren 8,339/635/199 s done. Posts start coherent then drift into
+  repetition (wren loops "name a builder, a scout and a critic…"); no DSML leak.

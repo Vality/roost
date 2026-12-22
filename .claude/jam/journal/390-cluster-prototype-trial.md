@@ -514,3 +514,15 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   several isolated containers/folders with varying permissions/content/tools so birds
   can work on multiple projects on one host; recorded as an unchecked buffer item in
   `.claude/jam/ROADMAP.md` (5ba96d3) + collab objective + questions_for_user.
+
+## Update — 2026-12-22 10:26 UTC: v10 died during the room trial (mhc_pre_delayed_torch stall)
+
+- 32k probe on v10: 3/3 HIT (120.5 / 176.0 / 119.9 s); concurrent 3x4.1k check: 38.7 s wall.
+- Full room trial on v10 then killed the engine: watchdog feed-timeout dumps at 03:10:45,
+  03:16:24/25, 03:19:36/44, 03:22:50/51 UTC on all nodes (worker stack again in
+  `mhc.py:520 forward_hip -> forward_native -> mhc_pre_delayed_torch (torch.py:38)` inside
+  `deepseek_v41/amd/model.py:655`), then at 03:23:05 the 240 s sample_tokens RPC timed out
+  -> EngineDeadError -> APIServer shutdown; 8097 down. Swap ~16 GiB used per node, free
+  RAM 2.5-3.3 GiB. Wren ran 8 turns/7 tools/545 s with 0 posts; sparrow/magpie errored.
+  So concurrent multi-bird room traffic (many turns, ~15k prompts) reliably triggers the
+  mhc stall; this time the engine did not recover. No 131k probe started (endpoint down).

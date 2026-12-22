@@ -652,6 +652,45 @@ def test_collapse_repeats_drops_near_duplicate_paragraphs():
     assert collapse_repeats(plain) == plain
 
 
+def test_collapse_repeats_collapses_tandem_loops_and_echoed_sentences():
+    """Models stuck on a local endpoint emit "/c/c/c/c/…" runs and echo preamble
+    sentences; both are collapse_repeats' job now (observed from DeepSeek-V4.1)."""
+    from roost.health import collapse_loops, collapse_repeats, dedupe_sentences
+
+    # a single-character tandem loop collapses to one occurrence of the unit
+    loop = "cd /c " + "/c" * 200 + " end"
+    assert collapse_loops(loop) == "cd /c /c end"
+    # an em-dash run is a loop of repeated filler; it is left alone
+    dashes = " —" * 30
+    assert collapse_loops(dashes) == dashes
+    # ordinary text with no tandem repeat is untouched
+    plain = "The quick brown fox. It jumps over the lazy dog. Then it sleeps."
+    assert collapse_loops(plain) == plain
+    # a sentence repeated verbatim (or near-verbatim) later is dropped once
+    echo = ("You are one voice on the team, not a chatbot waiting for you to be able "
+            "to use the tools you have available to you. The tools you have available "
+            "to you. You are one voice on the team, not a chatbot waiting for you to be "
+            "able to use the tools you have available to you. Real work follows here now.")
+    out = dedupe_sentences(echo)
+    assert out.count("You are one voice on the team") == 1
+    assert "Real work follows here now." in out
+    # short repeated fragments are not sentences (a list of identical bullets survives)
+    bullets = "- ok\n- ok\n- ok\n- ok\n- ok\n- ok\n- ok"
+    assert dedupe_sentences(bullets) == bullets
+    # a wholly degenerate text is returned unchanged (the detector sees its real shape)
+    all_echo = "You are one voice on the team, not a chatbot waiting for you. " * 6
+    assert dedupe_sentences(all_echo) == all_echo
+    # the combined cleaner turns a real degenerate post into the readable head
+    degenerate = ("I'll check the sandbox directly — let me do the following tools. "
+                  "You are a persistent team of AI birds — that work between a human "
+                  "operator's check-ins. " + "You are a persistent team of AI birds — "
+                  "that work between a human operator's check-ins. " * 5 +
+                  "Now let me read the file.")
+    cleaned = collapse_repeats(degenerate)
+    assert len(cleaned) < len(degenerate) / 2
+    assert "I'll check the sandbox directly" in cleaned and "Now let me read the file." in cleaned
+
+
 @pytest.mark.asyncio
 async def test_turn_timeout_seconds_is_configurable_beyond_the_180s_cap():
     """A slow long-context endpoint can need more than the old 180 s turn cap."""

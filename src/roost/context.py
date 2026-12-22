@@ -150,20 +150,39 @@ class ContextBuilder:
     # --- zone 1: static ------------------------------------------------------------------
 
     def roster_text(self, bird_id: str) -> str:
+        # NOTE: keep this static — no live state/paused flags. The roster sits in the
+        # prefix-cacheable system prompt; a value that flips between activations (e.g.
+        # "state: idle" -> "state: thinking") invalidates the KV prefix cache for
+        # everything after it (measured on vLLM: 97% -> 21% cache hit). The live state
+        # goes in `state_text` below, in the per-activation bundle.
         rows = self.store.list_bird_rows()
         lines = ["Birds in the roost (you are one of them):"]
         for r in rows:
             me = " (you)" if r["id"] == bird_id else ""
-            state = r["state"]
-            paused = " paused" if r["paused"] else ""
             role = (r["role"] or "member").strip() or "member"
-            lines.append(f"- {r['name']} [{r['id']}] — role: {role}; state: {state}{paused}{me}")
+            lines.append(f"- {r['name']} [{r['id']}] — role: {role}{me}")
         humans = self.cfg.humans or ["operator"]
         lines.append("Humans who can speak here: " + ", ".join(f"@{h}" for h in humans))
         lines.append("Talk to a bird by @id (wakes them immediately); everyone sees what you post "
                      "to the room, so prefer the room over private notes for anything the team "
                      "should know.")
         return "\n".join(lines)
+
+    def state_text(self, bird_id: str) -> str:
+        """Live per-bird state (volatile — belongs in the bundle, not the static prefix)."""
+        rows = self.store.list_bird_rows()
+        parts = []
+        for r in rows:
+            flags = []
+            if r.get("paused"):
+                flags.append("paused")
+            if r.get("state") and r["state"] != "idle":
+                flags.append(r["state"])
+            if flags:
+                parts.append(f"{r['name']} [{r['id']}] is {', '.join(flags)}")
+        if not parts:
+            return ""
+        return "Live state of the birds right now: " + "; ".join(parts) + "."
 
     def mission_text(self) -> str:
         mission = self.cfg.mission or ""
@@ -507,6 +526,11 @@ class ContextBuilder:
             bundle_parts.append(blog_text)
         if hint_text:
             bundle_parts.append(hint_text)
+        # live state goes at the END of the bundle: it is volatile, so keeping it after
+        # the shared summaries/conversation preserves the cacheable prefix
+        state_line = self.state_text(bird_id)
+        if state_line:
+            bundle_parts.append(state_line)
         bundle = "\n\n".join(bundle_parts) if bundle_parts else "(The room is empty so far.)"
 
         # strict budget check: if still over, trim the bundle from the top (oldest summaries)

@@ -61,6 +61,27 @@ def test_roster_explains_mentions_and_shared_room():
     assert "Humans who can speak here" in roster
 
 
+def test_roster_is_static_and_live_state_lives_in_the_bundle():
+    """The roster sits in the prefix-cacheable system prompt, so it must not embed
+    live state that flips between activations: measured on vLLM, one volatile line in
+    the system tail drops the prefix-cache hit from 97% to 21%."""
+    r, _ = make_roost()
+    before = r.builder.roster_text("wren")
+    r.store.update_bird_state("wren", state="thinking")
+    after = r.builder.roster_text("wren")
+    assert before == after
+    assert "state:" not in before
+    # the live state still reaches the model — in the per-activation bundle
+    st = r.builder.state_text("wren")
+    assert "thinking" in st
+    ctx = r.builder.build("wren", "nudge")
+    assert "thinking" in ctx.messages[0].text()
+    assert "state: thinking" not in ctx.system
+    # idle birds with no flags are not listed (keeps the shared bundle prefix stable)
+    r.store.update_bird_state("wren", state="idle")
+    assert r.builder.state_text("wren") == ""
+
+
 def test_mission_text_frames_change_direction_not_silent_drop():
     r, _ = make_roost()
     r.set_mission("ship a tiny useful tool")

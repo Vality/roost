@@ -1085,3 +1085,20 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   local cluster during the break (that does not use the API quota).
 - Cluster agent also stood down until 20:00 UTC (v15 stays up; 164 reqs, 0 errors, 0
   watchdog dumps at 18:36). Resume at/after the 20:00 UTC reset.
+
+## Update — 2026-12-22 20:02 UTC: back from the quota break; break-period cycle; param_name leak (51cd469)
+
+- Quota at 20:00 UTC: interval reset 99 % / weekly 28 % -> continue. v15 healthy, 173
+  chat reqs, 0 errors, 0 watchdog dumps; cache aggregate 83.6 %; nodes steady.
+- Break-period cycle (19:33:45-19:34:04, served by the room on the local cluster while
+  both agents were stood down): sparrow yielded 2 turns/0 tools/68.6 s (cached
+  11,136/15,505 = 72 %); magpie done 2/0/72.3 s (0 % — fresh 11k prompt); wren done
+  5 turns/3 tools/87.6 s (25,728/30,047 = 86 %) — wren's post cleaned to empty
+  (`empty_post_dropped` event, not stored: new fix working). 0 errors, 0 fallbacks,
+  turns node:23.
+- New leak shape: magpie's 19:33 post started with a bare
+  `<param_name="command" string="true">` tag. Fixed `51cd469`: add `param_name` to
+  `_STRAY_DSML_TAG_RE` (the parser strips it, text kept). Corpus check: only that post
+  changes. Test added. (A first `git push` hit a transient remote `commit_refs_rules`
+  error; retry succeeded.)
+- Room restarted 20:01:36 UTC on the 51cd469 build -> fresh cycle running; watching.

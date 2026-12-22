@@ -708,3 +708,13 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   monitoring memory/watchdog on all 4 nodes.
 - So the room now runs end-to-end on the local long-context endpoint with the keeper;
   post quality still shows model-side degeneration (all sampling tried: 0.6, 0.8 + top_k).
+
+## Update — 2026-12-22 12:57 UTC: v12 keeper 131k probe HIT (129,000 tok, 347.5 s)
+
+- Cluster 131k probe on the v12 keeper: **HIT**, prompt 129,000 tok, TTFT 338.0 s
+  (381.6 tok/s prefill), comp 64, 347.5 s total, no stall, no watchdog dump (v11 351.8 s).
+  Content again loops — same model-side degeneration.
+- Keeper (v12: mxfp4 engram + disk_offload, replay ON, 131k, KV 8 GiB cap, 1200 s step
+  timeout, deepseek_v41 parser) fully validated: 131k HIT, 32k 3/3 HIT, sweep 373-387
+  tok/s prefill, room live on 8097.
+- Room healthy on the keeper: turns node:5, 0 fallbacks. Quota 46 % interval / 37 % weekly.

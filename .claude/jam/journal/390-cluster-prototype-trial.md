@@ -1108,3 +1108,22 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   18,816/23,492 = 80 %. 0 errors, 0 fallbacks. Wren's post is coherent and self-aware
   of the malformed call ("That call was malformed (my cwd param had no value)").
 - Full suite on the 51cd469 build: **425 passed** (8 warnings, 458 s).
+
+## Update — 2026-12-22 20:33 UTC: 20:30 sync; measured before/after the streaming + guard work
+
+- Sync 20:30 UTC: quota 93 % interval / 27 % weekly -> continue. Room healthy and idle
+  on the 51cd469 build (turns node:7 since the 20:01 restart, 0 fallbacks, 0 errors);
+  next scheduled nudge ~21:01 UTC. Cluster: 180 reqs, 0 errors, 0 watchdog dumps.
+- Measured effect of the afternoon's changes on the room's own activations (usage
+  table, v15):
+  - before streaming/guard/sanitizer (12:40-17:37 UTC): n=40, avg completion 969
+    tokens, avg activation 180 s, avg prompt 52,967 tok;
+  - streaming era (17:37-20:03 UTC): n=21, avg completion 261 tokens, avg activation
+    95 s, avg prompt 31,699 tok. (Confounded by fewer degenerate long turns and by the
+    earlier prompt growth, but the direction is large and consistent: degenerate
+    1024-token turns no longer dominate.)
+- Prompt size is now ~4.8-5.3k tokens (budget 22,937): system 1,180; summaries 638;
+  notes 305-766; tasks 1,036; local 1,607 (verbatim 1,857 in bucket terms); medium 297;
+  long 44.
+- Task board: 12 of 15 tasks done; #12 todo (README validation tests, wren) and #15
+  in_progress (restore engine-play.test.mjs + fix README, wren, since 16:11).

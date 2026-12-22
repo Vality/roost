@@ -718,3 +718,13 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   timeout, deepseek_v41 parser) fully validated: 131k HIT, 32k 3/3 HIT, sweep 373-387
   tok/s prefill, room live on 8097.
 - Room healthy on the keeper: turns node:5, 0 fallbacks. Quota 46 % interval / 37 % weekly.
+
+## Update — 2026-12-22 13:02 UTC: heartbeat — keeper v12 live, degeneration leads closed
+
+- Cluster agent sync: keeper v12 validated (131k HIT, 32k 3/3, sweep 373-387 prefill /
+  7.4-8.3 decode, room live on 8097 with model-card sampling + repetition_penalty 1.05);
+  memory 36.3-37.7 GiB avail/node, swap 2.3-3.1 GiB, 0 watchdog dumps since relaunch.
+- Degeneration leads tested and closed: mxfp4 engram quant NO (v13 fp8 A/B), SWA replay
+  mismatch NO (v14 --no-swa-bounded-replay), thinking ON also loops. Model-side.
+- Room healthy on keeper (turns node:5, 0 fallbacks); next nudge ~13:45. Quota 45 % / 37 %.
+- Remaining owner-directed item queued: agent workspaces (roadmap buffer item, 5ba96d3).

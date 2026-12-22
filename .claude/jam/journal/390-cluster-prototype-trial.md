@@ -1304,3 +1304,26 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   4-bit auto-round). Both need a 510 GB download; cluster agent checking whether
   fp8 block-32x32 + MXFP4 experts can load on gfx1151 and the per-rank memory math.
   Neither stock nor abliterated-fp8 is on the NAS/local disk today.
+
+## Update — 2026-12-22 22:20 UTC: owner approved FULL TWO-ARM stock A/B (stock fp8 + abliterated fp8)
+
+- Cluster agent verdict (22:18 UTC): stock A/B feasible, NOT out of reach.
+  Both HF repos ungated, 510.3 GB each, fp8 linears + MXFP4 experts; download
+  ~20–22 MB/s per stream (~80 MB/s with 4 streams -> ~1.8 h per arm), copy to local
+  NVMe ~40 min; disk fits (nodes 984 G–1.1 T free, NAS 4.5 T). Format support in
+  vLLM 0.36 checked on gfx1151: DeepseekV41FP8Config resolves expert_dtype=fp4 ->
+  Mxfp4MoEMethod, TRITON_UNFUSED kernel `_supports_current_device()=True` (on_gfx1x),
+  block-FP8 linears TritonFp8BlockLinearKernel supported; disk-engram patch handles
+  fp8 (verified 0.0 diff). Memory: engram on disk = 0 RAM; non-engram ≈ 286 GiB/4 ≈
+  71.5 GiB/rank + 8 GiB KV -> fits with ~35 GiB headroom. Main risk: those kernels
+  have never run on gfx1151 (no native fp8 on RDNA) — perf could be poor or hit an
+  arch gate.
+- Asked the owner (AskUserQuestion): options were stock arm first, full two-arm A/B,
+  or hold. **Owner chose: FULL TWO-ARM A/B** (stock fp8 + abliterated fp8).
+- Told the cluster agent to proceed (~1 TB download + staging, it drives). Agreed
+  protocol: it pings me before any 8097 restart -> I pause the room; identical probe
+  set on each arm (its `/var/tmp/ab-degeneration.py` 6 prompts + my
+  `/var/tmp/chatmode-probe.py` 3 prompts in chat mode at room sampling); record
+  tok/s, mem, load success; order stock fp8 -> abliterated fp8 -> restore v15 W4A16
+  keeper -> I resume the room. Only 8097 is touched; room falls back to cloud only
+  if left unpaused, so I will pause during swaps.

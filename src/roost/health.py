@@ -132,6 +132,7 @@ def collapse_repeats(text: str, similarity: float = 0.8) -> str:
     out = drop_repetitive_sentences(out)
     out = cut_degenerate_tail(out)
     out = cut_trailing_attr_fragment(out)
+    out = cut_trailing_tag_fragment(out)
     out = drop_tool_markup_fragments(out)
     out = drop_phrase_loop_paragraphs(out)
     if is_fragment_soup(out):
@@ -375,6 +376,28 @@ def drop_contained_echoes(text: str, min_words: int = 3, min_cont: float = 0.8,
     if dropped < min_dropped:
         return text
     return "".join(out).strip()
+
+
+#: a truncated closing-tag fragment at the end of a message: `</output truncated`,
+#: `</s` — an opening `</` with no closing `>` (observed from DeepSeek-V4.1 22:55 UTC)
+_TRAILING_TAG_FRAG_RE = re.compile(r"(?:\s*</[A-Za-z_][A-Za-z0-9_\- ]{0,40})+?\s*\Z")
+
+
+def cut_trailing_tag_fragment(text: str) -> str:
+    """Cut a dangling truncated closing-tag fragment off the end of a message.
+
+    Observed from DeepSeek-V4.1 (live room 22:55 UTC): a post ended with
+    `\\n\\n</output truncated\\n\\n</s` — the start of closing tags with no `>` (a
+    truncated emission). When the text ends with one or more such unterminated
+    `</…` fragments, everything from the first one on is dropped. A complete tag
+    (`</p>`) is left alone.
+    """
+    if not text:
+        return text
+    m = _TRAILING_TAG_FRAG_RE.search(text)
+    if not m or ">" in m.group(0):
+        return text
+    return text[: m.start()].rstrip()
 
 
 def collapse_loops(text: str, max_unit: int = 160, min_repeats: int = 4,

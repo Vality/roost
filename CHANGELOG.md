@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed — cut a truncated closing-tag fragment off the end of a post
+
+- DeepSeek-V4.1 ended a 189-char post with `</output truncated` / `</s` (unterminated
+  closing tags, 22:55 UTC). `cut_trailing_tag_fragment` drops a trailing run of
+  unterminated `</…` fragments (no `>`); complete tags (`</p>`, `</br>`) and prose are
+  untouched. Corpus check: only that one post changes. Test:
+  `test_cut_trailing_tag_fragment_drops_truncated_closing_tag_end`.
+
 ### Fixed — malformed tool args: garbled shell commands count, and a total counter stops the loop
 
 - New shape: DeepSeek-V4.1 emits shell commands that are leaked markup or a JSON wrapper

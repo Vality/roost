@@ -1032,3 +1032,15 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   4-grams -> drop the paragraphs carrying it). Calibrated on the 150-post live corpus:
   15 degenerate posts cleaned, all coherent posts byte-identical. Tests added.
 - Room restarted 18:07:38 UTC to load it (all idle) -> cycle started; watching.
+- Cycle at 18:07:38 (restart on the a8e7a80 build; idle 18:09:29): sparrow done 2 turns/
+  0 tools/58.8 s (0.075); wren done 4/2/71.1 s (0.0); magpie done 3/2/110.0 s (0.0).
+  Usage cached: sparrow 11,648/16,755 = 70 %, wren 27,264/32,298 = 84 %, magpie
+  20,224/25,637 = 79 %. 0 errors, 0 fallbacks.
+- Posts: sparrow's stored EMPTY (len 0) — the new sanitizer cleaned the whole post to ''
+  and it was still stored as an empty bird message; wren's 52-char post is a clean
+  "<say text=... />" fragment (leak, minor); magpie's 43 chars clean.
+- Fix `841d9ab`: post_bird_message returns None for empty cleaned text (+ an
+  `empty_post_dropped` event); the say tool returns a tool error; the runner's
+  direct-store path cleans and drops the same way. Test added.
+- Full suite on the a8e7a80 build: **420 passed** (385 s).
+- Room idle; restart to load 841d9ab later (no rush — next nudge ~19:05). Quota 41 %.

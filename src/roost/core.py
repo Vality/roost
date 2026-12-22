@@ -565,6 +565,11 @@ class Roost:
 
     def pause_all(self) -> None:
         self.store.kv_set("paused_all", "1")
+        # cancel any activation already in flight too, like pause_bird does: pausing must
+        # stop the room now, not after the current turn (e.g. a fallback to a metered
+        # cloud endpoint while the primary is down)
+        for row in self.store.list_bird_rows():
+            self.runner.request_cancel(row["id"])
 
     def resume_all(self) -> None:
         self.store.kv_set("paused_all", "0")

@@ -1132,3 +1132,20 @@ def test_drop_contained_echoes_removes_short_repeats_of_earlier_sentences():
     prose = "We validate the payload before writing. Then we log it. Validate the payload."
     assert drop_contained_echoes(prose) == prose
 
+
+
+def test_cut_trailing_tag_fragment_drops_truncated_closing_tag_end():
+    """A post ending in unterminated closing-tag fragments (`</output truncated`,
+    `</s` — DeepSeek-V4.1 22:55 UTC) loses that tail; complete tags stay."""
+    from roost.health import collapse_repeats, cut_trailing_tag_fragment
+
+    text = ("That listing got truncated. Let me look at the actual state in a channel "
+            "properly.\n\nLet me run a few more relevant commands. Let me\n\n"
+            "</output truncated\n\n</s")
+    out = cut_trailing_tag_fragment(text)
+    assert out.endswith("Let me") and "</" not in out
+    assert "</" not in collapse_repeats(text)
+    # complete tags and ordinary prose are untouched
+    for plain in ("Good — shell works. Now the real state, carefully:</br>",
+                  "use <b>bold</b> and </p>", "a < b and c > d"):
+        assert cut_trailing_tag_fragment(plain) == plain

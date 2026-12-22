@@ -1168,3 +1168,25 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   sparrow's 21:21:45 post is a 19-char stray tag `<and do you say="">` (new leak
   shape — HTML-ish tag with a phrase inside, not matched by `_is_markup_fragment`
   because it has >1 word); wren hit the 10-turn cap (worth a look if it repeats).
+
+## Update — 2026-12-22 21:31 UTC: sync; single-tag leak fixed (`5225ea3`); wren 21:20 max_turns analysis
+
+- Sync 21:30 UTC: quota 81 % interval / 26 % weekly -> continue. 8097 health 200;
+  8093 down since DeepSeek took all 4 nodes (expected, cluster agent confirmed).
+  Cluster agent: 220 chat reqs (+26), 0 errors, 0 watchdog dumps, prefix-cache
+  aggregate 83.3 %. Sent it the 21:20 cycle numbers and fix status.
+- Fixed the 21:21:45 sparrow leak `<and do you say="">` (`5225ea3`): a message that
+  is exactly one stray unbalanced `<...>` tag is cleaned to empty (dropped with
+  `empty_post_dropped`). Balanced tags / inline prose tags untouched; corpus check:
+  only that one post changes. Test: `test_single_stray_tag_post_is_dropped`.
+  Room restarted 21:26 UTC while all idle -> fix live; cycle running.
+- 21:20 cycle follow-up (wren `max_turns`, 10 turns/8 tools/228 s, 98,554 prompt
+  tokens, 91 % cached): wren's tool calls during that activation were
+  `shell {}` (x2), `pwd; ls -a; echo ---; ls -R . | head -n 100`, a malformed JSON
+  command, `wc -c tests/* README.md`, and `{"command": "Say\"}>\">"</say>}`. So the
+  loop was model-side malformed tool args again (the guard only ends an activation
+  after 4 *consecutive* malformed-args turns; the valid `wc -c` calls reset the
+  streak). Not a code bug — watch if it recurs.
+- 21:30 cycle start on the 21:26 build: magpie yielded 2 turns/0 tools/86.2 s
+  (7,518 prompt / 7,296 cached = 97 %, comp 119, score 0.225); wren and sparrow
+  still running. Full suite rerun in progress (file-scoped tests pass, ruff clean).

@@ -725,3 +725,37 @@ async def test_turn_timeout_seconds_is_configurable_beyond_the_180s_cap():
     finally:
         await r2.stop()
     assert res2.outcome == "done", res2.outcome
+
+
+@pytest.mark.asyncio
+async def test_pause_all_cancels_an_in_flight_activation():
+    """pause_all stops the room now: an activation already in flight is cancelled at its
+    next turn boundary (so a pause during a cloud-fallback burst does not keep spending)."""
+    started = asyncio.Event()
+    proceed = asyncio.Event()
+
+    class GateFake(FakeProvider):
+        async def turn(self, req):
+            started.set()
+            await proceed.wait()
+            return ModelTurn(tool_calls=[ToolCall(id="c1", name="task_list", arguments={})])
+
+    cfg = default_config()
+    cfg.store_path = ":memory:"
+    cfg.sandbox = SandboxConfig(profile="none", timeout_seconds=10)
+    cfg.classifier = ClassifierConfig(enabled=False)
+    cfg.run.default_interval_seconds = 3600
+    for b in cfg.birds:
+        b.nudge = {}
+    r = Roost(cfg, fake=GateFake())
+    try:
+        task = asyncio.create_task(r.trigger_bird("wren", reason="nudge"))
+        await asyncio.wait_for(started.wait(), 5)
+        r.pause_all()
+        proceed.set()
+        res = await asyncio.wait_for(task, 5)
+        assert res.outcome == "cancelled", res.outcome
+        # a later activation of a paused-all room is not started at all
+        # (the scheduler honours paused_all; trigger_bird stays explicit)
+    finally:
+        await r.stop()

@@ -12,6 +12,15 @@
   per-activation bundle (volatile content after the shared prefix). Test:
   `test_roster_is_static_and_live_state_lives_in_the_bundle`.
 
+### Fixed — `pause_all` now cancels in-flight activations too
+
+- `pause_all` (`!pause`, `POST /api/pause`) only set the `paused_all` flag, so an
+  activation already running kept going — during the v15 relaunch outage the room
+  nudged into a dead primary, fell back to the metered cloud endpoint and ran 3
+  activations after the pause. It now also requests cancel for every bird's
+  in-flight activation (same as `pause_bird`), which stops at the next turn
+  boundary. Test: `test_pause_all_cancels_an_in_flight_activation`.
+
 ### Changed — message cleaner now collapses tandem loops and echoed sentences
 
 - `collapse_repeats` (applied to every bird post in `post_bird_message`) gains two

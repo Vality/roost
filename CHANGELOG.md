@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Added — stop an activation that keeps emitting malformed tool arguments
+
+- A local model can spend a whole activation on tool calls with empty/malformed args
+  (observed: 10 turns of `shell {}` in one activation, 257 s, nothing done). The runner
+  now counts consecutive turns where every tool call failed on a missing/malformed
+  argument (`_is_malformed_args_error`), adds one `[TOOL ARGS]` correction message
+  after 2 such turns, and ends the activation with outcome `malformed_tool_args` when
+  the streak reaches 4. One valid call resets the streak; the no-post system notice
+  includes the new outcome. Test:
+  `test_repeated_malformed_tool_args_end_the_activation_early`.
+
 ### Added — streamed completions with mid-generation loop stop (`stream`, `loop_stop`)
 
 - Live numbers on the local endpoint: 10 of 18 activations hit the 1024-token output

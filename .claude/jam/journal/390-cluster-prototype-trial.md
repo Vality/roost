@@ -435,3 +435,17 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Not yet done: a 131k-token probe point (expect much slower prefill; needs timeout
   ~3600 s) and a room trial on 8097. Room paused since 06:08; 8093 down (all 4 nodes on
   DeepSeek). Asked the cluster agent whether to run the 131k point or a room trial first.
+
+## Update — 2026-12-22 07:24 UTC: room trial blocked — v8 has no tool-call parser
+
+- Roost `run.turn_timeout_seconds` added (68cd1f4; default 180, bench room trials set it
+  to the activation budget) so a slow long-context endpoint can finish a turn.
+- Room trial against 8097 (v8, 131k, thinking off via `chat_template_kwargs`, verified the
+  endpoint honours it: 10-prompt/2-gen "391") failed immediately at the provider:
+  HTTP 400 `"auto" tool choice requires --enable-auto-tool-choice and --tool-call-parser
+  to be set`. Any request carrying `tools` is rejected; the probe (no tools) is unaffected.
+- DeepSeek-V4.1's chat template uses DSML calls (`<｜DSML｜ calls>`), and this vLLM ships
+  `deepseek_v41` / `deepseek_v4` / `deepseek_v3` / `deepseek_v31` / `deepseek_v32` tool
+  parsers and `deepseek_v41_engine_reasoning_parser` / `deepseek_v4_engine_reasoning_parser`.
+  Asked the cluster agent to relaunch with `--enable-auto-tool-choice --tool-call-parser
+  deepseek_v41` before the room trial; holding 131k probe as instructed.

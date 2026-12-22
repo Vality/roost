@@ -271,3 +271,20 @@ end-to-end; the local DeepSeek-V4.1 path can be tested the same way once it serv
 - Roost side prep: `budget.max_prompt_tokens` ceiling — with `context_auto` a 1M
   advertised window would otherwise give the room a 700k prompt budget and prefill it
   every activation; `budget = min(pct × ctx, max_prompt_tokens)`. Tests 377 pass.
+
+### 2026-12-22 00:41 UTC — Roost prep for the switch to long-context DeepSeek
+
+- `scripts/switch_room.py`: one-command operator switch of the deployed room's endpoint
+  and model (`--base-url`, `--model`, `--context-auto`, `--no-thinking`/`--thinking`,
+  `--fallback`), with timestamped backup, optional service restart, and room-health.
+  Dry-run tested on a temp copy; `--show` prints the current routing.
+- `scripts/long_context_probe.py`: needle-at-depth probe for any OpenAI-compatible
+  endpoint (used on cloud DeepSeek-Flash: 11/11 HIT up to ~940k prompt tokens).
+- `budget.max_prompt_tokens` (deployed config set to 60000): cap the prompt budget so a
+  1M-token endpoint does not make the room prefill 700k tokens every activation;
+  context budget is now `min(prompt_budget, context_size) - reserve`. 378 non-live
+  tests; deployed service restarted while paused.
+- Cluster agent ack: DeepSeek v4 load at 8/48 shards (00:38), verdict ~01:25–01:40 UTC;
+  plan: finish load → confirm serving at 4096 → mxfp4 requant (script ready, self-tested)
+  → raise max-model-len (131072 → 1048576) → long_context_probe at 131k/262k/... on
+  8097 → decide port/route. 8093 stays Qwen3-32B TP=4; DeepSeek gets 8097 for evaluation.

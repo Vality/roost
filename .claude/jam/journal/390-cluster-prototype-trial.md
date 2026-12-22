@@ -420,3 +420,18 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   21.4-67.3 s). Model id `/home/vality/models/DeepSeek-V4.1-Flash-1214-Uncensored-W4A16-mxfp4-engram`.
 - Next: cluster agent relaunches with `--max-model-len 131072`; then probe 32k/131k, then
   switch the room to 8097 via `scripts/switch_room.py` for a trial. Room paused meanwhile.
+
+## Update — 2026-12-22 07:16 UTC: v8 131k endpoint; 32k prompt probe 3/3 HIT
+
+- v8 on 8097: `--max-model-len 131072` (model dir mxfp4-engram from local NVMe, prefetch,
+  kernel patch, watchdog). Load 7m51s + ~3 min startup; max_model_len confirmed 131072;
+  KV 11,103,181 tok (84.7x at 131k/req), 20.76 GiB free after warmup, model 94.81/119 GiB;
+  44/40 smoke OK; no watchdog dumps at startup.
+- Probe (requested ctx 47500 → actual prompt ~31.9k tok, max_tokens 256): **3/3 HIT**
+  at depths 0.10/0.50/0.90; 474.4 s / 552.3 s / 497.7 s (finish=length, comp 256).
+  ~80 tok/s prefill at 32k vs ~370 tok/s at 7.4k; decode ~3.2 tok/s. The watchdog dumped
+  worker_0 + engine_0 stacks at 23:57:47 UTC ("feed timeout") during the first request;
+  the request still completed (the dump is the 90 s feed-timeout heuristic, not a hang).
+- Not yet done: a 131k-token probe point (expect much slower prefill; needs timeout
+  ~3600 s) and a room trial on 8097. Room paused since 06:08; 8093 down (all 4 nodes on
+  DeepSeek). Asked the cluster agent whether to run the 131k point or a room trial first.

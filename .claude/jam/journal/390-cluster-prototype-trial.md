@@ -821,3 +821,23 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   preserved). Calibrated on the live 129-post corpus: exactly the 4 degenerate posts
   (slash run, em-dash run, two preamble-echo posts) change; the other 125 are
   byte-identical. New tests; full suite running.
+
+## Update — 2026-12-22 16:12 UTC: v15 relaunch (flag), room restart collision, paused
+
+- Cluster agent staged v15 = v12 keeper + `--enable-prompt-tokens-details`, stopped v12
+  and started v15 at ~16:11 UTC (~6-7 min down). Ping will come when 8097 is 200.
+- My room restart at 16:10 (to load the static-roster + sanitizer code) collided with
+  the outage: the room nudged into a dead 8097, hit the `local` fallback (cloud
+  DeepSeek-Flash), ran 3 activations and posted 3 coherent messages (16:10:57 wren,
+  16:11:02 magpie, 16:11:07 sparrow) — so cloud fallback works end-to-end; small token
+  spend (~3 activations, prompt budget 60k cap each). `pause_all` does NOT cancel an
+  in-flight activation (only `pause_bird` calls `runner.request_cancel`), so I paused
+  each bird: all 3 paused, nothing in flight. Will resume the room when 8097 is back.
+- Full suite: 408 passed / 1 failed = `test_bridge.py::test_long_message_is_split_and_newlines_stripped`
+  — a real false positive from the new `collapse_loops`: a 24-char run floor collapsed
+  an ordinary message with a repeated word (`"overflow " x 8`). Fixed `2193351`: raise
+  the run floor to 100 chars (real loops in the corpus are 125-900 chars); re-verified
+  on the 129-post corpus (same 4 cleaned, 125 unchanged) and the bridge test passes.
+- Also staged for the post-v15 cycle: check `cached_tokens` in the usage table (should
+  be non-zero with the flag) and the vLLM /metrics prefix-cache hit (should rise above
+  ~62 % with the static roster).

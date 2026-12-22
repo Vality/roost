@@ -181,6 +181,8 @@ class ChannelConfigModel(BaseModel):
     name: str | None = None
     cwd: str | None = None
     description: str = ""
+    # optional workspace this channel's birds act in (see WorkspaceConfigModel)
+    workspace: str | None = None
 
     def display_name(self) -> str:
         return self.name or self.id
@@ -195,6 +197,8 @@ class BirdConfigModel(BaseModel):
     role: str = "member"
     prompt: str = ""
     channel: str = "general"
+    # optional workspace this bird acts in (overrides its channel's workspace)
+    workspace: str | None = None
     model: str | None = None
     thinking: str = "off"
     cwd: str | None = None
@@ -224,7 +228,7 @@ class BirdConfigModel(BaseModel):
         from .models import BirdConfig
         return BirdConfig(
             id=self.id, name=self.display_name(), role=self.role, prompt=self.prompt, os_user=self.os_user,
-            channel=self.channel, model=self.model, thinking=self.thinking, cwd=self.cwd,
+            channel=self.channel, workspace=self.workspace, model=self.model, thinking=self.thinking, cwd=self.cwd,
             tools=self.tools, skills=self.skills, mcp=self.mcp, permissions=self.permissions,
             enabled=self.enabled, nudge=self.nudge, max_output_tokens=self.max_output_tokens,
             temperature=self.temperature,
@@ -293,6 +297,42 @@ class ShiftConfig(BaseModel):
     start_hour: int | None = None
     # the UTC offset (hours, e.g. 1.0 for CET, -5.0 for EST) used for start_hour
     utc_offset_hours: float = 0.0
+
+    def display_name(self) -> str:
+        return self.name or self.id
+
+
+class WorkspaceConfigModel(BaseModel):
+    """A named project workspace: an isolated root plus its permissions and tools.
+
+    A bird (or channel) may name a workspace; its file and shell tools then resolve
+    paths and cwd against that workspace's root, its tool allowlist is intersected with
+    the bird's, and its permission defaults (e.g. `write_outside_cwd`) are applied.
+    Several workspaces let one roost work on multiple projects on the same host.
+    """
+
+    id: str
+    name: str | None = None
+    # filesystem root the workspace's tools are confined to (created if missing)
+    root: str
+    description: str = ""
+    # optional per-workspace tool allowlist (None -> the bird's own allowlist)
+    tools: list[str] | None = None
+    # permission overrides applied to birds acting in this workspace
+    permissions: dict[str, Any] = Field(default_factory=dict)
+    # sandbox profile override for shell commands in this workspace (None -> roost)
+    sandbox_profile: str | None = None
+    # environment variables exposed to shell commands in this workspace
+    env: dict[str, str] = Field(default_factory=dict)
+    # optional model route override for birds acting in this workspace
+    model: str | None = None
+
+    @field_validator("id")
+    @classmethod
+    def _id_ok(cls, v: str) -> str:
+        if not v or not all(c.isalnum() or c in "-_" for c in v):
+            raise ValueError("workspace id must be alphanumeric with - or _")
+        return v
 
     def display_name(self) -> str:
         return self.name or self.id
@@ -393,6 +433,7 @@ class RoostConfig(BaseModel):
     model_routes: dict[str, ModelRoute] = Field(default_factory=dict)
     channels: list[ChannelConfigModel] = Field(default_factory=list)
     birds: list[BirdConfigModel] = Field(default_factory=list)
+    workspaces: list[WorkspaceConfigModel] = Field(default_factory=list)
     humans: list[str] = Field(default_factory=lambda: ["operator"])
     budget: BudgetConfig = Field(default_factory=BudgetConfig)
     memory: MemoryConfig = Field(default_factory=MemoryConfig)
@@ -475,6 +516,14 @@ class RoostConfig(BaseModel):
     def channel_cwd(self, cid: str) -> str | None:
         c = self.channel(cid)
         return c.cwd if c else None
+
+    def workspace(self, wid: str | None) -> WorkspaceConfigModel | None:
+        if not wid:
+            return None
+        for w in self.workspaces:
+            if w.id == wid:
+                return w
+        return None
 
     def bird(self, bid: str) -> BirdConfigModel | None:
         for b in self.birds:
@@ -566,6 +615,9 @@ def config_from_dict(data: dict[str, Any], base_dir: Path | None = None) -> Roos
         for b in cfg.birds:
             if b.cwd and not b.cwd.startswith("/"):
                 b.cwd = str((base_dir / b.cwd).resolve())
+        for w in cfg.workspaces:
+            if w.root and not w.root.startswith("/"):
+                w.root = str((base_dir / w.root).resolve())
     # ensure the default channel exists and every bird's home channel exists
     ids = {c.id for c in cfg.channels}
     if "general" not in ids:

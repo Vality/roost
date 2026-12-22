@@ -676,8 +676,13 @@ class Roost:
         h = self.bird_health(bird_id)
         bcfg = self.cfg.bird(bird_id)
         model_ref, _, _, thinking = self.runner._model_for(bird_id)
+        ws_ref = bcfg.workspace if bcfg else None
+        if not ws_ref:
+            ch = self.cfg.channel(row["channel"])
+            ws_ref = getattr(ch, "workspace", None) if ch is not None else None
         return {"id": row["id"], "name": row["name"], "role": row["role"], "channel": row["channel"],
                 "model": model_ref, "thinking": thinking,
+                "workspace": ws_ref or None,
                 "enabled": bool(row["enabled"]), "paused": bool(row["paused"]),
                 "state": row["state"], "intent": row["intent"],
                 "last_active_at": row["last_active_at"], "turn_count": row["turn_count"],
@@ -689,6 +694,20 @@ class Roost:
 
     def list_birds(self) -> list[dict[str, Any]]:
         return [self.bird_info(r["id"]) for r in self.store.list_bird_rows()]
+
+    def workspace_info(self, wid: str) -> dict[str, Any]:
+        ws = self.cfg.workspace(wid)
+        if ws is None:
+            return {}
+        return {"id": ws.id, "name": ws.display_name(), "root": ws.root,
+                "description": ws.description, "tools": ws.tools,
+                "permissions": dict(ws.permissions or {}),
+                "sandbox_profile": ws.sandbox_profile, "model": ws.model,
+                "env": sorted((ws.env or {}).keys()),
+                "birds": [b["id"] for b in self.list_birds() if b.get("workspace") == ws.id]}
+
+    def list_workspaces(self) -> list[dict[str, Any]]:
+        return [self.workspace_info(w.id) for w in self.cfg.workspaces]
 
     def room_info(self) -> dict[str, Any]:
         return {
@@ -709,7 +728,9 @@ class Roost:
             "context_detect": getattr(self, "_context_detect", None),
             "humans": self.cfg.humans,
             "channels": [{"id": c.id, "name": c.display_name(), "cwd": c.cwd,
-                          "description": c.description} for c in self.cfg.channels],
+                          "description": c.description, "workspace": c.workspace}
+                         for c in self.cfg.channels],
+            "workspaces": self.list_workspaces(),
             "birds": self.list_birds(),
             "counts": {"messages": self.store.count_messages(),
                        "memories": len(self.store.list_memories()),

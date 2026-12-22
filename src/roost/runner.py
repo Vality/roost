@@ -142,7 +142,16 @@ class AgentRunner:
     def _model_for(self, bird_id: str) -> tuple[str, int, float | None, str]:
         """Return (model_ref, max_output_tokens, temperature, thinking) for a bird."""
         b = self.cfg.bird(bird_id)
-        model = (b.model if b and b.model else None) or self.cfg.default_model
+        model = (b.model if b and b.model else None)
+        if not model:
+            # a workspace may pin the model route its birds use
+            ws = self.cfg.workspace(getattr(b, "workspace", None)) if b else None
+            if ws is None and b is not None:
+                ch = self.cfg.channel(b.channel)
+                if ch is not None and ch.workspace:
+                    ws = self.cfg.workspace(ch.workspace)
+            model = ws.model if (ws is not None and ws.model) else None
+        model = model or self.cfg.default_model
         prov, _ = self.cfg.route(model)
         mout = (b.max_output_tokens if b and b.max_output_tokens else None) or prov.max_output_tokens
         temp = b.temperature if b else None
@@ -246,7 +255,13 @@ class AgentRunner:
         run_cfg = self.cfg.run
         model_ref, max_out, temp, thinking = self._model_for(bird_id)
 
-        tool_specs = self.tools.specs_for(bcfg.tools if bcfg else ["*"])
+        ws = self.cfg.workspace(getattr(bcfg, "workspace", None)) if bcfg else None
+        if ws is None and bcfg is not None:
+            ch = self.cfg.channel(bcfg.channel)
+            if ch is not None and ch.workspace:
+                ws = self.cfg.workspace(ch.workspace)
+        tool_specs = self.tools.specs_for(bcfg.tools if bcfg else ["*"],
+                                          workspace_tools=(ws.tools if ws is not None else None))
         schema_tokens = count_tokens(json.dumps([
             {"name": t.name, "description": t.description, "parameters": t.parameters or {}}
             for t in tool_specs])) if tool_specs else 0

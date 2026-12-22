@@ -67,8 +67,8 @@ CAP_MIN_ROLE = {
 
 # commands a member may run (non-destructive, read-mostly)
 MEMBER_COMMANDS = {
-    "help", "about", "birds", "status", "task", "tasks", "summary", "whoami", "login",
-    "logout", "shift",  # `!shift vote` is member-level; other subcommands are checked in-handler
+    "help", "about", "birds", "workspace", "status", "task", "tasks", "summary", "whoami",
+    "login", "logout", "shift",  # `!shift vote` is member-level; other subcommands are checked in-handler
 }
 # commands that need operator+
 OPERATOR_COMMANDS = {"pause", "resume", "trigger", "mission", "mode", "remember", "note",

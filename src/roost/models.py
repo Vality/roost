@@ -146,6 +146,7 @@ class BirdConfig:
     prompt: str
     os_user: str | None = None
     channel: str = "general"
+    workspace: str | None = None  # optional workspace id (see config.workspaces)
     model: str | None = None  # None -> room default
     thinking: str = "off"
     cwd: str | None = None

@@ -795,7 +795,19 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
     @app.get("/api/channels", dependencies=[Depends(check_token)])
     async def channels() -> dict[str, Any]:
         return {"channels": [{"id": c.id, "name": c.display_name(), "cwd": c.cwd,
-                              "description": c.description} for c in roost.cfg.channels]}
+                              "description": c.description, "workspace": c.workspace}
+                             for c in roost.cfg.channels]}
+
+    @app.get("/api/workspaces", dependencies=[Depends(check_token)])
+    async def workspaces() -> dict[str, Any]:
+        return {"workspaces": roost.list_workspaces()}
+
+    @app.get("/api/workspaces/{workspace_id}", dependencies=[Depends(check_token)])
+    async def workspace(workspace_id: str) -> dict[str, Any]:
+        info = roost.workspace_info(workspace_id)
+        if not info:
+            raise HTTPException(404, f"no workspace {workspace_id!r}")
+        return info
 
     # --- summaries ---------------------------------------------------------------------
 

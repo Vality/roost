@@ -2,7 +2,25 @@
 
 ## [Unreleased]
 
-_Nothing yet._
+### Added — agent workspaces: isolated project roots with per-workspace tools and permissions
+
+- A roost can now run several projects side by side on one host. A new top-level
+  `workspaces:` list names each workspace (`id`, `root`, optional `name`, `description`,
+  `tools`, `permissions`, `sandbox_profile`, `env`, `model`). A bird names one via
+  `workspace:` on the bird or on its channel (bird wins). Relative file paths and shell
+  commands resolve against the workspace `root`; the file tools refuse paths outside it
+  unless the effective `read_outside_cwd`/`write_outside_cwd` permission allows them; the
+  workspace tool allowlist is intersected with the bird's both in the catalogue offered
+  to the model and in the executor; permission keys override the bird's; `env` is merged
+  into shell/bgtask; `sandbox_profile` overrides the sandbox profile; `model` pins the
+  model route. An unknown workspace id is ignored rather than fatal.
+- Surfaces: `roost workspace list|show <id>|add <id> <root> …|remove <id>` (edits
+  `roost.yaml`, validates first, backs it up), `!workspace [show <id>]` chat command,
+  `GET /api/workspaces` and `GET /api/workspaces/{id}`; `/api/roost` and bird info now
+  include `workspace` and channel info includes `workspace`; `/api/channels` too.
+- Tests: `tests/test_workspaces.py` (config parsing/validation, cross-workspace
+  isolation, tool/perm/env/model overrides, channel inheritance, command, API, CLI,
+  runner tool-catalogue filtering).
 
 ## [0.9.7] — 2026-12-22
 

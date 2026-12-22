@@ -198,27 +198,19 @@ final text/quality pass toward 1.0.
 
 ### Owner-directed additions (buffer, 2026-12-22)
 
-- [ ] **Agent workspaces — multiple isolated projects on one host** (extension of the
-      tool / remote-access / machine-use work). Give the roost a first-class **workspace**
-      concept so several projects can run side by side, each with its own isolation,
-      permissions, content and tool set:
-      - a workspace is a named root (a directory, a bwrap/nspawn container, or a remote
-        host reachable via the SSH-borrow path) plus a configuration: filesystem root
-        and bind mounts, sandbox profile / network access, per-workspace tool allowlist,
-        secrets/env, and optionally its own model route or budget;
-      - channels and birds bind to a workspace (a bird's shell/file tools resolve paths,
-        cwd and permissions against its workspace instead of a single global
-        `sandbox.workdir_root` / channel `cwd`); a bird can belong to several workspaces
-        and switch context explicitly rather than by path guessing;
-      - the classifier, permissions and approval gates apply per workspace (write
-        outside the workspace root is denied; the workspace declares what it may touch);
-      - operator surface: `roost workspace list|add|show|remove`, `/api/workspaces`, a
-        Paseo plugin panel, and a `/workspace` chat command; the room shows which
-        workspace a bird is acting in;
-      - tests: two workspaces with different roots/tools on one host do not see each
-        other's files, a tool call is denied outside the active workspace, switching
-        workspaces changes the effective cwd/permissions;
-      - design questions to settle first: is a workspace a property of the bird, the
-        channel, or a first-class entity both reference; container lifecycle (start on
-        demand, idle timeout); how much isolation is required (path confinement vs
-        namespace/container boundary); secrets scoping per workspace.
+- [x] **Agent workspaces — multiple isolated projects on one host** (extension of the
+      tool / remote-access / machine-use work). **v1 shipped 2026-12-22:**
+      `workspaces:` config list (`id`, `root`, `name`, `description`, `tools`,
+      `permissions`, `sandbox_profile`, `env`, `model`); birds and channels bind by
+      `workspace:` (bird wins); cwd order bird `cwd` → workspace root → channel `cwd` →
+      sandbox root; file tools confined to the workspace root unless the effective
+      read/write_outside_cwd allows; tool allowlist intersected with the bird's in the
+      catalogue and executor; permission keys override the bird's; env merged into
+      shell/bgtask; workspace sandbox profile override; model route override; unknown
+      workspace ids ignored. Surfaces: `roost workspace list|show|add|remove`,
+      `!workspace [show <id>]`, `GET /api/workspaces[/{id}]`, workspace fields in
+      `/api/roost`, `/api/channels`, bird info. Tests: `tests/test_workspaces.py`.
+      Still open (follow-ups): remote-host / SSH-borrow workspaces, a Paseo plugin
+      workspace panel, per-workspace secrets scoping (env values are plain in yaml),
+      container lifecycle (on-demand start/idle stop), multi-workspace membership with
+      explicit per-turn switching (v1: one active workspace per bird, via bird or channel).

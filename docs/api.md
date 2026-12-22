@@ -92,7 +92,9 @@ mcp, tools`.
 | POST | `/api/command` | body `{"text": "!pause wren", "channel"?, "author"?}` → `{"reply"}` |
 | GET/POST | `/api/mission` | get / set (`{"text"}`) |
 | GET/POST | `/api/mode` | get / set (`{"mode"}`; 400 for an unknown mode) |
-| GET | `/api/channels` | branches (id, name, cwd, description) |
+| GET | `/api/channels` | branches (id, name, cwd, description, workspace) |
+| GET | `/api/workspaces` | `{"workspaces": [workspace info]}` — id, name, root, description, tools, permissions, sandbox_profile, model, env (key names only), birds |
+| GET | `/api/workspaces/{id}` | one workspace; 404 if unknown |
 | POST | `/api/pause` / `/api/resume` | pause / resume all birds |
 
 ## Summaries, memory, classifier

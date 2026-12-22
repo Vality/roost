@@ -43,6 +43,7 @@ HELP_TEXT = """Roost commands:
 - `!note <bird> <text>` — add a note to a bird's notebook
 - `!clear <bird>` — reset a bird's local history and degeneration score
 - `!birds` — list the birds and their roles
+- `!workspace [show <id>]` — list the workspaces (isolated project roots, tools, permissions) and their birds
 - `!mcp [tools <server> [refresh]]` — list MCP servers and their state, or one server's tools
 - `!skills [rescan]` — list the skills available (optionally re-reading the skills dirs)
 - `!about` — what the roost is
@@ -260,6 +261,44 @@ class CommandHandler:
         lines = [f"- {s.name}: {s.description}" + (f" [{', '.join(s.tags)}]" if s.tags else "")
                  for s in skills]
         return f"Skills ({len(skills)}):\n" + "\n".join(lines)
+
+    async def cmd_workspace(self, rest: str, **kw) -> str:
+        """`!workspace` — list workspaces and the birds assigned to them;
+        `!workspace show <id>` — details for one workspace."""
+        parts = (rest or "").split(None, 1)
+        sub = parts[0].lower() if parts else ""
+        if sub in ("show", "info") and len(parts) > 1:
+            wid = parts[1].strip()
+            info = self.roost.workspace_info(wid)
+            if not info:
+                return f"No workspace `{wid}`."
+            lines = [f"Workspace `{info['id']}` — {info['name']}",
+                     f"  root: {info['root'] or '(none)'}"]
+            if info["description"]:
+                lines.append(f"  description: {info['description']}")
+            lines.append(f"  tools: {', '.join(info['tools']) if info['tools'] else 'bird default'}")
+            if info["permissions"]:
+                lines.append("  permissions: " + ", ".join(
+                    f"{k}={v}" for k, v in sorted(info["permissions"].items())))
+            if info["sandbox_profile"]:
+                lines.append(f"  sandbox_profile: {info['sandbox_profile']}")
+            if info["model"]:
+                lines.append(f"  model: {info['model']}")
+            if info["env"]:
+                lines.append(f"  env: {', '.join(info['env'])}")
+            lines.append(f"  birds: {', '.join(info['birds']) or '(none)'}")
+            return "\n".join(lines)
+        wss = self.roost.list_workspaces()
+        if not wss:
+            return ("No workspaces configured. Add a `workspaces:` list to roost.yaml "
+                    "(id, root, optional tools/permissions/env/model) and name one on a bird "
+                    "or channel with `workspace: <id>`.")
+        lines = []
+        for w in wss:
+            birds = ", ".join(w["birds"]) or "—"
+            lines.append(f"- `{w['id']}` — {w['name']} ({w['root'] or 'no root'}) "
+                         f"birds: {birds}")
+        return f"Workspaces ({len(wss)}):\n" + "\n".join(lines)
 
     async def cmd_birds(self, rest: str, **kw) -> str:
         rows = self.roost.store.list_bird_rows()

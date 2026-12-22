@@ -940,3 +940,27 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   16:50 UTC) now parses to empty via `_TAG_ONLY_RE` in the same path as junk markup.
 - Room restarted 16:58:38 UTC to load both (all idle) -> another cycle started
   immediately; will report.
+
+## Update — 2026-12-22 17:06 UTC: fake tool-call envelope recovery + fragment drop (d9183c7)
+
+- Cycle 5 (restart 16:58:38 on the widened sanitizer): wren done 2 turns/0 tools/54.1 s
+  (0.075); sparrow done 1/0/210.7 s (0.075); magpie yielded 8/6/248.9 s (0.075).
+  Usage cached: wren 13,184/17,399 = 76 %, sparrow 4,608/9,028 = 51 %, magpie
+  69,120/74,275 = 93 %. 0 errors, 0 fallbacks. Cluster: 69 chat reqs total on v15.
+- New leak shapes in the posts:
+  - wren 123 chars: a malformed non-DSML tool-call envelope as *content* —
+    `<shell_call>\n<param_name="command" string="true">ls /work | head -n; ls /work</param>
+    \n</tool_call>\n</function></shell_call>`;
+  - sparrow 456 chars: coherent head then a bare `<` and `<shell>` mid-post plus a
+    degenerate tail.
+- Fix `d9183c7`:
+  - providers: `_take_fake_calls` recovers a complete `<name_call>` block with one
+    `<param_name="key" …>value</param>` into a real tool call (shell {command: …}) and
+    strips the markup; an unclosed envelope becomes a no-arg call and is stripped;
+    stray call-tail closing tags are removed. parse_response now triggers on `_call>`/
+    `</param>`/`</function>` too.
+  - health: `drop_repetitive_sentences` also drops a short (<=24 char) standalone
+    opening-tag fragment or markup-punctuation-only segment mid-post (never closing
+    tags).
+  - Verified on the 144-post live corpus: only degenerate posts change. Tests added.
+- Room restarted 17:05:21 UTC to load it (all idle) -> another cycle started.

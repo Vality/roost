@@ -760,3 +760,19 @@ def test_openai_drops_a_message_that_is_only_junk_markup():
     ok = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
         "content": "a < b and c > d"}}]})
     assert ok.text == "a < b and c > d"
+
+
+def test_openai_drops_a_message_that_is_only_a_leaked_tag_fragment():
+    """DeepSeek-V4.1 emitted a bare `<shell">` as a whole post (live room 16:50 UTC).
+    A message that is nothing but one tag fragment is a broken emission, not prose."""
+    prov = OpenAIProvider(ProviderConfig(kind="openai", base_url="http://x", api_key="k"))
+    for frag in ('<shell">', "<shell>", "<bird>", "<Name>"):
+        t = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
+            "content": frag}}]})
+        assert t.text == "", (frag, t.text)
+    # prose that mentions a tag, or a short comparison, is not dropped
+    for ok in ("a normal sentence about <shell> tags", "x < y and y > z",
+               "Use <div> and </div> tags in HTML."):
+        t = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
+            "content": ok}}]})
+        assert t.text == ok, (ok, t.text)

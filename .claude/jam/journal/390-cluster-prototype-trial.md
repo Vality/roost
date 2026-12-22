@@ -693,3 +693,18 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   (uncensored W4A16 + thinking off). Not worse than temp 0.6 (2 posts vs 1).
 - Next: point the deployed room at 8097 (already set) with model-card sampling,
   un-pause and let it run on the keeper; cluster agent free for its seq sweep / 131k probe.
+
+## Update — 2026-12-22 12:51 UTC: deployed room live on the v12 keeper (model-card sampling)
+
+- Deployed config (`~/.config/roost/roost.yaml`): node provider at 8097, primary model
+  `.../DeepSeek-V4.1-Flash-1214-Uncensored-W4A16-mxfp4-engram`, context_auto (131072),
+  extra_body chat_template_kwargs.enable_thinking=false + temperature 0.8, top_p 0.95,
+  top_k 20, repetition_penalty 1.05; request_timeout 900; run activation_seconds 900,
+  turn_timeout_seconds 600, max_turns_per_activation 10; budget max_prompt_tokens 60000.
+- Room resumed 12:43:58 UTC. First activations: wren 16,767 prompt/66 comp/75 s yielded;
+  sparrow 17,493/159/91 s yielded; magpie posted at 12:47:43 (post degenerates:
+  "…name a builder, a scout and a critic…"); turns_by_provider {node: 5}, 0 fallbacks,
+  health ok. Cluster agent holding its sweep/131k probe while the room is live and
+  monitoring memory/watchdog on all 4 nodes.
+- So the room now runs end-to-end on the local long-context endpoint with the keeper;
+  post quality still shows model-side degeneration (all sampling tried: 0.6, 0.8 + top_k).

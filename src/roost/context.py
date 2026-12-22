@@ -432,7 +432,12 @@ class ContextBuilder:
         cfg_bird = self.cfg.bird(bird_id)
         channel = cfg_bird.channel if cfg_bird else "general"
         model_ref = cfg_bird.model if cfg_bird else None
-        budget = max(0, self.cfg.budget_tokens_for(model_ref) - max(0, int(reserve_tokens)))
+        # The prompt must fit both the configured budget (which may be capped by
+        # budget.max_prompt_tokens on a 1M-token endpoint) and the endpoint window,
+        # after reserving room for the tool schema and the reply.
+        cap = min(max(0, self.cfg.budget_tokens_for(model_ref)),
+                  max(0, self.cfg.context_size_for(model_ref)))
+        budget = max(0, cap - max(0, int(reserve_tokens)))
         b = self.cfg.budget
 
         system = self.static_system(bird_id)

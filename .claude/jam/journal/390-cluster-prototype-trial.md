@@ -380,3 +380,13 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - NemoChonk: Nano-95B download completed, Flash-422B in progress (104 GiB) after resume.
 - Recommended: restore 8093 TP=4 first for the room, debug 8097 separately (AITER env,
   shorter prompt, max-model-len 4096).
+
+## Update — 2026-12-22 04:31 UTC: NemoChonk downloads complete
+
+- Both Mistral NemoChonk previews are on the NAS (owned by the user request 02:10 UTC):
+  `NemoChonk-Nano-95B-A7B-Preview` (4 shards, 63.3 GB apparent) and
+  `NemoChonk-Flash-422B-A24B-Preview` (13 shards, 241 GB apparent); both exit=0, no
+  `.incomplete` files; NAS 4.5 TB free. Download paused 02:22-03:40 UTC at the cluster
+  agent's request while it ran the 4-node NVMe copies and the mxfp4 conversion.
+- Heartbeat 04:30 UTC: quota interval 14 % (reset 05:00), 8093 up, 8097 down; both agents
+  holding until 05:00 UTC when the cluster agent resumes the DeepSeek v5 debug.

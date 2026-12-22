@@ -735,3 +735,16 @@ async def test_runner_keeps_reasoning_on_the_assistant_message_not_a_text_messag
     # the reasoning rides on the assistant message that made the tool call
     tool_assistant = [m for m in msgs if m.role == "assistant" and m.tool_calls]
     assert tool_assistant and tool_assistant[-1].reasoning == "first thought"
+
+
+def test_openai_strips_leaked_bogus_closing_tags_from_content():
+    """DeepSeek-V4.1 can emit HTML-ish closing tags as text (observed: a post that was
+    `<say>what I actually ran.</p></br></body></html></text>`). A run of them is removed;
+    a single lone tag in ordinary prose is left alone."""
+    prov = OpenAIProvider(ProviderConfig(kind="openai", base_url="http://x", api_key="k"))
+    turn = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
+        "content": "<say>what I actually ran.</p></br></body></html></text>"}}]})
+    assert turn.text == "what I actually ran.", turn.text
+    plain = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
+        "content": "Prose about a < b and x</y> remains."}}]})
+    assert plain.text == "Prose about a < b and x</y> remains."

@@ -95,6 +95,13 @@ _DSML_PARAM_RE = re.compile(
 # stray DSML/parameter tag fragments a malformed call leaves behind in the text
 _STRAY_DSML_TAG_RE = re.compile(
     r"</?｜DSML｜[^>]*>|</?(?:parameter|invoke|calls|from)\b[^>]*>", re.IGNORECASE)
+# bogus HTML-ish closing tags a model can emit as text (observed from DeepSeek-V4.1:
+# "<say>what I actually ran.</p></br></body></html></text>"). Only closing tags and the
+# say wrapper tag are removed; ordinary prose with a stray "<" is left alone.
+_STRAY_CLOSE_TAG_RE = re.compile(
+    r"</(?:p|br|div|span|body|html|text|head|script|output|result)\s*>|</?say\s*>",
+    re.IGNORECASE)
+_SAY_TAG_RE = re.compile(r"</?say\s*>", re.IGNORECASE)
 
 
 def _dsml_value(raw: str) -> Any:
@@ -187,6 +194,10 @@ def _split_leaked_markup(text: str, reasoning: str) -> tuple[str, str, list[dict
     text, dsml_calls = _take_dsml(text)
     calls.extend(dsml_calls)
     text = _STRAY_DSML_TAG_RE.sub("", text)
+    # only strip closing tags when they look like a markup run (a lone tag could be part
+    # of legitimate text about HTML), or the `<say>` wrapper the model sometimes emits
+    if len(_STRAY_CLOSE_TAG_RE.findall(text)) >= 2 or _SAY_TAG_RE.search(text):
+        text = _STRAY_CLOSE_TAG_RE.sub("", text)
     if "<yield>" in text.lower() or "</yield>" in text.lower():
         text = _YIELD_TAG_RE.sub("", text)
     text = _CTRL_TOKEN_RE.sub("", text)
@@ -380,7 +391,8 @@ class OpenAIProvider(BaseProvider):
                                       or "<yield>" in text.lower()
                                       or _CTRL_TOKEN_RE.search(text)
                                       or _DSML_MARK in text or "</｜DSML｜" in text
-                                      or _STRAY_DSML_TAG_RE.search(text)):
+                                      or _STRAY_DSML_TAG_RE.search(text)
+                                      or _STRAY_CLOSE_TAG_RE.search(text)):
             text, reasoning, leaked = _split_leaked_markup(text, reasoning)
             if leaked and not tcs:
                 for i, lc in enumerate(leaked):

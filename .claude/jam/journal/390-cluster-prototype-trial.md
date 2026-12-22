@@ -784,3 +784,10 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Deployed room: still on keeper v12 (8097), healthy, last cycle 15:06-15:08 UTC
   (3 birds idle, error_count 0); no restart yet — will restart after the full suite
   passes so the live service picks up the new code.
+- Full suite: **407 passed** (8 warnings, 454.9 s) including the 8 new workspace tests;
+  ruff clean; plugin typecheck clean. Deployed room restarted 15:22 UTC (all birds idle
+  beforehand) -> active, healthy, `/api/workspaces` returns `{"workspaces": []}`,
+  `/api/roost` exposes `workspaces` and per-bird `workspace`; 0 errors in the log.
+- Paseo plugin: added a Workspaces tab (+ `ws <id>` on bird cards, `roost.workspaces`
+  RPC), committed `f5b6566` + docs `424faf8`; not installed into Paseo itself (the
+  plugin was not previously installed in `~/.paseo/plugins` — left for the operator).

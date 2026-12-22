@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -508,10 +509,30 @@ async def _tool_web_fetch(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     return ToolResult(ok=True, content=text or "(empty page)", data={"url": url})
 
 
+#: a shell command that is not a command at all: leaked tool-call markup (a closing
+#: tag, DSML token), or the JSON argument object emitted as the command string
+#: (observed from DeepSeek-V4.1: `ls /</ ;</`, `{"command": "ls /work`,
+#: `ls /work/work</work>ls -la /work`). Such a command is a malformed emission; it
+#: is refused with the same "needs `command`" shape so the runner's malformed-args
+#: guard counts it instead of running shell noise.
+_GARBLED_SHELL_RE = re.compile(
+    r"｜\s*DSML\s*｜|<｜|</|^\s*\{\s*\"(?:command|text|path|content)\"",
+    re.IGNORECASE)
+
+
+def _garbled_shell_command(cmd: str) -> bool:
+    return bool(_GARBLED_SHELL_RE.search(cmd))
+
+
 async def _tool_shell(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     cmd = str(args.get("command", "")).strip()
     if not cmd:
         return ToolResult(ok=False, error="shell needs `command`")
+    if _garbled_shell_command(cmd):
+        return ToolResult(ok=False, error=(
+            "shell needs `command` — the command text contains leaked markup or a JSON "
+            "wrapper (e.g. `</shell>`, `<｜DSML｜`, `{\"command\": …`); send the plain "
+            "shell command as a single string"))
     sb = ctx.sandbox()
     if sb is None:
         return ToolResult(ok=False, error="sandbox is not configured")

@@ -350,9 +350,12 @@ class AgentRunner:
         max_calls = run_cfg.max_tool_calls_per_activation
         # a local model can get stuck emitting tool calls with malformed arguments
         # (observed: ten turns of `shell {}` in one activation, burning 257 s and the
-        # whole turn budget with nothing done). Count consecutive turns whose every
-        # tool call failed on a missing/malformed argument; nudge once, then stop.
-        malformed_streak = 0
+        # whole turn budget with nothing done). Count turns whose every tool call
+        # failed on a missing/malformed/garbled argument; nudge once, then stop. The
+        # total counts across the activation (not just consecutive turns): observed
+        # 21:26 UTC — bad calls interleaved with a valid `echo` reset a strict streak
+        # and the activation ran to the 10-turn cap (562 s).
+        malformed_total = 0
         malformed_nudged = False
         # owner directive: think blocks are passed through to the client only when the
         # bird has thinking enabled; the full reasoning text always goes to the event log.
@@ -538,21 +541,19 @@ class AgentRunner:
                 messages.append(ChatMessage(role="tool", content=payload, tool_call_id=tc.id,
                                             name=tc.name))
             if turn_had_malformed:
-                malformed_streak += 1
-            else:
-                malformed_streak = 0
-            if malformed_streak >= 2 and malformed_streak <= 3 and not malformed_nudged:
-                # the model is emitting tool calls with malformed/empty arguments every
-                # turn (e.g. `shell {}`): give it one explicit correction ...
+                malformed_total += 1
+            if 2 <= malformed_total <= 3 and not malformed_nudged:
+                # the model is emitting tool calls with malformed/empty arguments
+                # (e.g. `shell {}`): give it one explicit correction ...
                 malformed_nudged = True
-                await self._emit_activity("malformed_args", bird_id, streak=malformed_streak)
+                await self._emit_activity("malformed_args", bird_id, streak=malformed_total)
                 messages.append(ChatMessage(role="user", content=(
                     "[TOOL ARGS] Your last tool calls had missing or malformed arguments "
                     "(e.g. `shell` with an empty `{}` or a wrong key). Each tool needs its "
                     "required argument — `shell` needs `{\"command\": \"...\"}`. Retry ONCE "
                     "with valid arguments; if you cannot, post a one-line note with `say` "
                     "and end the activation.")))
-            elif malformed_streak >= 4:
+            elif malformed_total >= 4:
                 # ... and if it keeps doing it, stop the activation instead of burning
                 # the whole turn/time budget on identical invalid calls
                 res.outcome = "malformed_tool_args"

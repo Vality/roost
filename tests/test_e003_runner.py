@@ -958,6 +958,48 @@ async def test_repeated_malformed_tool_args_end_the_activation_early():
         await r2.stop()
     assert res2.outcome == "done", res2.outcome
 
+    # malformed turns interleaved with valid calls still count toward the guard:
+    # observed 21:26 UTC — `ls /</ ;</` + a broken JSON command + valid `echo` calls
+    # reset a strict streak and ran the activation to the 10-turn cap (562 s).
+    class InterleavedFake(FakeProvider):
+        def __init__(self):
+            super().__init__()
+            self.n = 0
+
+        async def turn(self, req):
+            self.n += 1
+            if self.n % 2 == 0:
+                return ModelTurn(tool_calls=[ToolCall(id=f"ok{self.n}", name="shell",
+                                                      arguments={"command": "echo ok"})])
+            return ModelTurn(tool_calls=[ToolCall(id=f"bad{self.n}", name="shell",
+                                                  arguments={"command": "ls /</ ;</"})])
+
+    r3 = Roost(cfg.model_copy(deep=True), fake=InterleavedFake())
+    try:
+        res3 = await r3.trigger_bird("wren", reason="nudge")
+    finally:
+        await r3.stop()
+    assert res3.outcome == "malformed_tool_args", res3.outcome
+    assert res3.turns == 7, res3.turns    # malformed turns 1,3,5,7 -> stop on the 4th
+
+
+def test_garbled_shell_commands_are_refused_as_malformed_args():
+    """A shell command that is leaked markup (`ls /</ ;</`, `</shell>`), a DSML token
+    or a JSON wrapper (`{"command": …`) is refused with the `shell needs` error shape
+    instead of being run; normal shell commands (pipes, redirects, quotes) pass."""
+    from roost.tools import _garbled_shell_command
+
+    for bad in ("ls /</ ;</", "ls /work/work</work>ls -la /work", "pwd; ls -la; echo \"---\"; ls</shell>",
+                "\n<｜DSML｜ parameter name\" string=\"true\">\n", '{"command": "ls /work',
+                '{"command": "echo ok</｜DSML｜>\\n', "ls -la /work 2>/dev/null; echo; ls /work 2>/devl</code> ; :::"):
+        assert _garbled_shell_command(bad), bad
+    for good in ("ls -la /work 2>/dev/null | head -n 30; echo ---",
+                 "cd /work && pwd; ls -la; echo \"---\"; ls tests",
+                 "grep -rn 'engine-play' /work 2>/dev/null | head -20",
+                 "python3 - <<'PY'\nprint(1 < 2)\nPY",
+                 "cd /work && cat README.md | wc -l"):
+        assert not _garbled_shell_command(good), good
+
 
 def test_drop_tool_markup_fragments_cleans_only_marked_messages():
     """Posts carrying leaked tool-call markup lose their markup-fragment segments

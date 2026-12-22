@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Fixed — malformed tool args: garbled shell commands count, and a total counter stops the loop
+
+- New shape: DeepSeek-V4.1 emits shell commands that are leaked markup or a JSON wrapper
+  (`ls /</ ;</`, `pwd; ls -la; echo "---"; ls</shell>`, `{"command": "ls /work`). The
+  shell tool now refuses a command containing a `</` fragment, a DSML token or a
+  leading `{"command": …` wrapper with the same `shell needs command` error shape,
+  so the malformed-args guard counts it and the command is not run. Calibrated on all
+  738 logged shell commands: 25 flagged (all garbled), 0 clean commands flagged.
+- The guard's malformed counter now totals across the activation instead of a strict
+  streak: observed 21:26 UTC a sparrow activation interleaved bad commands with valid
+  `echo` calls (resetting the streak) and ran to the 10-turn cap (562 s). Nudge once at
+  2–3, stop with outcome `malformed_tool_args` at 4. Tests:
+  `test_garbled_shell_commands_are_refused_as_malformed_args`,
+  `test_repeated_malformed_tool_args_end_the_activation_early` (interleaved case).
+
 ### Fixed — drop short sentence echoes contained in an earlier sentence
 
 - `dedupe_sentences` uses symmetric Jaccard, so a short sentence repeating part of a

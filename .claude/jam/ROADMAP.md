@@ -195,3 +195,30 @@ final text/quality pass toward 1.0.
   `CHANGELOG.md`/`CREDITS.md` includes), GitHub Pages workflow
   (`.github/workflows/docs.yml`), `docs` extra, `tests/test_docs_site.py` (8 tests,
   incl. a strict build). Untagged (working state after v0.9.0).
+
+### Owner-directed additions (buffer, 2026-12-22)
+
+- [ ] **Agent workspaces — multiple isolated projects on one host** (extension of the
+      tool / remote-access / machine-use work). Give the roost a first-class **workspace**
+      concept so several projects can run side by side, each with its own isolation,
+      permissions, content and tool set:
+      - a workspace is a named root (a directory, a bwrap/nspawn container, or a remote
+        host reachable via the SSH-borrow path) plus a configuration: filesystem root
+        and bind mounts, sandbox profile / network access, per-workspace tool allowlist,
+        secrets/env, and optionally its own model route or budget;
+      - channels and birds bind to a workspace (a bird's shell/file tools resolve paths,
+        cwd and permissions against its workspace instead of a single global
+        `sandbox.workdir_root` / channel `cwd`); a bird can belong to several workspaces
+        and switch context explicitly rather than by path guessing;
+      - the classifier, permissions and approval gates apply per workspace (write
+        outside the workspace root is denied; the workspace declares what it may touch);
+      - operator surface: `roost workspace list|add|show|remove`, `/api/workspaces`, a
+        Paseo plugin panel, and a `/workspace` chat command; the room shows which
+        workspace a bird is acting in;
+      - tests: two workspaces with different roots/tools on one host do not see each
+        other's files, a tool call is denied outside the active workspace, switching
+        workspaces changes the effective cwd/permissions;
+      - design questions to settle first: is a workspace a property of the bird, the
+        channel, or a first-class entity both reference; container lifecycle (start on
+        demand, idle timeout); how much isolation is required (path confinement vs
+        namespace/container boundary); secrets scoping per workspace.

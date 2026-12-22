@@ -361,3 +361,22 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   row (dedup+sort ids) into the staging buffer + H2D, modeled on
   `Qwen4ExpPLEDiskOffloadEmbedding`. Will be written after the mxfp4 retry is up and
   compared with the same probe + long_context numbers.
+
+## Update — 2026-12-22 03:55 UTC: DeepSeek v5 served, then crashed on first probe prefill
+
+- v5 load from local NVMe + mxfp4 engram + MAX_LOGITS_MB=128 worked: 6.8 min load
+  (prefetch 108 s), health 200, max_model_len 131072, KV 11.1M tokens (84.7x at 131k),
+  ~20.8 GiB free after warmup, first generation coherent. Engram tables 2 x 12.16 GiB/rank.
+- Probe run (8192/32768/131072 x depth 0.25/0.75): first request (8192, d=0.25) -> HTTP
+  500 at 03:52:39 UTC, then all connection refused. Engine log: "TimeoutError: RPC call to
+  sample_tokens timed out" -> EngineCore fatal error. Scheduler dump: cached req with
+  num_computed_tokens=3840, 256 scheduled, step_counter=0; "No available shared memory
+  broadcast block found in 60 seconds" every 60 s from 20:39:18 to 20:51:41 (workers
+  hung). Workers show only WARNING "AITER paged-MQA logits is unavailable; PyTorch
+  fallback" at 20:38:12. So the hang is on the first real (long) prefill, not the 1-token
+  smoke. All vLLM processes gone on all 4 nodes; 8093 and 8097 both down.
+- Roost change: providers sanitizer now splits a reasoning preamble followed by a lone
+  closing `</think>` (DeepSeek without a reasoning parser); test added; suite green; 581ce78.
+- NemoChonk: Nano-95B download completed, Flash-422B in progress (104 GiB) after resume.
+- Recommended: restore 8093 TP=4 first for the room, debug 8097 separately (AITER env,
+  shorter prompt, max-model-len 4096).

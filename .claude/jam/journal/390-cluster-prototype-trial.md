@@ -999,3 +999,10 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Deployed `~/.config/roost/roost.yaml` node provider: `stream: true`, `loop_stop: true`
   (backup /var/tmp/roost.yaml.bak.*). Room restarted 17:37:14 UTC -> cycle started
   immediately; watching it. Tests 417 + new streaming test; ruff clean.
+- First streaming cycle (restart 17:37:14; idle 17:41:26): wren done 4 turns/3 tools/
+  119.9 s (0.0); magpie yielded 9/6/164.4 s (0.075); sparrow max_turns 10/9/256.6 s
+  (0.0). Usage cached: wren 26,368/35,734 = 74 %, magpie 74,368/83,614 = 89 %, sparrow
+  83,584/93,035 = 90 %. 0 errors, 0 fallbacks. No loop_stopped event fired this cycle
+  (no single generation ran long enough to trip it); streamed tool calls reassemble
+  identically to non-streamed (checked live). Sparrow's 10 turns called shell with `{}`
+  repeatedly (malformed args, model-side).

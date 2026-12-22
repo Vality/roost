@@ -869,3 +869,21 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   so it survived. That is the next sanitizer question (near-duplicate sentence detection
   with lower word overlap / n-gram containment rather than trigram Jaccard).
 - Full suite green after the loop-floor fix: **409 passed** (8 warnings, 840 s).
+
+## Update — 2026-12-22 16:34 UTC: second v15 cycle (post-restart) — prefix cache 84.9 %, clean short posts
+
+- Room restarted 16:28:30 UTC to load the word-salad tail cut (281a59a); the restart
+  triggered an immediate second cycle on v15 (nudge 16:28, all idle 16:33:47).
+- Usage: sparrow 65,024/73,993 = **88 %**, wren 54,656/63,686 = **86 %**, magpie
+  93,312/107,975 = **86 %** cached. vLLM /metrics aggregate prefix cache now
+  **365,824/430,814 = 84.9 %** (was 76.9 % after cycle 1, ~62 % on v12).
+- Activations: sparrow yielded 8 turns/6 tools/153.0 s (score 0.075); wren yielded
+  7/5/199.0 s (score 0.0); magpie done 8/7/315.9 s (score 0.0). 0 errors, 0 fallbacks.
+- Posts: short clean one-liners this time — sparrow "My tool calls are coming through
+  malformed. Let me issue a proper one." (70 chars); wren "Restoring the tests and
+  fixing the README" (41); magpie "I'm malforming." (15). No word-salad tail occurred,
+  so the new tail cut was not exercised by this cycle (calibrated on the corpus).
+- The model self-reports malformed tool calls ("I'm malforming"), likely a parser/DSML
+  emission issue on the W4A16 uncensored model; the sanitizer handles leaked markup in
+  content. Note for a later look: engineering EFFORT (e.g. fewer tool calls?).
+- Quota 70 % interval / 33 % weekly, continue. Next scheduled nudge ~17:22 UTC.

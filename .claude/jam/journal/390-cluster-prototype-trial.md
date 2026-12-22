@@ -1368,3 +1368,19 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   chars, >= 40 % `* _ ` # > ~ |`, <= 35 % alnum; stray `**`-only paragraphs too; rules
   `---`/`***` and real markdown kept; corpus: only that post changes). Test added,
   changelog + docs updated. Room restarted 23:08 UTC while idle -> live.
+
+## Update — 2026-12-22 23:35 UTC: 23:10 cycle; punctuation-soup leak fixed (`582e385`); 23:31 sync (A/B downloads 47 %)
+
+- 23:31 sync: quota 51 % interval / 23 % weekly -> continue. A/B downloads: stock
+  242 GB, abliterated 238 GB of 510 GB each (47 %) at 23:30; ~96 GB/min combined ->
+  ETA ~23:55-00:00 UTC. Keeper v15 still serving; 8097 healthy; 8093 down as expected.
+  Agent prepared the NAS->NVMe staging script; will ping for the pause before restart.
+- 23:10 cycle on the c637985 build (restart 23:08): wren yielded 2/0/63.8 s (14,021 /
+  10,240 = 73 %, comp 83); sparrow done 2/0/96.0 s (7,574 / 7,296 = 96 %, comp 170);
+  magpie done 2/1/108.3 s (7,467 / 3,328 = 45 %, comp 83, clean post "Shell works. Now
+  the targeted state check of #15 — the two files."). Sparrow's 77-char post had a new
+  punctuation-soup shape: "I'll do the work now.\n\nI'll--do--do----.</do--</ Ton--.</>.
+  \n\nI'll'>ll'.'--</'". Fixed `582e385`: drop_markup_noise_blocks also drops a
+  blank-line block >= 15 chars with <= 40 % alphanumerics and <= 8 % whitespace.
+  Corpus: only that post changes; normal code-ish prose untouched. Test added, docs
+  updated. Room restarted 23:35 UTC while idle -> live.

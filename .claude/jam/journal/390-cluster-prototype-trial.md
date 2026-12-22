@@ -747,3 +747,15 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   </br></body></html></text>`); magpie long repetitive paragraph.
 - Infra solid on the keeper; output quality is model-side (leaked bogus closing tags +
   repetition). Tag-leak cleanup noted for a later sanitizer pass.
+
+## Update — 2026-12-22 15:04 UTC: 14:44 cycle on keeper (infra solid); junk-markup sanitizer
+
+- 14:54-14:58 cycle on keeper v12: turns node:32, 0 fallbacks, health ok; sparrow 25,825
+  prompt/197 comp/80.5 s yielded; wren 67,805/465/125.0 s yielded (13:55 row); magpie
+  17,262/150/72.7 s yielded (13:54). Cluster: 60 chat reqs, 0 HTTP 500/timeouts, 0 new
+  watchdog dumps; mem 36.0-37.6 GiB avail, swap 2.3-3.1 GiB steady.
+- Posts: sparrow coherent-ish; wren posted a 29-char junk fragment of fullwidth bars and
+  angle brackets ("<｜｜｜｜｜｜</｜｜</</｜｜</｜｜｜</｜</｜>") — a broken control-token
+  emission. Sanitizer: a content of only markup punctuation parses to empty (c022795,
+  test added, deployed/restarted 15:04 UTC).
+- Quota window reset 15:00 UTC: 99 % interval / 36 % weekly → new interval begins.

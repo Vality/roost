@@ -321,6 +321,11 @@ class OpenAIProvider(BaseProvider):
                          "function": {"name": tc.name, "arguments": json.dumps(tc.arguments)}}
                         for tc in m.tool_calls
                     ]
+                # interleaved thinking: the assistant turn's reasoning goes back as its
+                # own field (vLLM maps reasoning_content -> the template's thinking slot),
+                # never as literal tags inside content
+                if m.reasoning:
+                    d["reasoning_content"] = m.reasoning
                 messages.append(d)
             else:
                 messages.append({"role": m.role, "content": _content_to_openai(m.content)})
@@ -420,6 +425,9 @@ class AnthropicProvider(BaseProvider):
                 continue
             if m.role == "assistant":
                 blocks: list[dict[str, Any]] = []
+                # interleaved thinking: an assistant turn's reasoning is its own block
+                if m.reasoning:
+                    blocks.append({"type": "thinking", "thinking": m.reasoning})
                 txt = m.text()
                 if txt:
                     blocks.append({"type": "text", "text": txt})

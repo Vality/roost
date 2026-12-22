@@ -387,8 +387,11 @@ class AgentRunner:
                 # with thinking enabled also get it attached to the posted message.
                 self.store.add_event("thought", bird_id, text=turn.reasoning)
                 await self._emit_activity("thought", bird_id, text=turn.reasoning[:800])
-                messages.append(ChatMessage(role="assistant", content=("<reasoning>\n"
-                                                                       + turn.reasoning + "\n</reasoning>")))
+                # the reasoning is carried on this turn's assistant message (its
+                # `reasoning` field -> `reasoning_content`), never as a separate assistant
+                # text message: a literal "<reasoning>...</reasoning>" text message makes
+                # chat templates (e.g. DeepSeek-V4.1) render a malformed turn
+            turn_reasoning = turn.reasoning or ""
 
             # no tool calls: plain reply text is posted if the bird has not already
             # spoken through the `say` tool this activation; then the activation ends.
@@ -403,6 +406,9 @@ class AgentRunner:
                     budget_bumped = True
                     bumped = min(int(max_out * 2), int(max_out) + 2048)
                     max_out = bumped if bumped > int(max_out or 0) else max_out
+                    if turn_reasoning:
+                        messages.append(ChatMessage(role="assistant", content="",
+                                                    reasoning=turn_reasoning))
                     messages.append(ChatMessage(role="user", content=(
                         "[BUDGET] Your reply hit the output token limit before you produced "
                         "an answer (the thinking may have used it all). Answer shorter now: "
@@ -417,7 +423,8 @@ class AgentRunner:
                 if (txt and said_nothing and not act_asked
                         and turn_idx < max_turns - 1 and _looks_like_plan_only(txt)):
                     act_asked = True
-                    messages.append(ChatMessage(role="assistant", content=txt))
+                    messages.append(ChatMessage(role="assistant", content=txt,
+                                                reasoning=turn_reasoning))
                     if res.tool_calls == 0:
                         messages.append(ChatMessage(role="user", content=(
                             "[ACT] You announced a plan but have not done anything yet. Do the "
@@ -459,9 +466,10 @@ class AgentRunner:
                     res.outcome = "yielded"
                 break
 
-            # record the assistant's tool-call message
+            # record the assistant's tool-call message (with its reasoning, if any)
             messages.append(ChatMessage(role="assistant", content=turn.text or "",
-                                        tool_calls=turn.tool_calls))
+                                        tool_calls=turn.tool_calls,
+                                        reasoning=turn_reasoning))
             if turn.text and turn.text.strip():
                 text_acc.append(turn.text.strip())
             yielded = False

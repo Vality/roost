@@ -84,6 +84,9 @@ class ChatMessage:
     tool_calls: list[ToolCall] = field(default_factory=list)
     tool_call_id: str | None = None
     name: str | None = None
+    # an assistant turn's reasoning (thinking) text, sent back as `reasoning_content`
+    # so the template renders it in the model's own thinking slot — never as content
+    reasoning: str = ""
 
     def text(self) -> str:
         if isinstance(self.content, str):

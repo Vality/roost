@@ -759,3 +759,28 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   emission. Sanitizer: a content of only markup punctuation parses to empty (c022795,
   test added, deployed/restarted 15:04 UTC).
 - Quota window reset 15:00 UTC: 99 % interval / 36 % weekly → new interval begins.
+
+## Update — 2026-12-22 15:15 UTC: agent workspaces v1 shipped (owner-directed)
+
+- Interval refreshed 15:00 UTC (99 % interval / 36 % weekly) -> started the owner's
+  deferred roadmap item "Agent workspaces". Implemented and committed as `5a2fd56`
+  (pushed): `workspaces:` config list (`id`, `root`, `name`, `description`, `tools`,
+  `permissions`, `sandbox_profile`, `env`, `model`); birds and channels bind by
+  `workspace:` (bird wins over channel); unknown ids ignored.
+- Tool layer: `ToolContext.workspace()`, `permission(key, default)` (workspace keys
+  override the bird's), `cwd()` order bird cwd -> workspace root -> channel cwd ->
+  sandbox root; file tools confined to the workspace root unless effective
+  `read/write_outside_cwd` allows; workspace tool allowlist intersected with the bird's
+  in both the model-facing catalogue and the executor; `env` merged into shell/bgtask;
+  `sandbox_profile` override; `model` route override.
+- Surfaces: `roost workspace list|show|add|remove` (validates + backs up roost.yaml),
+  `!workspace [show <id>]` (member-level), `GET /api/workspaces[/{id}]`, workspace
+  fields in `/api/roost`, `/api/channels`, bird info. Docs (user.md, api.md, CHANGELOG)
+  + ROADMAP item ticked with follow-ups noted (remote-host workspaces, Paseo panel,
+  per-workspace secrets, container lifecycle, multi-workspace switching).
+- Tests: `tests/test_workspaces.py` (8 tests: config, isolation, overrides, channel
+  inheritance, model override/info, command+API, CLI, runner tool filtering). CLI
+  smoke-tested end to end on a scratch config in /var/tmp. Full suite run in progress.
+- Deployed room: still on keeper v12 (8097), healthy, last cycle 15:06-15:08 UTC
+  (3 birds idle, error_count 0); no restart yet — will restart after the full suite
+  passes so the live service picks up the new code.

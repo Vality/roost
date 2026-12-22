@@ -791,3 +791,33 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Paseo plugin: added a Workspaces tab (+ `ws <id>` on bird cards, `roost.workspaces`
   RPC), committed `f5b6566` + docs `424faf8`; not installed into Paseo itself (the
   plugin was not previously installed in `~/.paseo/plugins` — left for the operator).
+
+## Update — 2026-12-22 15:45 UTC: prefix-cache finding — volatile roster state broke the static prefix
+
+- Analysed the live room store (copy of roost.db, 129 bird posts, 174 activations).
+  vLLM's own metrics show the keeper's prefix cache hit rate at ~62 %; Roost's usage
+  table shows cached_tokens=0 for every `primary` (node) call — the endpoint's
+  usage block has no `prompt_tokens_details` (checked directly: a repeat request
+  returns `{prompt_tokens, total_tokens, completion_tokens, completion_tokens_details:
+  null}`). vLLM has `FrontendArgs.enable_prompt_tokens_details` (default False) —
+  needs `--enable-prompt-tokens-details` (or the equivalent) at launch. Asked the
+  cluster agent to add it on the next relaunch; it's a measurement-only flag.
+- Controlled prefix-cache probe on 8097 (same system 1.8k tok + bundle, max_tokens 2,
+  /metrics deltas): warm then repeat the identical prompt -> 1792/1850 cached tokens
+  (**97 %**); flip one line in the system tail (bird state idle -> thinking) ->
+  384/1858 (**21 %**); back to static -> 1792/1850 again. So a single volatile line
+  in the system prompt invalidates the whole cached prefix after it.
+- The room's `static_system()` embedded each bird's live `state` and `paused` in the
+  roster -> it flipped idle -> thinking -> idle on every activation, so the cache
+  hit was structurally capped. Fix `034d4a0`: roster is static (name/id/role only);
+  live flags moved to `state_text()` appended at the END of the per-activation
+  bundle (after summaries/conversation, so the shared prefix stays cacheable).
+  Verified on the real room store: system now identical across a state flip; wren vs
+  sparrow share 12,682 chars of the bundle (the shared summaries+verbatim head).
+- Same commit: `collapse_repeats` gains `collapse_loops` (tandem character loops,
+  unit 1-160 chars repeated >=4x -> one copy; filler-only/punctuation runs skipped)
+  and `dedupe_sentences` (drop a >=6-word sentence echoing an already-kept one,
+  Jaccard >=0.8; wholly-degenerate text returned unchanged; short rules/bullets
+  preserved). Calibrated on the live 129-post corpus: exactly the 4 degenerate posts
+  (slash run, em-dash run, two preamble-echo posts) change; the other 125 are
+  byte-identical. New tests; full suite running.

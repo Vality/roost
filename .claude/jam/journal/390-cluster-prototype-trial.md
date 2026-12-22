@@ -1072,3 +1072,4 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   34,432/39,355 = 87 %, wren 59,520/70,049 = 85 %. 0 errors, 0 fallbacks. No posts
   this cycle: all three ended with an empty completion (`yielded`, no text) — a
   model-side empty turn, nothing stored (correct).
+- Full suite on the a1062af build: **424 passed** (8 warnings, 480 s).

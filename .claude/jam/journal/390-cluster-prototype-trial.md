@@ -887,3 +887,19 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   emission issue on the W4A16 uncensored model; the sanitizer handles leaked markup in
   content. Note for a later look: engineering EFFORT (e.g. fewer tool calls?).
 - Quota 70 % interval / 33 % weekly, continue. Next scheduled nudge ~17:22 UTC.
+
+## Update — 2026-12-22 16:44 UTC: misnamed-argument coercion (ad306d8); full suite 411 green
+
+- Full suite after the tail cut: **411 passed** (before the coercion commit).
+- Cycle 2 symptom quantified: of 55 shell calls in the two v15 cycles, 14 arrived
+  with `{}` (no args; the model recovers itself next turn — those turns are lost) and
+  1 with the wrong key (`{"string": "cd /work && ls -1 *.mjs"}` — DSML emitter naming
+  the parameter `string`). One DSML-recovered `shell` call carried markup junk as the
+  command (`</parameter_names>...`), which ran and failed harmlessly.
+- Fix `ad306d8`: `_coerce_args` in the tool registry maps a misnamed single argument
+  onto the tool's single required property (when that property is missing, no supplied
+  key is declared, and exactly one non-empty string was given) BEFORE the classifier
+  gate, so the gate sees the real command and the call succeeds. Ambiguous args are
+  left for the tool's own validation. Test added.
+- Room restarted 16:43:30 UTC to load it (all idle), which started another immediate
+  cycle on v15. Watching it; will report numbers.

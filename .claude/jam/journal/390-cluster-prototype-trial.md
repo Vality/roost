@@ -1295,3 +1295,12 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   truncated). One sample each — conclusion: repetition_penalty is not a cure; 1.05 is
   not better than 1.0 and 1.1 just truncates. Keep 1.05 (harmless) — the degeneration
   is robust across sampling.
+- Stock-A/B feasibility (22:10 UTC, checked via HF API): stock
+  deepseek-ai/DeepSeek-V4.1-Flash-1214 is ungated, MIT, 510.3 GB / 48 shards,
+  quant_method fp8 + expert_dtype fp4 (MXFP4 experts). OpenUncensored also ships
+  the abliterated checkpoint in FP8 (OpenUncensored/DeepSeek-V4.1-Flash-1214-
+  Uncensored, 510.3 GB, main only, not gated) — so two clean arms exist: stock fp8
+  vs abliterated fp8 (isolates abliteration), abliterated fp8 vs W4A16 (isolates
+  4-bit auto-round). Both need a 510 GB download; cluster agent checking whether
+  fp8 block-32x32 + MXFP4 experts can load on gfx1151 and the per-rank memory math.
+  Neither stock nor abliterated-fp8 is on the NAS/local disk today.

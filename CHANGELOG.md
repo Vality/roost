@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Fixed — drop punctuation-soup paragraphs from a post
+
+- DeepSeek-V4.1 (23:10 UTC) posted `I'll do the work now.` followed by two
+  punctuation-soup blocks (`I'll--do--do----.</do--</ Ton--.</>.` and
+  `I'll'>ll'.'--</'` — fragmented words fused with dashes/tags, <= 31 % alphanumerics,
+  almost no spaces). `drop_markup_noise_blocks` also drops a blank-line block of
+  >= 15 chars with <= 40 % alphanumerics and <= 8 % whitespace. Corpus check: only
+  that post changes; normal code-ish prose (`--flag`, `a -- b`) is untouched. Test:
+  `test_drop_punctuation_soup_blocks`.
+
 ### Fixed — drop markdown-symbol noise paragraphs from a post
 
 - DeepSeek-V4.1 (23:03 UTC) posted a 1338-char message whose middle paragraphs were

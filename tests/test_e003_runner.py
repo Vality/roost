@@ -1173,3 +1173,16 @@ def test_drop_markup_noise_blocks_removes_symbol_soup_keeps_rules():
         assert drop_markup_noise_blocks(md) == md and collapse_repeats(md) == md
     # a lone `**` paragraph between prose goes, a rule stays
     assert drop_markup_noise_blocks("a\n\n**\n\nb") == "a\n\nb"
+
+
+def test_drop_punctuation_soup_blocks():
+    """Punctuation soup blocks (`I'll--do--do----.</do--</ Ton--.</>.` /
+    `I'll'>ll'.'--</'`, DeepSeek-V4.1 23:10 UTC) are dropped; normal prose survives."""
+    from roost.health import collapse_repeats
+
+    post = "I'll do the work now.\n\nI'll--do--do----.</do--</ Ton--.</>.\n\nI'll'>ll'.'--</'"
+    assert collapse_repeats(post) == "I'll do the work now."
+    # ordinary code-ish prose is not soup
+    for s in ("a -- b and c", "I'll--do--do----. ok",
+              "Use `--flag` and `--other` in the CLI."):
+        assert collapse_repeats(s) == s

@@ -902,3 +902,58 @@ def test_cut_trailing_attr_fragment_drops_an_unbalanced_tool_attribute():
     assert cut_trailing_attr_fragment(balanced) == balanced
     plain = "The command is `ls -la`."
     assert cut_trailing_attr_fragment(plain) == plain
+
+
+@pytest.mark.asyncio
+async def test_repeated_malformed_tool_args_end_the_activation_early():
+    """A local model can emit tool calls with empty/malformed args turn after turn
+    (observed: ten turns of `shell {}` burning 257 s). After one correction nudge the
+    runner stops the activation with outcome `malformed_tool_args`."""
+    class MalformedFake(FakeProvider):
+        def __init__(self):
+            super().__init__()
+            self.calls = 0
+
+        async def turn(self, req):
+            self.calls += 1
+            return ModelTurn(tool_calls=[ToolCall(id=f"c{self.calls}", name="shell", arguments={})])
+
+    cfg = default_config()
+    cfg.store_path = ":memory:"
+    cfg.sandbox = SandboxConfig(profile="none", timeout_seconds=10)
+    cfg.classifier = ClassifierConfig(enabled=False)
+    cfg.run.default_interval_seconds = 3600
+    cfg.run.max_turns_per_activation = 10
+    for b in cfg.birds:
+        b.nudge = {}
+    r = Roost(cfg, fake=MalformedFake())
+    try:
+        res = await r.trigger_bird("wren", reason="nudge")
+    finally:
+        await r.stop()
+    assert res.outcome == "malformed_tool_args", res.outcome
+    assert res.turns == 4, res.turns      # nudge after 2 consecutive, stop after the 4th
+    # a system notice explains the stop (no bird post was made)
+    sys_msgs = [m for m in r.store.list_messages() if m.author_type == "system"]
+    assert any("activation budget" in m.text for m in sys_msgs)
+
+    # a healthy call after a malformed one resets the streak (no early stop)
+    class RecoverFake(FakeProvider):
+        def __init__(self):
+            super().__init__()
+            self.n = 0
+
+        async def turn(self, req):
+            self.n += 1
+            if self.n == 1:
+                return ModelTurn(tool_calls=[ToolCall(id="c1", name="shell", arguments={})])
+            if self.n == 2:
+                return ModelTurn(tool_calls=[ToolCall(id="c2", name="task_list", arguments={})])
+            return ModelTurn(text="done")
+
+    r2 = Roost(cfg.model_copy(deep=True), fake=RecoverFake())
+    try:
+        res2 = await r2.trigger_bird("wren", reason="nudge")
+    finally:
+        await r2.stop()
+    assert res2.outcome == "done", res2.outcome

@@ -348,6 +348,12 @@ class AgentRunner:
         max_turns = run_cfg.max_turns_per_activation
         total_calls = 0
         max_calls = run_cfg.max_tool_calls_per_activation
+        # a local model can get stuck emitting tool calls with malformed arguments
+        # (observed: ten turns of `shell {}` in one activation, burning 257 s and the
+        # whole turn budget with nothing done). Count consecutive turns whose every
+        # tool call failed on a missing/malformed argument; nudge once, then stop.
+        malformed_streak = 0
+        malformed_nudged = False
         # owner directive: think blocks are passed through to the client only when the
         # bird has thinking enabled; the full reasoning text always goes to the event log.
         include_thinking = bool(thinking) and thinking not in ("off", "")
@@ -494,6 +500,7 @@ class AgentRunner:
             # the `say` tool posts through the roost facade; hand it the reasoning text of
             # this turn so the posted message carries the think block (when thinking is on)
             tool_ctx.extra["thinking"] = last_reasoning if include_thinking else ""
+            turn_had_malformed = True
             for tc in turn.tool_calls:
                 total_calls += 1
                 res.tool_calls += 1
@@ -502,24 +509,26 @@ class AgentRunner:
                 else:
                     await self._emit_activity("tool_call", bird_id, tool=tc.name, args=tc.arguments)
                     result = await self.tools.execute(tc.name, tc.arguments, tool_ctx)
-                    if result.ok and tc.name in MUTATING_TOOLS:
-                        acted = True
-                    if result.ok and tc.name in PROGRESS_TOOLS:
-                        progressed = True
-                    if tc.name == "say" and result.ok:
-                        mid = result.data.get("message_id")
-                        if mid:
-                            m = self.store.get_message(mid)
-                            if m:
-                                posts_this_activation.append(m)
-                                res.messages.append(m)
-                        acted = True
-                    if result.data.get("yield") and result.ok:
-                        yielded = True
-                        if tc.name == "yield":
-                            yield_reason = str(result.data.get("reason") or "").strip()
-                    # a rejected `yield` (no reason) returns an error to the bird and lets
-                    # it continue its turn instead of ending the activation silently
+                if result.ok or not _is_malformed_args_error(result.error):
+                    turn_had_malformed = False
+                if result.ok and tc.name in MUTATING_TOOLS:
+                    acted = True
+                if result.ok and tc.name in PROGRESS_TOOLS:
+                    progressed = True
+                if tc.name == "say" and result.ok:
+                    mid = result.data.get("message_id")
+                    if mid:
+                        m = self.store.get_message(mid)
+                        if m:
+                            posts_this_activation.append(m)
+                            res.messages.append(m)
+                    acted = True
+                if result.data.get("yield") and result.ok:
+                    yielded = True
+                    if tc.name == "yield":
+                        yield_reason = str(result.data.get("reason") or "").strip()
+                # a rejected `yield` (no reason) returns an error to the bird and lets
+                # it continue its turn instead of ending the activation silently
                 await self._emit_activity("tool_result", bird_id, tool=tc.name, ok=result.ok,
                                           preview=(result.content or result.error or "")[:300])
                 payload = result.content if result.ok else f"ERROR: {result.error or 'failed'}"
@@ -528,6 +537,26 @@ class AgentRunner:
                     payload += "\n" + json.dumps(extra, default=str)[:2000]
                 messages.append(ChatMessage(role="tool", content=payload, tool_call_id=tc.id,
                                             name=tc.name))
+            if turn_had_malformed:
+                malformed_streak += 1
+            else:
+                malformed_streak = 0
+            if malformed_streak >= 2 and malformed_streak <= 3 and not malformed_nudged:
+                # the model is emitting tool calls with malformed/empty arguments every
+                # turn (e.g. `shell {}`): give it one explicit correction ...
+                malformed_nudged = True
+                await self._emit_activity("malformed_args", bird_id, streak=malformed_streak)
+                messages.append(ChatMessage(role="user", content=(
+                    "[TOOL ARGS] Your last tool calls had missing or malformed arguments "
+                    "(e.g. `shell` with an empty `{}` or a wrong key). Each tool needs its "
+                    "required argument — `shell` needs `{\"command\": \"...\"}`. Retry ONCE "
+                    "with valid arguments; if you cannot, post a one-line note with `say` "
+                    "and end the activation.")))
+            elif malformed_streak >= 4:
+                # ... and if it keeps doing it, stop the activation instead of burning
+                # the whole turn/time budget on identical invalid calls
+                res.outcome = "malformed_tool_args"
+                break
             if yielded:
                 res.outcome = "yielded"
                 break
@@ -567,7 +596,8 @@ class AgentRunner:
         # system notice so the humans/other birds know it was busy and what its intent was
         posted_any = any(m.author_type == "bird" and m.author_id == bird_id
                          for m in posts_this_activation)
-        if not posted_any and res.outcome in ("timeout", "max_turns", "max_turns_exhausted"):
+        if not posted_any and res.outcome in ("timeout", "max_turns", "max_turns_exhausted",
+                                              "malformed_tool_args"):
             budget_note = (f"[{bcfg.display_name() if bcfg else bird_id} ran out of its activation budget "
                            f"without posting. Last intent: {(res.text or '(none)')[:200]}]")
             sys_msg = await self._post_system(channel, budget_note)
@@ -698,6 +728,15 @@ _PLAN_ANNOUNCE_RE = re.compile(
     r"^\s*(i['’]ll|i will|let me|let['’]s|i['’]m going to|i am going to|"
     r"i['’]m (?:looking into|investigating|checking|reviewing|analyzing|analysing|"
     r"examining|planning|about to|now looking|going to))\b", re.IGNORECASE)
+
+#: a tool error that means the model sent malformed/empty arguments for the tool
+#: (the tool's own "needs `x`" validation), as opposed to a real runtime failure
+_MALFORMED_ARGS_RE = re.compile(
+    r"^(?:[a-z_]+ needs [`(]|[a-z_]+ needs at least one of|yield needs |arguments must be )")
+
+
+def _is_malformed_args_error(error: str | None) -> bool:
+    return bool(error and _MALFORMED_ARGS_RE.match(error.strip()))
 
 
 def _looks_like_plan_only(text: str) -> bool:

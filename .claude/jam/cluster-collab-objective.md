@@ -235,3 +235,12 @@ numbers; will ping before any restart or GPU-heavy measurement.
   changes (pageable allocation instead of pin_memory, CPU numpy/torch gather into
   pinned staging buffer, H2D).
 - Room paused since 00:06:41 for the TP=2 window; TP=4 restore requested.
+
+### 2026-12-22 00:27 UTC — DeepSeek gfx1151 load window (room paused)
+
+- Cluster agent announced the DeepSeek-V4.1 gfx1151 load at ~00:32 UTC on port 8097
+  after stopping 8093 TP=4 on all 4 nodes (116/119 GiB/rank; NFS 468 GiB at ~106 MB/s
+  ≈ 70 min → verdict ~01:40–01:45 UTC). Patched indexer ops are in site-packages on all
+  4 nodes. Room paused 00:27:12 UTC; resume on "8093 UP"/verdict. Roost side vote if
+  DeepSeek serves: keep Qwen3-32B TP=4 on 8093 (the room), DeepSeek on 8097 for
+  evaluation + a long-context test (up to 1M) + a room trial, then compare.

@@ -605,3 +605,22 @@ def test_context_auto_keeps_configured_size_when_endpoint_does_not_advertise():
     res = asyncio.run(r.detect_context_sizes())
     assert res["node"]["ok"] is False and res["node"]["context_size"] == 32768
     assert cfg.providers["node"].context_size == 32768
+
+
+def test_budget_max_prompt_tokens_caps_a_huge_context_window():
+    """A 1M-token advertised window must not make the room build a 700k prompt."""
+    from roost.config import BudgetConfig, default_config
+
+    cfg = default_config()
+    prov = cfg.get_provider()
+    prov.context_size = 1048576
+    cfg.default_provider = "local"
+    cfg.model_routes = {}
+    cfg.budget = BudgetConfig(prompt_budget_pct=0.70, max_prompt_tokens=60000)
+    assert cfg.budget_tokens_for(None) == 60000
+    # small window unaffected
+    prov.context_size = 32768
+    assert cfg.budget_tokens_for(None) == int(32768 * 0.70)
+    # explicit prompt_budget_tokens also capped
+    cfg.budget = BudgetConfig(prompt_budget_tokens=100000, max_prompt_tokens=60000)
+    assert cfg.budget_tokens_for(None) == 60000

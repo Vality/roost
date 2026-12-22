@@ -546,3 +546,62 @@ async def test_activation_usage_rows_record_a_real_duration():
     recent = r.store.usage_recent(limit=5)
     assert recent, "activation should write a usage row"
     assert recent[0]["duration_ms"] >= 10, recent[0]
+
+
+@pytest.mark.asyncio
+async def test_think_block_is_attached_to_the_posted_message_only_when_thinking_is_on():
+    """Owner directive: the reasoning travels with the message when the bird has thinking
+    enabled (collapsed in the UI), and the full text always goes to the event log."""
+    from roost.models import ModelRequest, Usage
+
+    def thinking_reply(req: ModelRequest) -> ModelTurn:
+        _ = req
+        return ModelTurn(text="the answer is 391", reasoning="17 * 23 = 391, so the answer is 391",
+                         usage=Usage(prompt_tokens=10, completion_tokens=20))
+
+    # thinking ON: the posted message carries the think block in meta, the log has the thought
+    r, _ = make_roost(default=thinking_reply)
+    for b in r.cfg.birds:
+        b.thinking = "medium"
+    try:
+        res = await r.trigger_bird("wren", reason="test")
+        assert res.outcome == "done"
+    finally:
+        await r.stop()
+    posts = [m for m in r.store.list_messages() if m.author_type == "bird"]
+    assert posts and posts[-1].meta.get("thinking", "").startswith("17 * 23")
+    thoughts = r.store.list_events(kind="thought", limit=5)
+    assert any("17 * 23 = 391" in (e["data"].get("text") or "") for e in thoughts)
+
+    # thinking OFF: no think block is attached to the message
+    r2, _ = make_roost(default=thinking_reply)
+    try:
+        res2 = await r2.trigger_bird("wren", reason="test")
+        assert res2.outcome == "done"
+    finally:
+        await r2.stop()
+    posts2 = [m for m in r2.store.list_messages() if m.author_type == "bird"]
+    assert posts2 and not posts2[-1].meta.get("thinking")
+
+
+@pytest.mark.asyncio
+async def test_say_tool_post_carries_the_turn_think_block_when_thinking_is_on():
+    """The `say` tool posts through the roost facade; a turn's reasoning must ride along."""
+    from roost.models import ModelRequest, ToolCall, Usage
+
+    def say_then_stop(req: ModelRequest) -> ModelTurn:
+        _ = req
+        return ModelTurn(text="", reasoning="checking the sum first",
+                         tool_calls=[ToolCall(id="c1", name="say", arguments={"text": "done: 391"})],
+                         usage=Usage(prompt_tokens=10, completion_tokens=20))
+
+    r, _ = make_roost(default=say_then_stop)
+    for b in r.cfg.birds:
+        b.thinking = "low"
+    try:
+        await r.trigger_bird("wren", reason="test")
+    finally:
+        await r.stop()
+    posts = [m for m in r.store.list_messages() if m.author_type == "bird"]
+    assert posts and posts[-1].text == "done: 391"
+    assert posts[-1].meta.get("thinking") == "checking the sum first"

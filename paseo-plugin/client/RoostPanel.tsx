@@ -151,9 +151,23 @@ function RoomTab({ c, styles }: { c: PluginWorkspacePanelProps["theme"]["colors"
             <Text style={{ fontWeight: "600" }}>{m.author_name}</Text>{" "}
             <Text style={styles.muted}>{(m.ts || "").slice(11, 19)}</Text>
           </Text>
+          {m.meta?.thinking ? <ThinkBlock text={m.meta.thinking} styles={styles} /> : null}
           <Text style={styles.text}>{m.text}</Text>
         </View>
       ))}
     </>
+  );
+}
+
+/** Collapsed think block: click to expand the reasoning the bird did before its message. */
+function ThinkBlock({ text, styles }: { text: string; styles: ReturnType<typeof useRoostStyles> }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <View style={{ borderLeftWidth: 2, borderLeftColor: "#3a4a5c", paddingLeft: 8, marginVertical: 3 }}>
+      <Pressable onPress={() => setOpen((v) => !v)}>
+        <Text style={styles.muted}>{open ? "▾" : "▸"} thinking ({text.length} chars)</Text>
+      </Pressable>
+      {open ? <Text style={styles.muted}>{text}</Text> : null}
+    </View>
   );
 }

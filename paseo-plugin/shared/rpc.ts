@@ -31,6 +31,7 @@ export const MessageSchema = z.object({
   author_name: z.string(),
   text: z.string(),
   mentions: z.array(z.string()).optional(),
+  meta: z.object({ thinking: z.string().optional() }).passthrough().optional(),
 });
 
 export const RoostInfoSchema = z.object({

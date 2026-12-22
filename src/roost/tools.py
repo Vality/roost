@@ -243,13 +243,17 @@ async def _tool_say(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     known_channels = {c.id for c in ctx.cfg.channels}
     if channel not in known_channels:
         return ToolResult(ok=False, error=f"unknown channel {channel!r}; channels: {', '.join(sorted(known_channels))}")
+    # owner directive: the turn's think block travels with the message when the bird
+    # has thinking enabled (collapsed in the UI, full text in the event log)
+    say_meta = {"thinking": ctx.extra["thinking"]} if ctx.extra.get("thinking") else None
     if ctx.roost is not None:
         msg = await ctx.roost.post_bird_message(ctx.bird_id, channel, text, mentions=resolved,
-                                                 trigger="say")
+                                                 trigger="say", meta=say_meta)
     else:
         msg = ctx.store.add_message(Message(channel=channel, author_type="bird",
                                             author_id=ctx.bird_id, author_name=ctx.bird_id.title(),
-                                            text=text, mentions=resolved, trigger="say"))
+                                            text=text, mentions=resolved, trigger="say",
+                                            meta=say_meta or {}))
     triggered: list[str] = []
     if ctx.roost is not None:
         for mid in resolved:

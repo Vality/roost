@@ -333,6 +333,10 @@ class AgentRunner:
         max_turns = run_cfg.max_turns_per_activation
         total_calls = 0
         max_calls = run_cfg.max_tool_calls_per_activation
+        # owner directive: think blocks are passed through to the client only when the
+        # bird has thinking enabled; the full reasoning text always goes to the event log.
+        include_thinking = bool(thinking) and thinking not in ("off", "")
+        last_reasoning = ""
 
         for turn_idx in range(max_turns):
             remaining = deadline - time.monotonic()
@@ -377,6 +381,10 @@ class AgentRunner:
             res.usage.completion_tokens += turn.usage.completion_tokens
             res.usage.cached_tokens += turn.usage.cached_tokens
             if turn.reasoning:
+                last_reasoning = turn.reasoning
+                # the full thought goes into the event log (owner directive); clients
+                # with thinking enabled also get it attached to the posted message.
+                self.store.add_event("thought", bird_id, text=turn.reasoning)
                 await self._emit_activity("thought", bird_id, text=turn.reasoning[:800])
                 messages.append(ChatMessage(role="assistant", content=("<reasoning>\n"
                                                                        + turn.reasoning + "\n</reasoning>")))
@@ -424,7 +432,9 @@ class AgentRunner:
                 if txt:
                     text_acc.append(txt)
                     if said_nothing:
-                        msg = await self._post(channel, bird_id, txt, mentions=[], trigger=inp.reason)
+                        post_meta = {"thinking": last_reasoning} if (include_thinking and last_reasoning) else None
+                        msg = await self._post(channel, bird_id, txt, mentions=[], trigger=inp.reason,
+                                               meta=post_meta)
                         if msg is not None:
                             posts_this_activation.append(msg)
                             res.messages.append(msg)
@@ -454,6 +464,9 @@ class AgentRunner:
             if turn.text and turn.text.strip():
                 text_acc.append(turn.text.strip())
             yielded = False
+            # the `say` tool posts through the roost facade; hand it the reasoning text of
+            # this turn so the posted message carries the think block (when thinking is on)
+            tool_ctx.extra["thinking"] = last_reasoning if include_thinking else ""
             for tc in turn.tool_calls:
                 total_calls += 1
                 res.tool_calls += 1
@@ -509,7 +522,10 @@ class AgentRunner:
             last_text = next((t for t in reversed(text_acc) if t.strip()), "")
             report = yield_reason or last_text
             if report:
-                msg = await self._post(channel, bird_id, report, mentions=[], trigger=inp.reason)
+                report_meta = ({"thinking": last_reasoning}
+                               if (include_thinking and last_reasoning) else None)
+                msg = await self._post(channel, bird_id, report, mentions=[], trigger=inp.reason,
+                                       meta=report_meta)
                 if msg is not None:
                     posts_this_activation.append(msg)
                     res.messages.append(msg)

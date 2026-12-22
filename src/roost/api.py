@@ -218,6 +218,8 @@ main{display:grid;grid-template-columns:280px 1fr 340px;gap:0;height:calc(100vh 
 .msg.system{border-left-color:#6f7d8c;opacity:.85}
 .msg.bird{border-left-color:#59c98a}
 .msg .ts{color:#66727f;font-size:11px;margin-left:8px}
+.msg .think{color:#8fa3b8;font-size:12px;border-left:2px solid #3a4a5c;padding:2px 8px;margin:4px 0;white-space:pre-wrap}
+.msg .think summary{cursor:pointer;color:#7e8b99;font-style:italic}
 #form{position:fixed;bottom:0;right:0;left:281px;background:#101418;border-top:1px solid #243040;padding:8px;display:flex;gap:6px}
 #text{flex:1;background:#141a21;color:#d8e0e8;border:1px solid #243040;border-radius:6px;padding:8px}
 button{background:#22303f;color:#d8e0e8;border:1px solid #2c3e52;border-radius:6px;padding:8px 12px;cursor:pointer}
@@ -343,7 +345,8 @@ async function feed(){
     for(const m of data.messages){
       if(m.id<=lastId) continue; lastId=m.id;
       const d=document.createElement("div"); d.className="msg "+esc(m.author_type);
-      d.innerHTML=`<span class="who">${esc(m.author_name)}</span><span class="ts">${esc((m.ts||"").slice(11,19))}</span><br>${esc(m.text)}`;
+      const think = (m.meta && m.meta.thinking) ? `<details class="think"><summary>thinking (${m.meta.thinking.length} chars)</summary>${esc(m.meta.thinking)}</details>` : "";
+      d.innerHTML=`<span class="who">${esc(m.author_name)}</span><span class="ts">${esc((m.ts||"").slice(11,19))}</span><br>${think}${esc(m.text)}`;
       el.appendChild(d); el.scrollTop=el.scrollHeight;
     }
   }catch(e){}

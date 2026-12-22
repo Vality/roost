@@ -593,3 +593,11 @@ chat room.
   `docs/acp.md`, `docs/live-validation.md`, `CREDITS.md`, `LICENSE`.
 - **Tests** — 69 unit/integration tests with a fake provider and a real MCP test
   server, plus 6 live tests against DeepSeek-Flash through LiteLLM.
+
+### Added — think blocks pass through with messages when thinking is enabled
+
+- Owner directive: reasoning/think content is passed to the client when a bird's
+  thinking is on — attached as `meta.thinking` on the posted message (both the plain
+  reply path and the `say` tool), rendered collapsed/expandable on the status page and
+  in the Paseo plugin, and always recorded in full in the event log (`thought` events).
+  With thinking off no think block is attached.

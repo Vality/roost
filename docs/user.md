@@ -655,3 +655,11 @@ consecutive trips (base `run.cooldown_seconds`, doubling, capped at 8×), and a
 one-line roost notice is posted to the room saying which bird is cooling down,
 for how long and why, and that `!resume <bird>` / `!clear <bird>` brings it back
 early (either one also resets the trip counter).
+
+### Think blocks (reasoning)
+
+When a bird has thinking enabled (`thinking:` other than `off`) the model's reasoning is
+passed through with its posted message under `meta.thinking`: the web status page and the
+Paseo plugin render it as a collapsed "thinking" block that expands on click. The full
+reasoning text of every turn is also recorded in the event log (`events` table, kind
+`thought`). With thinking off, no think block is attached.

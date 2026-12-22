@@ -616,3 +616,21 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   sparrow 109,056/657/466 s yielded; sparrow 19,655/284/138 s done; magpie 134,254/528/
   186 s max_turns; wren 8,339/635/199 s done. Posts start coherent then drift into
   repetition (wren loops "name a builder, a scout and a critic…"); no DSML leak.
+
+## Update — 2026-12-22 11:50 UTC: v12 (mxfp4 + disk_offload) — 32k 3/3 HIT, room clean, big memory win
+
+- v12: load 385 s (v11 ~503); `Engram table backed by checkpoint files (disk_offload)` both
+  layers; free RAM after warmup ~36.7-38 GiB/node (v11 ~11), worker VmSwap ~960 MB, swap
+  total used 3.2 GiB (v10 16 GiB); KV pool unchanged 8 GiB = 3.14M tokens.
+- Disk lookup == in-RAM lookup bit-identical (max_abs_diff 0.0); lookup latency 0.13 ms
+  (T=1) .. 1.3 ms (T=256) .. 17.8 ms (T=2048) vs 0.02-0.07 ms UVA: decode +0.26 ms/step
+  (<0.2 %), prefill +36 ms per 2048-tok chunk (<1 %). Page cache ~1.5 MB/lookup reclaimed.
+- Roost 32k probe on v12: 3/3 HIT, prompt 31,940/31,922/31,948, comp 256, **118.6 s each**
+  (v10/v11 120-176 s — no speed loss from disk engrams).
+- Room trial on v12: 3 activations, 11 turns, 10 tool calls, 1 post, 140.7 s (v11 479 s);
+  prompt 55,325 / comp 683; wren max_turns 8/7/86.8 s (0 posts), sparrow yielded 1/0/23.2 s,
+  magpie done 2/3/30.7 s. Endpoint healthy after, 0 watchdog dumps, head free 51.2 GB.
+  Quality: magpie post partly coherent then stumbles; no DSML leak.
+- Degeneration on v12 same as v11 (cluster A/B: 6 prompts temp 0/0.6 — loops at temp 0,
+  some clean; model-side). mxfp4-vs-fp8 A/B comes with v13 (fp8 + disk).
+- Mistral 5 Nano W4A16 quant output hygiene finished on shredder (QUANT-NOTES.md, SHA256SUMS).

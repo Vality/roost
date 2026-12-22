@@ -1149,3 +1149,27 @@ def test_cut_trailing_tag_fragment_drops_truncated_closing_tag_end():
     for plain in ("Good — shell works. Now the real state, carefully:</br>",
                   "use <b>bold</b> and </p>", "a < b and c > d"):
         assert cut_trailing_tag_fragment(plain) == plain
+
+
+def test_drop_markup_noise_blocks_removes_symbol_soup_keeps_rules():
+    """A paragraph that is a run of markdown-symbol noise (`** ** ** **`, or
+    `**I**am** **a** **a** …` — DeepSeek-V4.1 23:03 UTC) is dropped; real markdown
+    (bold words, lists, `---` rules, quotes) is kept."""
+    from roost.health import collapse_repeats, drop_markup_noise_blocks
+
+    post = ("I'll check the actual state of #15 on disk with a quick tool.\n\n"
+            "**Parameters**\n\n"
+            "**I**am** **a** **a** **a** **builder** **t** **he** **a** ** ** ** **a ** ** ** **\n\n"
+            "** The _ " + "** " * 300 + "\n\n"
+            "**\n\n"
+            "Here's a concise, ground")
+    out = collapse_repeats(post)
+    assert out.startswith("I'll check the actual state of #15") and "Here's a concise, ground" in out
+    assert "**I**am" not in out and "The _" not in out
+    assert len(out) < 150
+    # ordinary markdown is untouched
+    for md in ("**bold** and *italic* words here", "---", "***",
+               "1. **Check things**\n2. **Do more**", "> a quote"):
+        assert drop_markup_noise_blocks(md) == md and collapse_repeats(md) == md
+    # a lone `**` paragraph between prose goes, a rule stays
+    assert drop_markup_noise_blocks("a\n\n**\n\nb") == "a\n\nb"

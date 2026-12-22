@@ -126,6 +126,7 @@ def collapse_repeats(text: str, similarity: float = 0.8) -> str:
             kept.append(b)
         if len(kept) < len(blocks):
             out = "\n\n".join(kept)
+    out = drop_markup_noise_blocks(out)
     out = collapse_loops(out)
     out = dedupe_sentences(out, similarity=similarity)
     out = drop_contained_echoes(out)
@@ -398,6 +399,52 @@ def cut_trailing_tag_fragment(text: str) -> str:
     if not m or ">" in m.group(0):
         return text
     return text[: m.start()].rstrip()
+
+
+#: a markdown-symbol character (a block made mostly of these with few words is noise)
+_MARKUP_SYM = set("*_`#>~|")
+
+
+def drop_markup_noise_blocks(text: str, min_block: int = 20, min_sym_share: float = 0.4,
+                             max_alnum_share: float = 0.35) -> str:
+    """Drop paragraphs that are a run of markdown-symbol noise instead of prose.
+
+    Observed from DeepSeek-V4.1 (live room 23:03 UTC): a post whose middle
+    paragraphs were `**I**am** **a** **a** **a** **builder** **t** **he** **a** ** **
+    …` (150 chars, 56 % markdown symbols, 24 % letters) and a 1076-char block of
+    `** ** ** ** …` (64 % symbols, 3 % letters). A block (blank-line separated) of at
+    least `min_block` chars is dropped when markdown-symbol characters (`* _ ` # > ~ |`)
+    make up >= `min_sym_share` of it and alphanumeric characters <= `max_alnum_share`.
+    Ordinary markdown (bold words, lists, `---` rules, quotes) is far below the
+    threshold — the most symbol-dense coherent block in the live corpus is 11 %. A
+    block with no alphanumerics at all is dropped too (a lone `**`).
+    """
+    if not text:
+        return text
+    blocks = [b.strip() for b in re.split(r"\n\s*\n", text.strip()) if b.strip()]
+    if len(blocks) < 2:
+        return text
+    kept: list[str] = []
+    changed = False
+    for b in blocks:
+        sym = sum(c in _MARKUP_SYM for c in b)
+        alnum = sum(c.isalnum() for c in b)
+        noise = (len(b) >= min_block and sym / len(b) >= min_sym_share
+                 and alnum / len(b) <= max_alnum_share)
+        if alnum == 0:
+            # a drawn rule (`---`, `***`, `===`) is kept; a stray `**` or a block of
+            # `** ** …` symbols is noise
+            if len(set(b.strip())) >= 2 and all(c in _MARKUP_SYM or c.isspace() for c in b):
+                noise = True
+            elif len(b) <= 4 and set(b) <= set("*_`"):
+                noise = True
+        if noise:
+            changed = True
+            continue
+        kept.append(b)
+    if not changed:
+        return text
+    return "\n\n".join(kept).strip()
 
 
 def collapse_loops(text: str, max_unit: int = 160, min_repeats: int = 4,

@@ -737,7 +737,8 @@ and what you are looking for — …") and is dropped, as is a segment that is o
 markup punctuation (a `<</</</` filler run) or a short standalone opening-tag
 fragment left mid-post (`<shell>`, `<`, `<shell">`). A message ending in an
 unbalanced attribute fragment (`command="cd /c && /c/a/c` — no closing quote) loses
-that tail, as does a trailing run of unterminated closing-tag fragments (`</output truncated`, `</s`). A message that carries leaked tool-call markup (a tool tag name, `command=`,
+that tail, as does a trailing run of unterminated closing-tag fragments (`</output truncated`, `</s`). A paragraph that is mostly markdown-symbol noise
+(≥ 40 % of `* _ ` # > ~ |` and ≤ 35 % alphanumerics, e.g. `** ** ** ** …`) is dropped too. A message that carries leaked tool-call markup (a tool tag name, `command=`,
 `_call>`) loses its markup-fragment segments (`<</shell>`, `</`, a bare `command="…`
 line). A 4-word phrase recurring ≥ 5 times (≥ 7 % of 4-grams) is treated as a phrase
 loop and the paragraphs carrying it are dropped. A message wrapped in a literal

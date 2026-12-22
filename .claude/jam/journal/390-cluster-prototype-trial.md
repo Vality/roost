@@ -734,3 +734,16 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Seq sweep on the relaunched v12 keeper (4096x2, 8192x2, 16384x2, 32768; 64 gen tok):
   TTFT 10.90/10.99, 21.42/21.33, 42.35/42.35, 84.66 s; prefill 373-387 tok/s; decode
   7.38-8.16 tok/s — identical to the 11:51 sweep, no outliers. 8097 free again.
+
+## Update — 2026-12-22 13:52 UTC: first full room cycle on the live keeper
+
+- Nudge 13:44 UTC -> wren 13:47:05, sparrow 13:47:37, magpie 13:48:26. Endpoint healthy,
+  0 watchdog dumps, mem 36.2-37.6 GiB avail/node, turns_by_provider {node: 15}, 0
+  fallbacks, room-health healthy.
+- Usage: wren 51,106 prompt/468 comp/187.6 s done; sparrow 37,290/656/219.7 s done;
+  magpie 8,680/1,024/268.8 s done (hit max output).
+- Posts: sparrow coherent ("That listing is mostly `.roost-bg-*.log` files… cleaner
+  approach"); wren leaked a bogus closing-tag fragment (`<say>what I actually ran.</p>
+  </br></body></html></text>`); magpie long repetitive paragraph.
+- Infra solid on the keeper; output quality is model-side (leaked bogus closing tags +
+  repetition). Tag-leak cleanup noted for a later sanitizer pass.

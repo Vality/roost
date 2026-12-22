@@ -101,6 +101,28 @@ magpie 4/3/31.3 s/262. Thinking off is ~2.5× faster wall time and ~7.5× fewer
 completion tokens for the same 1-round trial; posts were clean prose with no markup.
 The trade-off showed once: wren left #2 `todo` after adding the note (closed #1).
 
+## TP=2 vs TP=4: room trial and raw throughput (2026-12-22 00:13–00:19 UTC)
+
+The cluster agent served Qwen3-32B-W4A16 on **2 nodes** (head + tb2, same 32k config,
+`NCCL_ALGO=Tree`) for a window, then restored TP=4. Same 1-round 3-bird room trial
+(32k, thinking off) and raw single-stream/concurrency numbers:
+
+| metric | TP=2 | TP=4 |
+|---|---|---|
+| raw conc 1 (tok/s, p50) | 17.1 (11.68 s) | 16.9 |
+| raw conc 2 agg / per req | 30.1 / 15.1 | 31.5 / — |
+| raw conc 4 agg / per req | 27.8 / 7.0 | 56.8 / — |
+| KV cache tokens / concurrency at 32k | 781,312 / 23.8× | 1.63 M / 49.9× |
+| room trial: activations / turns / tools / posts | 3 / 16 / 13 / 3 | 3 / 10 / 7 / 3 |
+| room trial: wall s / completion tok / tok per post | 132.2 / 828 / 276 | 109.9 / 486 / 162 |
+| room trial: board after | #1 done, #2 todo (1 note) | #1 done, #2 todo (1 note) |
+
+Reading: single-stream TP=2 ≈ TP=4 (+1 %); TP=4 wins clearly at concurrency 4 (~2×)
+and has 2× the KV capacity. The room trial difference is mostly model-path variance
+(the TP=2 trial partly overlapped the raw benchmark; same board outcome). So for the
+room's low-concurrency traffic TP width is not a lever — TP=4 stays the default for
+aggregate throughput; TP=2 only helps if nodes are needed for something else.
+
 ## Live suite on the cluster
 
 `tests/test_live.py` (12 tests — provider shapes, tool loop, two-bird room, commands

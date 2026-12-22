@@ -1044,3 +1044,9 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   direct-store path cleans and drops the same way. Test added.
 - Full suite on the a8e7a80 build: **420 passed** (385 s).
 - Room idle; restart to load 841d9ab later (no rush — next nudge ~19:05). Quota 41 %.
+- Cycle at 18:11:39 (restart on the 841d9ab empty-post build; idle 18:12:58): wren
+  yielded 2 turns/0 tools/67.6 s (0.225); sparrow done 3/1/70.3 s (0.0); magpie yielded
+  4/2/76.0 s (0.075). Usage cached: wren 10,752/15,005 = 72 %, sparrow 19,072/23,902 =
+  80 %, magpie 27,264/32,215 = 85 %. 0 errors, 0 fallbacks. Posts coherent and short:
+  sparrow 49 chars, magpie 74 chars. Sent the 18:13 status to the cluster agent; full
+  suite re-running on the 841d9ab build.

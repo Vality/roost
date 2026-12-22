@@ -957,3 +957,47 @@ async def test_repeated_malformed_tool_args_end_the_activation_early():
     finally:
         await r2.stop()
     assert res2.outcome == "done", res2.outcome
+
+
+def test_drop_tool_markup_fragments_cleans_only_marked_messages():
+    """Posts carrying leaked tool-call markup lose their markup-fragment segments
+    (the 18:04 UTC live shapes): '<</shell>', '</', and a bare command="… line."""
+    from roost.health import collapse_repeats, drop_tool_markup_fragments
+
+    text = ("I'll check the actual state on #15 — let me do the following tools.\n\nShell.\n\n"
+            "<</shell>\ncommand</shell</>\n\n</\n\nLet me issue a proper check now.")
+    out = drop_tool_markup_fragments(text)
+    assert "I'll check the actual state on #15" in out and "Let me issue a proper check now." in out
+    assert "</" not in out and "<</" not in out and "command</" not in out
+    # a bare attribute line is dropped entirely
+    assert drop_tool_markup_fragments('command="ls -la /work 2>/dev/null</shell>') == ""
+    # a message with a <status> wrapper and no tool-markup signal is untouched
+    wrapped = ("The contradiction note remains unresolved.\n\n"
+               "<status> Task #6 confirmed via file discovery. </status>")
+    assert drop_tool_markup_fragments(wrapped) == wrapped
+    # ordinary prose about HTML is untouched
+    prose = "Use <div> and </div> tags in HTML."
+    assert drop_tool_markup_fragments(prose) == prose
+    assert collapse_repeats(text) == out or "shell" not in collapse_repeats(text).lower()
+
+
+def test_drop_phrase_loop_paragraphs_removes_a_circling_phrase():
+    """A degenerate post can circle one short phrase across paragraphs ('… what you
+    are looking for.'). When a 4-word phrase recurs >=5 times (>=7 % of 4-grams),
+    paragraphs carrying it are dropped; normal prose is untouched."""
+    from roost.health import collapse_repeats, drop_phrase_loop_paragraphs
+
+    text = ("I'll check the actual state on #15 — let me do the following tools.\n\n"
+            "Let me issue a proper one — what you are looking for.\n\n"
+            "Let me now just issue one — what you are looking for.\n\n"
+            "Let me just call one — what you are looking for.\n\n"
+            "* what you are looking for * — what you are looking for.\n\n"
+            "Let me now * what you are looking for.")
+    out = drop_phrase_loop_paragraphs(text)
+    assert out.startswith("I'll check the actual state on #15")
+    assert out.count("looking for") == 0
+    assert len(collapse_repeats(text)) <= len(out) + 5
+    # two mentions of a phrase in normal prose are not a loop
+    prose = ("We are looking for a fix. The search continues. "
+             "Later we are looking for a test that proves it.")
+    assert drop_phrase_loop_paragraphs(prose) == prose

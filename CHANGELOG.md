@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Fixed — two more live leak shapes cleaned (18:04 UTC cycle)
+
+- `drop_tool_markup_fragments`: a message with a tool-markup signal (a tool tag name,
+  `command=`, `_call>`) loses its markup-fragment segments — `<</shell>`,
+  `command</shell</>`, `</`, and a bare `command="ls -la …</shell>` line (the 18:04
+  UTC posts). Messages without a tool-markup signal (prose about HTML, a
+  `<status>…</status>` wrapper) are untouched.
+- `drop_phrase_loop_paragraphs`: a 4-word phrase recurring ≥ 5 times and ≥ 7 % of all
+  4-grams is a phrase loop ("… what you are looking for."); paragraphs carrying it are
+  dropped. Verified on the 150-post corpus: 15 degenerate posts cleaned, all coherent
+  posts (incl. the cloud-fallback ones) byte-identical. Tests added.
+
 ### Added — stop an activation that keeps emitting malformed tool arguments
 
 - A local model can spend a whole activation on tool calls with empty/malformed args

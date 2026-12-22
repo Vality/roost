@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed — strip a bare `<param_name=…>` tag from content
+
+- DeepSeek-V4.1 started a post with a bare `<param_name="command" string="true">` tag
+  (live room 19:33 UTC). `_STRAY_DSML_TAG_RE` now covers `param_name` too, so the tag
+  is dropped and the text kept. Test:
+  `test_openai_strips_a_bare_param_name_tag_from_content`.
+
 ### Fixed — recover the text of a self-closing `<say text="…" />` emitted as content
 
 - DeepSeek-V4.1 emitted `<say text="What I actually found: state on disk." />` as a

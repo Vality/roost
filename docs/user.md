@@ -702,6 +702,17 @@ one-line roost notice is posted to the room saying which bird is cooling down,
 for how long and why, and that `!resume <bird>` / `!clear <bird>` brings it back
 early (either one also resets the trip counter).
 
+### Message cleaning (degeneration sanitizer)
+
+A looping model's post is cleaned before it is stored (and so before it enters the
+prompt context): `collapse_repeats` in `health.py` drops near-duplicate paragraph
+blocks, collapses tandem character loops (a unit of 1–160 chars repeated ≥ 4 times,
+e.g. `/c/c/c/c/…` or `— — — —`, down to one copy) and removes sentences that echo a
+sentence already kept (≥ 6 words, word-trigram Jaccard ≥ 0.8). Short repeated
+fragments (a markdown rule, a bullet list) and drawn punctuation runs are left
+alone, and a text that is *wholly* repetition is returned unchanged so the
+degeneracy detector sees its real shape. Text with no repetition is byte-identical.
+
 ### Think blocks (reasoning)
 
 When a bird has thinking enabled (`thinking:` other than `off`) the model's reasoning is

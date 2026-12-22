@@ -19,28 +19,104 @@ def _norm(text: str) -> list[str]:
     return re.findall(r"[a-z0-9]+", text.lower())
 
 
-def collapse_repeats(text: str, similarity: float = 0.8) -> str:
-    """Drop near-duplicate paragraphs from a message.
+#: characters that alone make a loop unit meaningless (punctuation / whitespace runs)
+_LOOP_FILLER = set("-=*_#~`|+<>.,:;!?\"'()[]{}—–…•")
 
-    A model that gets stuck enumerating the same plan can emit the same block over and
-    over until the token budget runs out, and the whole thing becomes a room post.
-    Paragraph-shaped blocks (separated by blank lines) that are near-duplicates of an
-    earlier block (word-trigram Jaccard >= `similarity`) are removed. Text with no
-    repeated blocks is returned unchanged.
+
+def collapse_repeats(text: str, similarity: float = 0.8) -> str:
+    """Clean a degenerate message: drop near-duplicate blocks, loops and echoed lines.
+
+    A model that gets stuck repeating itself can emit the same block over and over
+    until the token budget runs out, and the whole thing becomes a room post — which
+    then sits in the verbatim prompt context and feeds the loop on the next activation.
+    Three passes, each a no-op on ordinary text:
+
+    1. paragraph blocks (separated by blank lines) that are near-duplicates of an
+       earlier block (word-trigram Jaccard >= `similarity`) are removed;
+    2. a tandem character loop — a short unit repeated many times in a row ("/c/c/c/…",
+       "— — — —") — is collapsed to one occurrence of the unit;
+    3. a sentence that is a near-duplicate of a sentence already kept (>= 6 words,
+       Jaccard >= `similarity`) is dropped.
+
+    Text with no repetition is returned unchanged.
     """
     if not text or not text.strip():
         return text
-    blocks = [b.strip() for b in re.split(r"\n\s*\n", text.strip()) if b.strip()]
-    if len(blocks) < 2:
+    out = text
+    blocks = [b.strip() for b in re.split(r"\n\s*\n", out.strip()) if b.strip()]
+    if len(blocks) >= 2:
+        kept: list[str] = []
+        for b in blocks:
+            # a short block (a markdown rule, a bullet) is not a repeated plan: only
+            # dedupe blocks with enough words to be a real paragraph (>= 3 words)
+            if len(_norm(b)) >= 3 and any(jaccard_trigrams(b, k) >= similarity for k in kept):
+                continue
+            kept.append(b)
+        if len(kept) < len(blocks):
+            out = "\n\n".join(kept)
+    out = collapse_loops(out)
+    out = dedupe_sentences(out, similarity=similarity)
+    return out
+
+
+def collapse_loops(text: str, max_unit: int = 160, min_repeats: int = 4,
+                   min_run: int = 24) -> str:
+    """Collapse a tandem character loop: the same unit repeated back-to-back.
+
+    A model can get stuck emitting one token over and over ("/c/c/c/c/…" for the rest
+    of its output budget) or a separator run ("— — — —"). A run of >= `min_repeats`
+    consecutive copies of a unit of 1..`max_unit` characters and >= `min_run`
+    characters total is replaced by a single copy of the unit. Units that are only
+    whitespace or punctuation are left alone (a drawn line is not a loop).
+    """
+    if not text or len(text) < min_run:
         return text
+    pat = re.compile(rf"(.{{1,{max_unit}}}?)\1{{{min_repeats - 1},}}", re.DOTALL)
+
+    def rep(m: re.Match[str]) -> str:
+        unit, run = m.group(1), m.group(0)
+        if len(run) < min_run:
+            return run
+        stripped = unit.strip()
+        if not stripped or set(stripped) <= _LOOP_FILLER:
+            return run
+        return unit
+
+    return pat.sub(rep, text)
+
+
+def dedupe_sentences(text: str, similarity: float = 0.8, min_words: int = 6) -> str:
+    """Drop sentences that are near-duplicates of a sentence already kept.
+
+    Splits on sentence ends and newlines, keeping the original separators; a segment
+    with at least `min_words` words is dropped when its word-trigram Jaccard against a
+    previously kept segment is >= `similarity`. If more than half the segments would
+    be dropped (a wholly degenerate text), the text is returned unchanged — the caller
+    (degeneracy scoring / cooldown) should see the real shape of the output.
+    """
+    if not text:
+        return text
+    parts = re.split(r"((?<=[.!?])\s+|\n+)", text)
     kept: list[str] = []
-    for b in blocks:
-        if any(jaccard_trigrams(b, k) >= similarity for k in kept):
+    out: list[str] = []
+    dropped = 0
+    for i, seg in enumerate(parts):
+        if i % 2 == 1:  # a separator
+            out.append(seg)
             continue
-        kept.append(b)
-    if len(kept) == len(blocks):
+        st = seg.strip()
+        if not st:
+            out.append(seg)
+            continue
+        words = re.findall(r"[A-Za-z0-9']+", st)
+        if len(words) >= min_words and any(jaccard_trigrams(st, k) >= similarity for k in kept):
+            dropped += 1
+            continue
+        kept.append(st)
+        out.append(seg)
+    if dropped > len(kept):
         return text
-    return "\n\n".join(kept)
+    return "".join(out)
 
 
 def jaccard_trigrams(a: str, b: str) -> float:

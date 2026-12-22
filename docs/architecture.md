@@ -63,7 +63,10 @@ between activations → prefix-cacheable); zones 3–4 are user messages.
 1. **Static (system)** — roost preamble (how the room, tools and `say` work), the
    bird's identity (name, id, role, home channel), the bird's prompt, the mission,
    the roster (other birds and humans), the skills/MCP catalogue, the built-in
-   tool summary.
+   tool summary. Nothing here may change between activations: live per-bird state
+   (paused / thinking / …) lives in `state_text` at the end of the per-activation
+   bundle. Measured on vLLM, one volatile line in the system tail drops the
+   prefix-cache hit rate from 97 % to 21 % for everything after it.
 2. **Rolling summaries** — last hour / day / week / month / year for the channel.
 3. **Local context** — recent messages verbatim (up to `keep_verbatim` and
    `budget.recent_pct`—default 60%—of the local budget), then tiered compressed

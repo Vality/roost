@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+### Fixed — prompt-cache-hit regression from volatile roster state (local inference)
+
+- The "static" system prompt embedded each bird's live `state`/`paused` flags in the
+  roster. Those flip every activation (`idle` → `thinking`), and a vLLM prefix-cache
+  probe measured the cost: 1792/1850 cached tokens (97 %) on a static system tail vs
+  384/1858 (21 %) when a single state line changed. The roster is now static (name,
+  id, role only); live flags moved to a `state_text` line at the END of the
+  per-activation bundle (volatile content after the shared prefix). Test:
+  `test_roster_is_static_and_live_state_lives_in_the_bundle`.
+
+### Changed — message cleaner now collapses tandem loops and echoed sentences
+
+- `collapse_repeats` (applied to every bird post in `post_bird_message`) gains two
+  passes beyond paragraph dedupe: `collapse_loops` collapses a unit repeated ≥ 4
+  times in a row (e.g. `/c/c/c/c/…`, `— — — —`) to one copy — filler-only units and
+  drawn punctuation runs are left alone; `dedupe_sentences` drops a sentence (≥ 6
+  words) that is a near-duplicate (word-trigram Jaccard ≥ 0.8) of one already kept.
+  Short repeated fragments (markdown rules, bullets) are untouched, a wholly
+  degenerate text is returned unchanged so the degeneracy detector sees its real
+  shape, and ordinary text is byte-identical. Calibrated on the live room's 129
+  posted bird messages: changes exactly the 4 degenerate posts, leaves the other 125
+  unchanged. Tests added in `test_e003_runner.py`.
+
 ### Added — agent workspaces: isolated project roots with per-workspace tools and permissions
 
 - A roost can now run several projects side by side on one host. A new top-level

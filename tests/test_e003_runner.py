@@ -786,3 +786,31 @@ def test_cut_degenerate_tail_truncates_a_word_salad_tail_only():
     assert cut_degenerate_tail(answers) == answers
     # a short message is never tail-cut
     assert cut_degenerate_tail("And. The. sandbox. And. The. sandbox.") == "And. The. sandbox. And. The. sandbox."
+
+
+@pytest.mark.asyncio
+async def test_misnamed_single_tool_argument_is_coerced(tmp_path):
+    """A local model sometimes emits the right value under a generic key (observed from
+    DeepSeek-V4.1: shell call with `{"string": "cd /work && ls"}`). The registry
+    recovers the value for a tool's single required argument before the gate runs;
+    ambiguous or multi-key args are left for the tool's own validation."""
+    from roost.tools import _coerce_args
+    r, _ = make_roost()
+    shell = r.tools.get("shell")
+    assert _coerce_args(shell, {"string": "ls /work"}) == {"string": "ls /work", "command": "ls /work"}
+    # already correct / declared key: untouched
+    assert _coerce_args(shell, {"command": "ls"}) == {"command": "ls"}
+    # an empty generic value is not a command
+    assert _coerce_args(shell, {"string": ""}) == {"string": ""}
+    # two generic keys: ambiguous, untouched
+    assert _coerce_args(shell, {"a": "ls", "b": "pwd"}) == {"a": "ls", "b": "pwd"}
+    # a tool with two required args is not coerced
+    wf = r.tools.get("write_file")
+    assert _coerce_args(wf, {"string": "x"}) == {"string": "x"}
+    # end to end: a coerced shell call actually runs
+    r.cfg.channels[0].cwd = str(tmp_path)
+    (tmp_path / "f.txt").write_text("ok")
+    ctx = ToolContext(store=r.store, cfg=r.cfg, bird_id="wren", channel="general", roost=r,
+                      extra={"sandbox": r.sandbox, "classifier": None})
+    res = await r.tools.execute("shell", {"string": "cat f.txt"}, ctx)
+    assert res.ok and "ok" in res.content

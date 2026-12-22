@@ -219,6 +219,9 @@ class ToolRegistry:
                               error=f"tool {name!r} ({t.category}) is disabled for {ctx.bird_id} by its permissions")
         if not isinstance(args, dict):
             args = {}
+        # recover a misnamed single argument before the gate so the classifier sees the
+        # real command (e.g. `{"string": "rm -rf /"}` for `shell`, not `tool shell: {...}`)
+        args = _coerce_args(t, args)
         # central classifier gate for every tool the config lists in classifier.gate_tools
         denied = await self._gate(t, args, ctx)
         if denied is not None:
@@ -228,6 +231,34 @@ class ToolRegistry:
         except Exception as exc:  # a tool must never crash the runner
             log.exception("tool %s raised", name)
             return ToolResult(ok=False, error=f"{type(exc).__name__}: {exc}")
+
+
+def _coerce_args(tool: Tool, args: dict[str, Any]) -> dict[str, Any]:
+    """Recover a model's misnamed single argument.
+
+    A local model sometimes emits the right value under a generic key instead of the
+    argument name (`{"string": "cd /work && ls"}` for the `shell` tool's `command`,
+    observed from DeepSeek-V4.1's DSML emitter). When a tool declares exactly one
+    required property, that property is missing, no supplied key is a declared
+    property, and exactly one supplied value is a non-empty string, use that value
+    for the required property. Anything else is returned unchanged (the tool's own
+    argument check reports the error).
+    """
+    if not args:
+        return args
+    req = tool.parameters.get("required") or []
+    if len(req) != 1:
+        return args
+    need = req[0]
+    if need in args:
+        return args
+    props = tool.parameters.get("properties") or {}
+    if any(k in props for k in args):
+        return args
+    values = [v for v in args.values() if isinstance(v, str) and v.strip()]
+    if len(values) != 1 or len(args) != 1:
+        return args
+    return {**args, need: values[0]}
 
 
 # ======================================================================================

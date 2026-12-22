@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Added — recover a misnamed single tool argument
+
+- Local models sometimes put the right value under a generic key (`{"string": "cd /work && ls"}`
+  for `shell`'s `command`; observed from DeepSeek-V4.1's DSML emitter on the live room, 1
+  of 55 shell calls in two cycles, while 14 arrived as `{}` and failed normally). The
+  registry now maps such an argument onto the tool's single required property before the
+  safety gate runs — so the classifier sees the real command, and the call succeeds instead
+  of costing a turn. Only when the tool has exactly one required property, that property
+  is missing, no supplied key is a declared property, and exactly one non-empty string
+  value was given; ambiguous args are left to the tool's own validation. Test:
+  `test_misnamed_single_tool_argument_is_coerced`.
+
 ### Fixed — prompt-cache-hit regression from volatile roster state (local inference)
 
 - The "static" system prompt embedded each bird's live `state`/`paused` flags in the

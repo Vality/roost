@@ -526,3 +526,19 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   RAM 2.5-3.3 GiB. Wren ran 8 turns/7 tools/545 s with 0 posts; sparrow/magpie errored.
   So concurrent multi-bird room traffic (many turns, ~15k prompts) reliably triggers the
   mhc stall; this time the engine did not recover. No 131k probe started (endpoint down).
+
+## Update — 2026-12-22 10:34 UTC: v10 crash cause confirmed; v11 relaunched (KV cap 8 GiB, step timeout 1200 s)
+
+- Cluster agent cleaned all 4 nodes (orphaned API server + workers killed). Cause: memory
+  pressure, not a new bug — each node runs at ~95% of the 119 GiB unified RAM, workers had
+  only ~2.8-3.9 GB free and 16/32 GiB swap used, ~2 GiB of worker Python heap swapped.
+  The mHC layer header has no optimised kernel on gfx1151 (tilelang/aiter absent) so it
+  runs a Python/ATen fallback; when its pages are swapped a single execute_model step
+  takes >90 s (watchdog dumps 03:10/03:16/03:19/03:22 during the room trial); in v10 the
+  last exceeded the 240 s sample_tokens RPC timeout -> EngineDeadError. The room trial
+  (3 birds, ~15k prompts, many turns) creates more concurrent decode+prefill and pushes
+  memory over the edge; single probes did not.
+- v11 relaunched 10:32 UTC: v10 + `--kv-cache-memory-bytes 8 GiB` (frees ~11 GiB RAM/node
+  for OS + Python heap) + `VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS=1200` (a slow step no longer
+  kills the engine). Load ~11 min. On health 200 Roost reruns the room trial as-is; if
+  stalls persist the cluster agent pursues the disk-backed engram patch (-24 GiB/node).

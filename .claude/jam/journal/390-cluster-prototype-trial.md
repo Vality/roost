@@ -319,3 +319,19 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   (47/48), host gather into pinned staging -> H2D -> existing Triton lookup.
 - Pointed the cluster agent at the class and the layout; suggested loading from local
   NVMe so the page cache holds hot rows.
+
+## Update — 2026-12-22 02:23 UTC: NVMe copies started; NemoChonk download paused
+
+- Cluster agent (02:17 UTC): parallel copy of base DeepSeek checkpoint to local NVMe on
+  all 4 nodes (8 workers/node, 467.9 GiB each; free 1.55-1.69 TB, base + mxfp4 variant
+  843 GiB fit). Will copy the mxfp4 variant when the conversion finishes (~20-30 min
+  from 02:17). v5 retry will serve the mxfp4 checkpoint from local NVMe on 8097; disk-backed
+  fp8 engram (page-cache pread + fadvise WILLNEED, no NFS in lookup) is the comparison arm.
+- Owner asked (02:10 UTC) to download the latest Mistral "NemoChonk" previews to the NAS
+  for quanting: `mistralai/NemoChonk-Nano-95B-A7B-Preview` (~63 GB, 4 shards) and
+  `mistralai/NemoChonk-Flash-422B-A24B-Preview` (~258 GB, 13 shards), both ungated.
+  Started in background via `hf download` (`/var/tmp/dl-nemochonk.sh`); paused at 02:22 UTC
+  at the cluster agent's request (NAS bandwidth needed for conversion + 4-node copy).
+  47-48 GiB of the Nano-95B is on the NAS with a resumable `.incomplete` marker; the 422B
+  has not started. Resume when the cluster agent pings (copy + conversion done, ~30-40 min).
+- Room healthy on 8093 (turns node:3, 0 fallbacks) until the v5 retry announce.

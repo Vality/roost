@@ -1199,3 +1199,16 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   ≥ 80 %, ≥ 3 shared, drops ≥ 2 echoes) — corpus: only degenerate posts change.
   sparrow still in flight (malformed `cd /work ; ls /</ ;</` call at 21:33). Suite
   rerun in progress; file tests + ruff green.
+- 21:26-build cycle complete (restart 21:26 UTC on 5225ea3): magpie yielded 2 turns/
+  86.2 s (7,518 / 7,296 = 97 %, comp 119); wren done 2 turns/1 tool/112.9 s (6,919 /
+  3,328 = 48 %, comp 256) — post was the contained-echo shape (fixed c3561ac);
+  sparrow `max_turns` 10 turns/9 tools/562.0 s (134,486 prompt / 120,192 cached = 89 %,
+  comp 3,478) — its tool calls were mostly malformed (`ls /</ ;</`, a broken JSON
+  command, a bare DSML param tag, an empty command) interleaved with two valid
+  `echo` calls, so the malformed-args streak reset each time. No post (budget
+  exhausted notice). Model-side arg degeneration again — the guard only watches
+  consecutive all-malformed turns, so interleaved valid calls let it reach the turn
+  cap. Watch: if this recurs, count malformed turns in the window rather than a
+  strict streak.
+- Room restarted 21:39 UTC on c3561ac while all birds idle -> contained-echo fix live.
+- Full-suite rerun (bc1gnx2cr) still running at 21:39 (>12 min); file tests + ruff green.

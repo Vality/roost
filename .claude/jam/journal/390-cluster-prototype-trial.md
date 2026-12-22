@@ -287,3 +287,20 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   is the cheap flag, local NVMe staging the fallback; cluster agent will try prefetch
   on the next DeepSeek reload.
 
+
+
+## Update — 2026-12-22 01:46 UTC: DeepSeek v4 load failed on memory; 8093 restored; room resumed
+
+- DeepSeek-V4.1 on 8097 loaded all 48/48 shards (68.72 GiB, 59 min) but failed at
+  01:33:42 UTC in the KV-cache/profile stage with a 512 MiB HIP OOM on all four ranks:
+  `torch.empty(VLLM_SPARSE_INDEXER_MAX_LOGITS_MB=512)` in `rocm_aiter_mla_sparse.py:1624`
+  with only 314 MiB free (69.1 GiB torch + 47 GiB engram + KV). The patched gfx1151
+  indexer paths themselves ran. So memory, not kernel support, is the wall.
+- 8093 TP=4 restored 01:40:38 UTC (health 200, max-model-len 32768, thinking-off smoke OK).
+  Room resumed 01:42:48 UTC; `room-health.sh` healthy; turns_by_provider {'node': 2},
+  fallbacks 0, no leaked markup.
+- Next cluster step: mxfp4 engram requant (~22.9 GiB/rank back), lower
+  `VLLM_SPARSE_INDEXER_MAX_LOGITS_MB` (e.g. 128), `--safetensors-load-strategy prefetch`,
+  retry 8097 ~1.5-2 h from 01:40 UTC; then I run `scripts/long_context_probe.py` against
+  8097 when it serves and consider `scripts/switch_room.py`.
+- Quota 01:37 UTC: interval 50 %, weekly 56 % → continue.

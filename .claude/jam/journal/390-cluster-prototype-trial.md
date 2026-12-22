@@ -1159,3 +1159,12 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Tests: `test_json_wrapped_fragment_soup_post_is_dropped` (unwrap, soup drop,
   valid-JSON parse, ordinary text untouched, bulleted list not soup, short prose
   not soup). Full suite running.
+
+- Post-restart cycle 21:20 UTC (3efa32e build, room restarted 21:17 while idle):
+  sparrow done 4 turns / 77.1 s, prompt 30,159 / 25,600 cached (85 %), comp 153;
+  wren `max_turns` 10 turns / 228.4 s, 98,554 / 89,984 (91 %), comp 1,010;
+  magpie yielded 5 turns / 268.3 s, 31,372 / 30,720 (98 %), comp 1,311.
+  0 errors, 0 fallbacks (turns node:19). Two small items to follow up:
+  sparrow's 21:21:45 post is a 19-char stray tag `<and do you say="">` (new leak
+  shape — HTML-ish tag with a phrase inside, not matched by `_is_markup_fragment`
+  because it has >1 word); wren hit the 10-turn cap (worth a look if it repeats).

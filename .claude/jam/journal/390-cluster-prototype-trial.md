@@ -1007,3 +1007,28 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   identically to non-streamed (checked live). Sparrow's 10 turns called shell with `{}`
   repeatedly (malformed args, model-side).
 - Full suite with the streaming change: **419 passed** (8 warnings, 497 s).
+
+## Update — 2026-12-22 18:08 UTC: malformed-args guard (1795f19); two more live leak shapes cleaned (a8e7a80)
+
+- Sync 18:00 UTC: quota 41 % interval / 30 % weekly, continue. v15 healthy, idle.
+- Shipped `1795f19` (runner): after 2 consecutive turns whose every tool call failed on
+  a missing/malformed argument the runner adds a `[TOOL ARGS]` correction message; at
+  a streak of 4 it ends the activation with outcome `malformed_tool_args` (with the
+  usual no-post system notice). One valid call resets the streak. Motivation: sparrow's
+  17:37 activation burned 10 turns of `shell {}` (257 s, no post). Test added.
+- Cycle at 18:02:56 (restart on the guard build; idle 18:04:38): wren done 2 turns/0
+  tools/69.7 s (0.075); sparrow done 1/0/73.2 s (0.075); magpie yielded 7/5/104.5 s
+  (0.0). Usage cached: wren 8,448/8,620 = 98 %, sparrow 0/6,573 (fresh), magpie
+  58,240/64,603 = 90 %. 0 errors, 0 fallbacks. Guard not triggered this cycle.
+- New leak shapes in the two posts:
+  - wren 68 chars: a bare argument line `command="ls -la /work/work ... </shell>`;
+  - sparrow 380 chars: `<</shell>`, `command</shell</>`, `</` fragments, then a
+    paragraph phrase loop ("Let me issue a *proper* one — what you are looking for. /
+    Let me now just issue * one — what you are looking for. / …").
+- Shipped `a8e7a80` (health): `drop_tool_markup_fragments` (only when the text carries
+  a tool-markup signal: drop short markup-fragment segments and bare attribute lines;
+  prose about HTML and a `<status>` wrapper untouched) and
+  `drop_phrase_loop_paragraphs` (a 4-word phrase recurring >=5 times and >=7 % of
+  4-grams -> drop the paragraphs carrying it). Calibrated on the 150-post live corpus:
+  15 degenerate posts cleaned, all coherent posts byte-identical. Tests added.
+- Room restarted 18:07:38 UTC to load it (all idle) -> cycle started; watching.

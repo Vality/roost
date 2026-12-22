@@ -1066,3 +1066,9 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   text" untouched. Test added; docs in `054aea8`.
 - Not restarting the room for this one until the 19:11 cycle has run (no rush, the room
   is idle and the leak is cosmetic). Quota window resets 20:00 UTC.
+- Cycle at 18:32:40 (restart on the a1062af say-attr build; idle 18:34:53): magpie
+  yielded 2 turns/0 tools/52.5 s (0.225); sparrow yielded 5/2/119.4 s (0.0); wren
+  yielded 7/4/136.6 s (0.0). Usage cached: magpie 11,136/15,757 = 71 %, sparrow
+  34,432/39,355 = 87 %, wren 59,520/70,049 = 85 %. 0 errors, 0 fallbacks. No posts
+  this cycle: all three ended with an empty completion (`yielded`, no text) — a
+  model-side empty turn, nothing stored (correct).

@@ -1006,3 +1006,4 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   (no single generation ran long enough to trip it); streamed tool calls reassemble
   identically to non-streamed (checked live). Sparrow's 10 turns called shell with `{}`
   repeatedly (malformed args, model-side).
+- Full suite with the streaming change: **419 passed** (8 warnings, 497 s).

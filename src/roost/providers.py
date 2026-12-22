@@ -94,7 +94,7 @@ _DSML_PARAM_RE = re.compile(
     re.DOTALL)
 # stray DSML/parameter tag fragments a malformed call leaves behind in the text
 _STRAY_DSML_TAG_RE = re.compile(
-    r"</?｜DSML｜[^>]*>|</?(?:parameter|invoke|calls|from)\b[^>]*>", re.IGNORECASE)
+    r"</?｜DSML｜[^>]*>|</?(?:parameter|param_name|invoke|calls|from)\b[^>]*>", re.IGNORECASE)
 # bogus HTML-ish closing tags a model can emit as text (observed from DeepSeek-V4.1:
 # "<say>what I actually ran.</p></br></body></html></text>"). Only closing tags and the
 # say wrapper tag are removed; ordinary prose with a stray "<" is left alone.

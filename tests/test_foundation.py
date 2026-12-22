@@ -880,3 +880,16 @@ def test_openai_recovers_text_from_a_self_closing_say_tag():
     plain = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
         "content": "a normal sentence about say text"}}]})
     assert plain.text == "a normal sentence about say text"
+
+
+def test_openai_strips_a_bare_param_name_tag_from_content():
+    """DeepSeek-V4.1 started a post with a bare `<param_name="command" …>` tag
+    (live room 19:33 UTC). The stray parameter tag is dropped, the text kept."""
+    prov = OpenAIProvider(ProviderConfig(kind="openai", base_url="http://x", api_key="k"))
+    turn = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
+        "content": '<param_name="command" string="true">let /work\n\nLet me check.'}}]})
+    assert turn.text.startswith("let /work"), turn.text
+    assert "param_name" not in turn.text
+    plain = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
+        "content": "A parameter name in prose is fine."}}]})
+    assert plain.text == "A parameter name in prose is fine."

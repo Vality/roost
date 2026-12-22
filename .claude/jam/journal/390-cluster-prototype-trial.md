@@ -964,3 +964,16 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
     tags).
   - Verified on the 144-post live corpus: only degenerate posts change. Tests added.
 - Room restarted 17:05:21 UTC to load it (all idle) -> another cycle started.
+
+## Update — 2026-12-22 17:10 UTC: cycle 6 (envelope recovery build) clean; full suite 415
+
+- Cycle 6 (restart 17:05:21 on d9183c7; idle 17:09:05): sparrow yielded 7 turns/6 tools/
+  144.2 s (score 0.0); wren yielded 7/5/160.9 s (0.0); magpie done 1/0/227.4 s (0.075).
+  Usage cached: sparrow 87,808/98,678 = **89 %**, wren 59,264/64,630 = **92 %**, magpie
+  4,608/9,233 = 50 % (fresh 9k prompt). 0 errors, 0 fallbacks.
+- Posts: sparrow 74 chars, magpie 115 chars — short and mostly clean (magpie still ends
+  with a degenerate tail fragment "command=\"cd /c && /c/a/c"). Much less degenerate than
+  cycles 2-4.
+- Full suite after the sanitizer refinements + tag-fragment + envelope-recovery commits:
+  **415 passed** (8 warnings, 632 s). Quota 52 % interval / 31 % weekly, continue.
+- Room is idle on v15 (8097); no restart planned. Next scheduled nudge ~17:22 UTC.

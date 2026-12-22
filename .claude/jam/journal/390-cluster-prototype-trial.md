@@ -568,3 +568,17 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   memory-pressure crash), but model-side degeneration remains in posts.
 - Decision pending with the cluster agent: switch the deployed room to 8097 via
   `scripts/switch_room.py` for a longer trial vs keep 8093 Qwen.
+
+## Update — 2026-12-22 11:08 UTC: room switched to DeepSeek v11 (8097, 131k, thinking off)
+
+- `scripts/switch_room.py --base-url http://192.168.0.67:8097 --model
+  /home/vality/models/DeepSeek-V4.1-Flash-1214-Uncensored-W4A16-mxfp4-engram
+  --context-auto --no-thinking`; context_auto detected 131072 (was 32768).
+- Deployed config additions for the trial: `extra_body` sampling temperature 0.6,
+  top_p 0.95, repetition_penalty 1.05 (cluster agent's suggestion for the degeneration);
+  `run.activation_seconds` 300 -> 900, `run.turn_timeout_seconds` 600,
+  `max_turns_per_activation` 10; `providers.node.request_timeout` 240 -> 900 (a 240 s
+  timeout triggered fallbacks to the cloud `local` provider on the first turns).
+- Room resumed 11:02 UTC on 8097. First minutes: turns_by_provider {node: 4, local: 2},
+  fallbacks 2 ("provider node timed out after 240s") before the request_timeout raise;
+  messages not yet updated in the feed at 11:06 UTC. Monitoring.

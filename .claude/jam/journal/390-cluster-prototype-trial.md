@@ -1051,3 +1051,18 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   sparrow 49 chars, magpie 74 chars. Sent the 18:13 status to the cluster agent; full
   suite re-running on the 841d9ab build.
 - Full suite on the 841d9ab build: **423 passed** (8 warnings, 491 s).
+
+## Update — 2026-12-22 18:33 UTC: sync 18:31; self-closing say-tag recovery (a1062af)
+
+- Sync 18:31 UTC: quota 29 % interval / 29 % weekly (above the 25 % break line; interval
+  resets 20:00 UTC in ~90 min) -> continue, light on tokens. v15 healthy and idle, room
+  on the 841d9ab build, next scheduled nudge ~19:11 UTC (2480 s). turns node:9, 0
+  fallbacks, 0 errors; birds healthy (scores 0.225 / 0.0 / 0.075). Sent the sync to
+  the cluster agent; full suite 423 passed on 841d9ab.
+- One more leak in the 18:08 post seen during the corpus re-scan: wren's 52-char
+  `<say text="What I actually found: state on disk." />` kept the tag as text.
+  Fixed `a1062af`: `_SAY_ATTR_RE` recovers the `text` attribute (parse_response
+  triggers on it too); corpus check: only that post changes; prose mentioning "say
+  text" untouched. Test added; docs in `054aea8`.
+- Not restarting the room for this one until the 19:11 cycle has run (no rush, the room
+  is idle and the leak is cosmetic). Quota window resets 20:00 UTC.

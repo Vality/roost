@@ -980,3 +980,22 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Full suite after d9183c7 (envelope recovery + fragment drop): **417 passed** (8
   warnings, 1105 s). Room idle on v15 (17:28 UTC, next nudge ~18:05 after the 17:05
   restart reset the timer).
+
+## Update — 2026-12-22 17:40 UTC: streaming completions + mid-generation loop stop enabled
+
+- Lever found from the live usage rows: 10 of 18 activations hit the 1024-token output
+  cap; worst were single-turn degenerate loops at ~7 tok/s decode (210-290 s each).
+- Verified the v15 endpoint streams SSE with `stream_options.include_usage`, and that
+  a streaming client disconnect cancels generation server-side (probe: closed after 25
+  chunks -> 12 tokens generated, not 600).
+- Shipped `410f4b6`: `ProviderConfig.stream` / `loop_stop`; OpenAI provider streams,
+  reassembles content/reasoning/tool-call args/usage, and watches the growing text with
+  `health.loop_reason` (tandem char loop, a trigram dominating the tail, low-diversity
+  tail — conservative: fires on 8 degenerate prefixes of the live corpus, 0 coherent
+  posts, 0 of the 3 cloud-fallback posts). On a loop it closes the stream, returns the
+  partial text with `raw.loop_stopped`, estimates completion tokens (no usage chunk on
+  abort), runner logs a `loop_stopped` activity event. Live check: a looping prompt
+  aborted at 13.4 s / 434 chars; streamed tool call identical to non-streamed.
+- Deployed `~/.config/roost/roost.yaml` node provider: `stream: true`, `loop_stop: true`
+  (backup /var/tmp/roost.yaml.bak.*). Room restarted 17:37:14 UTC -> cycle started
+  immediately; watching it. Tests 417 + new streaming test; ruff clean.

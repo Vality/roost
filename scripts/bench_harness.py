@@ -131,7 +131,8 @@ def raw_bench(base_url: str, model: str, concurrencies: list[int], per_conc: int
 async def room_bench(base_url: str, model: str, nudges: int, out_path: str | None,
                      tool_calls_limit: int, turns_limit: int, activation_seconds: int,
                      context_size: int, max_output_tokens: int,
-                     birds: list[str] | None = None, no_thinking: bool = False) -> dict:
+                     birds: list[str] | None = None, no_thinking: bool = False,
+                     sampling: dict | None = None) -> dict:
     """Run a small live Roost trial and return structured metrics."""
     from roost.config import ClassifierConfig, SandboxConfig, default_config
     from roost.core import Roost
@@ -144,6 +145,12 @@ async def room_bench(base_url: str, model: str, nudges: int, out_path: str | Non
     if no_thinking:
         # match the deployed local-inference setup (Qwen3 on vLLM): turn reasoning off
         cfg.providers["local"].extra_body = {"chat_template_kwargs": {"enable_thinking": False}}
+    if sampling:
+        # extra request-body fields (e.g. temperature / top_p / top_k / repetition_penalty);
+        # merged into the provider's extra_body so they apply to every room turn
+        eb = dict(cfg.providers["local"].extra_body or {})
+        eb.update(sampling)
+        cfg.providers["local"].extra_body = eb
     cfg.default_model = model
     cfg.classifier = ClassifierConfig(enabled=False)
     wd = tempfile.mkdtemp(prefix="roost-bench-", dir="/var/tmp")
@@ -321,6 +328,12 @@ def main() -> int:
     p.add_argument("--max-output-tokens", type=int, default=1024)
     p.add_argument("--no-thinking", action="store_true",
                    help="send chat_template_kwargs.enable_thinking=false (Qwen3 local endpoints)")
+    p.add_argument("--temp", type=float, default=None,
+                   help="room trial sampling temperature (merged into extra_body)")
+    p.add_argument("--top-p", type=float, default=None, help="room trial top_p")
+    p.add_argument("--top-k", type=int, default=None, help="room trial top_k")
+    p.add_argument("--repetition-penalty", type=float, default=None,
+                   help="room trial repetition_penalty")
     p.add_argument("--out", default=None)
     p.add_argument("--md-out", default=None)
     a = p.parse_args()
@@ -333,11 +346,21 @@ def main() -> int:
                         no_thinking=a.no_thinking)
     room = None
     if not a.skip_room:
+        sampling = {}
+        if a.temp is not None:
+            sampling["temperature"] = a.temp
+        if a.top_p is not None:
+            sampling["top_p"] = a.top_p
+        if a.top_k is not None:
+            sampling["top_k"] = a.top_k
+        if a.repetition_penalty is not None:
+            sampling["repetition_penalty"] = a.repetition_penalty
         room = asyncio.run(room_bench(a.base_url, a.model, a.nudges, None, a.tool_calls,
                                       a.turns, a.activation_seconds, a.context_size,
                                       a.max_output_tokens,
                                       birds=[x.strip() for x in a.birds.split(",") if x.strip()],
-                                      no_thinking=a.no_thinking))
+                                      no_thinking=a.no_thinking,
+                                      sampling=sampling or None))
     payload = {"label": label, "base_url": a.base_url, "model": a.model,
                "raw": raw, "room": room}
     md = render_markdown(label, raw, room)

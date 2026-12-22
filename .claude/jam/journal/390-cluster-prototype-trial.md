@@ -1102,3 +1102,8 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   changes. Test added. (A first `git push` hit a transient remote `commit_refs_rules`
   error; retry succeeded.)
 - Room restarted 20:01:36 UTC on the 51cd469 build -> fresh cycle running; watching.
+- Cycle at 20:01:36 (restart on the 51cd469 build; idle 20:02:48): wren done 2 turns/
+  1 tool/61.3 s (0.0); sparrow yielded 2/0/74.7 s (0.225); magpie yielded 3/2/76.1 s
+  (0.075). Usage cached: wren 10,496/14,607 = 72 %, sparrow 7,552/7,766 = 97 %, magpie
+  18,816/23,492 = 80 %. 0 errors, 0 fallbacks. Wren's post is coherent and self-aware
+  of the malformed call ("That call was malformed (my cwd param had no value)").

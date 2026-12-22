@@ -631,3 +631,14 @@ ROOST_LIVE_CONTEXT_SIZE=8192 ROOST_LIVE_MAX_OUTPUT_TOKENS=1024 \
   --label cluster-qwen3-32b --concurrency 1,2,4 --nudges 1 \
   --out /var/tmp/bench-cluster.json
 ```
+
+### DeepSeek-V4.1 DSML markup leak (v9 room trial, 2026-12-22)
+
+A 3-bird room trial against the DeepSeek-V4.1 131k endpoint (v9 with
+`--tool-call-parser deepseek_v41`) completed end-to-end — 3 activations, 6 turns,
+5 tool calls, 3 posts, 412.5 s — but every post contained malformed DSML tool-call
+markup as text (`<｜DSML｜ invoke>…</｜DSML｜ parameter>…`) and two birds degenerated to
+the 1024-token completion limit. The sanitizer (`providers._split_leaked_markup`) now
+recovers well-formed DSML calls as tool calls and drops malformed DSML fragments and
+stray `</parameter>` tags before a message is stored; `room-health.sh` also flags DSML
+markers in the newest messages.

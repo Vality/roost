@@ -630,3 +630,28 @@ def test_budget_max_prompt_tokens_caps_a_huge_context_window():
     # explicit prompt_budget_tokens also capped
     cfg.budget = BudgetConfig(prompt_budget_tokens=100000, max_prompt_tokens=60000)
     assert cfg.budget_tokens_for(None) == 60000
+
+
+def test_openai_strips_leaked_dsml_tool_markup_from_content():
+    """DeepSeek-V4.1 emits DSML (`<｜DSML｜ invoke …>`, fullwidth U+FF5C). A malformed
+    call the server parser rejected must not reach the room as text; a well-formed one
+    is recovered as a real tool call."""
+    prov = OpenAIProvider(ProviderConfig(kind="openai", base_url="http://x", api_key="k"))
+    marker = "<｜DSML｜"
+    close = "</｜DSML｜"
+    # malformed fragment observed from a real room trial: dropped entirely
+    bad = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
+        "content": "Claiming it now.\n\n" + marker + " invoke>\n" + close + " parameter>\n" + close + " invoke>\n" + close + ">"}}]})
+    assert bad.text == "Claiming it now." and bad.tool_calls == []
+    # a stray closing tag mid-text is stripped
+    stray = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
+        "content": 'The description is literally the task. "</parameter>\n\nso it says'}}]})
+    assert "</parameter>" not in stray.text and "The description" in stray.text
+    # a well-formed DSML call is recovered as a tool call
+    good = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
+        "content": 'I will post now.\n' + marker + ' calls>\n' + marker + ' invoke name="say">\n'
+                   + marker + ' parameter name="text" string="true">hi there'
+                   + close + ' parameter>\n' + close + ' invoke>\n' + close + ' calls>'}}]})
+    assert good.text == "I will post now."
+    assert len(good.tool_calls) == 1 and good.tool_calls[0].name == "say"
+    assert good.tool_calls[0].arguments == {"text": "hi there"}

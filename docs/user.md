@@ -741,7 +741,9 @@ with `\n` left literal and truncated) is unwrapped first. A message whose non-li
 prose is a soup of tiny fragments (≥ 10 sentences, ≥ 50 % of them ≤ 2 words, mean
 ≤ 6 words — e.g. `it is. You can. Now let's. I am. The. So.`) is cleaned to empty,
 so it is dropped rather than stored; markdown list lines are excluded, so a short
-bulleted plan is never mistaken for soup. Short repeated fragments (a markdown rule, a bullet list), closing tags,
+bulleted plan is never mistaken for soup. A message that is only one stray tag
+(`<and do you say="">`) is dropped too; a balanced tag pair or prose with inline
+tags is left alone. Short repeated fragments (a markdown rule, a bullet list), closing tags,
 drawn punctuation runs and lists of varied short answers are left alone, and a text
 that is *wholly* repetition is returned unchanged so the degeneracy detector sees its
 real shape. Text with no repetition is byte-identical.

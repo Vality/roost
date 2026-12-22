@@ -1057,3 +1057,16 @@ def test_json_wrapped_fragment_soup_post_is_dropped():
     prose = "Done. The tests pass. I pushed the fix. The room is quiet now."
     assert not is_fragment_soup(prose)
 
+
+def test_single_stray_tag_post_is_dropped():
+    """A whole post that is just one stray HTML-ish tag with a phrase inside
+    (`<and do you say="">`, DeepSeek-V4.1 21:21 UTC) is cleaned to empty; a real
+    balanced tag pair and prose with inline tags are left alone."""
+    from roost.health import collapse_repeats
+
+    assert collapse_repeats('<and do you say="">') == ""
+    assert collapse_repeats('  <and do you say="">\n') == ""
+    assert collapse_repeats("<status>ok</status>") == "<status>ok</status>"
+    assert collapse_repeats("The HTML <b>bold</b> tag.") == "The HTML <b>bold</b> tag."
+    assert collapse_repeats("Use <div class=\"x\"> to wrap it.") == "Use <div class=\"x\"> to wrap it."
+

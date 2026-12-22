@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed — drop a post that is only one stray tag with a phrase in it
+
+- DeepSeek-V4.1 posted `<and do you say="">` as a whole message (live room 21:21 UTC).
+  `collapse_repeats` now cleans to empty any message that is exactly one stray
+  `<...>` tag (no closing counterpart), so the post is dropped via
+  `empty_post_dropped`; balanced tags (`<status>ok</status>`) and prose with inline
+  tags are left alone. Test: `test_single_stray_tag_post_is_dropped`.
+
 ### Fixed — unwrap a literal `{"text": "…"}` wrapper and drop fragment-soup posts
 
 - DeepSeek-V4.1 posted a whole message as a literal JSON wrapper (`{"text": "State

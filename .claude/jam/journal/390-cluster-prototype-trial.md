@@ -1285,3 +1285,13 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   `def merge_sorted_lists()\n\n</\n`. So the degeneration is present in BOTH
   template modes — thinking_mode is not the fix, and thinking-off is not the cause.
 - Also started a rep-penalty probe (1.0 / 1.05 / 1.1) on the same 3 prompts.
+- Repetition-penalty probe (22:07 UTC, same 3 prompts, chat mode, temp 0.8/top_p 0.95/
+  top_k 20): rep=1.0 — post 53 tok coherent-ish ("Checked the nesting boxes…"), code
+  136 tok correct, list 400 tok loops ("Wait—sorry! That's actually the * one*…");
+  rep=1.05 — post loops ("The ** birds are back** and are back in the ** back ** of
+  the ** back **"), code breaks at `result.append.append(b`, list stops at "1.";
+  rep=1.1 — post 49 tok ("Checked `src/` for build drift… Ran ```ts // src```"),
+  code truncates at 36 tok (incomplete function), list 61 tok ("pip install -n auto",
+  truncated). One sample each — conclusion: repetition_penalty is not a cure; 1.05 is
+  not better than 1.0 and 1.1 just truncates. Keep 1.05 (harmless) — the degeneration
+  is robust across sampling.

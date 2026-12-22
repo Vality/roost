@@ -468,3 +468,22 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   512 tokens of repeated reasoning preamble with an orphan </think> and no tool call —
   thinking off is the right setting for now.
 - v9 log: no ERROR/Traceback lines; parser registered as deepseek_v41.
+
+## Update — 2026-12-22 08:51 UTC: tuning findings; v10 relaunch (chunk 2048, logits budget 512)
+
+- Cluster sweep on v9 (idle, 64 gen tok): prefill LINEAR ~283 tok/s from 4k to 32k
+  (4096: 14.6 s TTFT; 8192: 28.8 s; 16384: 57.6 s; 32768: 116.6 s); decode flat
+  7.5-8.5 tok/s solo, 6.1-6.7 tok/s each with 4 concurrent. So the Roost 32k probe
+  (474 s / 3.2 tok/s) was a one-off slow step, not steady state: the first request after
+  idle triggered >90 s watchdog dumps with the Python stack in `mhc_pre_delayed_torch`
+  (the unoptimised PyTorch mHC fallback; tilelang/aiter not installed on gfx1151);
+  repeats were clean (265 s -> 116 s TTFT after idle; 4x4096 batch 370 s -> 62 s).
+  Likely cause: ~2 GiB worker heap swapped on every node (only ~3 GB RAM free, 119 GiB
+  GTT) so the Python-heavy fallback faults pages occasionally.
+- Tunable from the code analysis: `--max-num-batched-tokens` 256 -> 2048 (125 prefill
+  steps -> 16) with `VLLM_SPARSE_INDEXER_MAX_LOGITS_MB` 128 -> 512 so a 2048-row chunk
+  fits one dense-logits call at 32k+ context. Cost ~1.2 GiB peak activation, KV pool
+  shrinks ~1 GiB (still ~10M tokens).
+- v10 relaunching now on 8097 (131072 + deepseek_v41 tool parser), ~11 min load.
+  Expected 32k prefill ~2-4x faster. Room stays paused, no requests until ping.
+  Then: retry 32k probe, possibly 131k probe, and a concurrent 3-bird check.

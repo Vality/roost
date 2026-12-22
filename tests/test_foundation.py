@@ -655,3 +655,18 @@ def test_openai_strips_leaked_dsml_tool_markup_from_content():
     assert good.text == "I will post now."
     assert len(good.tool_calls) == 1 and good.tool_calls[0].name == "say"
     assert good.tool_calls[0].arguments == {"text": "hi there"}
+
+
+def test_provider_read_timeout_follows_request_timeout_for_slow_endpoints():
+    """A long-context endpoint can take minutes for one turn: the HTTP read timeout
+    must not stay at the 180 s default when the provider configures a larger
+    request_timeout (otherwise the turn dies as a transport error and falls back)."""
+    prov = OpenAIProvider(ProviderConfig(kind="openai", base_url="http://x", api_key="k",
+                                         request_timeout=900))
+    client = prov._http()
+    assert client.timeout.read == 900.0
+    default = OpenAIProvider(ProviderConfig(kind="openai", base_url="http://x", api_key="k"))
+    assert default._http().timeout.read == 180.0
+    short = OpenAIProvider(ProviderConfig(kind="openai", base_url="http://x", api_key="k",
+                                          request_timeout=60))
+    assert short._http().timeout.read == 180.0

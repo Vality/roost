@@ -347,3 +347,17 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   `VLLM_SPARSE_INDEXER_MAX_LOGITS_MB=128`, max-model-len 131072 (fallback 32768),
   max-num-batched-tokens 256, prefetch loader, NCCL_ALGO=Tree + IB_DISABLE=1.
 - NemoChonk download stays paused until the cluster agent confirms staging is complete.
+
+## Update — 2026-12-22 03:08 UTC: staging still running; disk-backed engram design mapped
+
+- NVMe staging on head/tb2: base 279 GiB + 2 big shards in flight, mxfp4 shard 47 done
+  (48.7 GiB), shard 48 at 11/48.7 GiB; ~10-15 min more at 50-100 MB/s (NAS is the
+  bottleneck with 4 nodes copying in parallel).
+- Cluster agent mapped the disk-backed path: `EngramConfig.disk_offload` rejected for
+  DeepSeek-V4.1 at `config/engram.py:166-173`; V4.1 engram is `ParallelEngramEmbedding`
+  (Triton pinned-host UVA lookup, shared with V4.0). Patch plan (~150 lines): new
+  ParallelEngramEmbedding variant that allocates no rows, records shard file offsets via
+  `/proc/self/maps`, and in `lookup()` replaces the Triton kernel with CPU preadv per
+  row (dedup+sort ids) into the staging buffer + H2D, modeled on
+  `Qwen4ExpPLEDiskOffloadEmbedding`. Will be written after the mxfp4 retry is up and
+  compared with the same probe + long_context numbers.

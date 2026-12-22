@@ -449,3 +449,22 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   parsers and `deepseek_v41_engine_reasoning_parser` / `deepseek_v4_engine_reasoning_parser`.
   Asked the cluster agent to relaunch with `--enable-auto-tool-choice --tool-call-parser
   deepseek_v41` before the room trial; holding 131k probe as instructed.
+
+## Update — 2026-12-22 07:57 UTC: v9 (tool-call parser) + room trial — runs but posts leaked DSML markup
+
+- v9 on 8097 = v8 + `--enable-auto-tool-choice --tool-call-parser deepseek_v41` (reasoning
+  parser off). Load 552 s; 131072; 20.76 GiB free; KV 11.1M. Roost tool-call smoke:
+  `finish_reason=tool_calls`, `say({"text":"hello"})` parsed.
+- Room trial (3 birds, 1 round, thinking off, activation/turn 900 s, context 32768):
+  completed — 3 activations, 6 turns, 5 tool calls, 3 posts, 412.5 s; prompt 29,510,
+  comp 2,316. wren 3 turns/4 tools/58.4 s (206 comp); sparrow 2/1/174.5 s (1086 comp);
+  magpie 1/0/179.6 s (1024 comp, finish=length). Board unchanged; health ok 0.07.
+- Quality problem: all 3 posts leaked malformed DSML tool-call markup as text
+  (`<｜DSML｜ invoke>…</｜DSML｜ parameter>…`; magpie `<｜DSML｜ invoke parameter="">task_list</from>`)
+  and sparrow/magpie degenerated (repetition to the 1024-token max). Clean one-tool and
+  two-tool prompts DO return proper tool_calls. The sanitizer's regexes do not match DSML
+  markup (fullwidth ｜ U+FF5C); a DSML strip/repair could be added in providers.
+- With thinking ON (no enable_thinking) the same tool prompt gave finish=length after
+  512 tokens of repeated reasoning preamble with an orphan </think> and no tool call —
+  thinking off is the right setting for now.
+- v9 log: no ERROR/Traceback lines; parser registered as deepseek_v41.

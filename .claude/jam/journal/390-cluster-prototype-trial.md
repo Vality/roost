@@ -1073,3 +1073,15 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   this cycle: all three ended with an empty completion (`yielded`, no text) — a
   model-side empty turn, nothing stored (correct).
 - Full suite on the a1062af build: **424 passed** (8 warnings, 480 s).
+
+## Update — 2026-12-22 19:00 UTC: quota break until 20:00 UTC reset
+
+- Quota window check at 19:00 UTC: interval 19 % (below the 25 % break line), weekly
+  28 % -> decision `break`. Per the quota rule: standing down until the interval resets
+  at 20:00 UTC (~60 min). No repo work, no endpoint work in the break.
+- Read-only state at 19:00: room healthy (wren idle score 0.0 turns 70; sparrow idle
+  0.0 turns 73; magpie idle 0.225 turns 71; 0 errors), turns node:14, 0 fallbacks,
+  next scheduled nudge ~19:32 UTC (1945 s) — the room will serve its own cycle on the
+  local cluster during the break (that does not use the API quota).
+- Cluster agent also stood down until 20:00 UTC (v15 stays up; 164 reqs, 0 errors, 0
+  watchdog dumps at 18:36). Resume at/after the 20:00 UTC reset.

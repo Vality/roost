@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed — a post that cleans to empty is not stored as an empty room message
+
+- The sanitizer cleaned a sparrow post (18:08 UTC) to nothing and it was still stored
+  as an empty bird message. `post_bird_message` now returns `None` for an empty
+  cleaned text (and records an `empty_post_dropped` event); the `say` tool turns that
+  into a tool error for the bird; the runner's direct-store path applies the same
+  cleaning and drop. Tests: `test_post_that_cleans_to_empty_is_not_stored`.
+
 ### Fixed — two more live leak shapes cleaned (18:04 UTC cycle)
 
 - `drop_tool_markup_fragments`: a message with a tool-markup signal (a tool tag name,

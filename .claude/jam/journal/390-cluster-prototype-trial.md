@@ -542,3 +542,17 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   for OS + Python heap) + `VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS=1200` (a slow step no longer
   kills the engine). Load ~11 min. On health 200 Roost reruns the room trial as-is; if
   stalls persist the cluster agent pursues the disk-backed engram patch (-24 GiB/node).
+
+## Update — 2026-12-22 10:55 UTC: v11 room trial — no crash, no stalls; still degenerates near max tokens
+
+- v11 = v10 + `--gpu-memory-utilization 0.98 --kv-cache-memory-bytes 8 GiB` (KV pool 3.14M
+  tokens, 23.9x at 131k) + `VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS=1200`. Memory freed: free RAM
+  ~12-13 GB on every node (was ~2-3 GB), worker heap in swap ~945 MB (was ~2 GiB).
+- Room trial rerun as-is: **no crash** — health 200 after, no watchdog dumps during the
+  trial (head free 47.6 GB afterwards). 3 activations, 12 turns, 8 tool calls, 1 post,
+  479.1 s; prompt 61,076 / comp 3,252. wren yielded 2 turns/0 tools/32.2 s (136 comp);
+  sparrow max_turns 8 turns/7 tools/266.6 s (1849 comp, 0 posts, last intent none);
+  magpie done 2 turns/1 tool/180.3 s (1267 comp). Board #2 in_progress, #1 todo.
+- Quality: magpie's post starts coherent then degenerates into repetition ("is a #2
+  is a #2…") — same model-side degeneration as v9; no DSML markup leaked this time.
+- 131k probe not yet run (waiting on cluster agent go).

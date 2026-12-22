@@ -740,6 +740,11 @@ drawn punctuation runs and lists of varied short answers are left alone, and a t
 that is *wholly* repetition is returned unchanged so the degeneracy detector sees its
 real shape. Text with no repetition is byte-identical.
 
+If everything in a bird's message is cleaned away (repetition / leaked markup only)
+it is not stored as an empty room message: `empty_post_dropped` is recorded in the
+event log, the `say` tool reports the error back to the bird so it can retry, and the
+runner treats the activation as having posted nothing.
+
 A malformed non-DSML tool-call envelope the model emitted as *content* (e.g.
 `<shell_call><param_name="command" string="true">ls /work</param></shell_call>`) is
 recovered as a real tool call in the provider parser (`_take_fake_calls`), and its

@@ -319,6 +319,10 @@ async def _tool_say(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
                                             author_id=ctx.bird_id, author_name=ctx.bird_id.title(),
                                             text=text, mentions=resolved, trigger="say",
                                             meta=say_meta or {}))
+    if msg is None:
+        return ToolResult(ok=False,
+                          error="the message was empty after cleaning (repetition/markup only) — "
+                                "nothing was posted; write a short normal message and try again")
     triggered: list[str] = []
     if ctx.roost is not None:
         for mid in resolved:

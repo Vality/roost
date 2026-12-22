@@ -372,18 +372,26 @@ class Roost:
 
     async def _post_from_hook(self, channel: str, author_type: str, author_id: str,
                               author_name: str, text: str, mentions: list[str] | None = None,
-                              trigger: str | None = None, meta: dict[str, Any] | None = None) -> Message:
+                              trigger: str | None = None,
+                              meta: dict[str, Any] | None = None) -> Message | None:
+        if author_type != "bird":
+            return await self.post_system_message(text, channel, bird_id=author_id)
         return await self.post_bird_message(author_id, channel, text, mentions=mentions or [],
                                             trigger=trigger, author_name=author_name, meta=meta)
 
     async def post_bird_message(self, bird_id: str, channel: str, text: str,
                                 mentions: list[str] | None = None, trigger: str | None = None,
                                 author_name: str | None = None,
-                                meta: dict[str, Any] | None = None) -> Message:
+                                meta: dict[str, Any] | None = None) -> Message | None:
         from .health import collapse_repeats
         # a model stuck in a planning loop can repeat the same block until the token
         # budget runs out; collapse near-duplicate paragraphs before posting
         text = collapse_repeats(text or "")
+        if not text or not text.strip():
+            # everything in the message was repetition / leaked markup: do not store an
+            # empty room message (the caller treats None as "nothing was posted")
+            self.store.add_event("empty_post_dropped", bird_id, trigger=trigger or "")
+            return None
         name = author_name or (self.cfg.bird(bird_id).display_name() if self.cfg.bird(bird_id) else bird_id)
         # resolve @mentions written in the text
         found = self._resolve_mentions(text)

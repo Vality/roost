@@ -715,10 +715,15 @@ class AgentRunner:
                                                      meta=meta or {})
             except Exception:
                 log.exception("post_message hook failed")
+        from .health import collapse_repeats
+        cleaned = collapse_repeats(text or "")
+        if not cleaned or not cleaned.strip():
+            self.store.add_event("empty_post_dropped", bird_id, trigger=trigger or "")
+            return None
         return self.store.add_message(Message(channel=channel, author_type="bird", author_id=bird_id,
                                               author_name=(self.cfg.bird(bird_id).display_name()
                                                            if self.cfg.bird(bird_id) else bird_id),
-                                              text=text, mentions=mentions, trigger=trigger,
+                                              text=cleaned, mentions=mentions, trigger=trigger,
                                               meta=meta or {}))
 
 

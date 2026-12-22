@@ -1001,3 +1001,24 @@ def test_drop_phrase_loop_paragraphs_removes_a_circling_phrase():
     prose = ("We are looking for a fix. The search continues. "
              "Later we are looking for a test that proves it.")
     assert drop_phrase_loop_paragraphs(prose) == prose
+
+
+@pytest.mark.asyncio
+async def test_post_that_cleans_to_empty_is_not_stored():
+    """A bird post that is wholly repetition/leaked markup is not stored as an empty room
+    message: post_bird_message returns None, an empty_post_dropped event is recorded,
+    and the say tool reports an error so the bird can retry."""
+    r, _ = make_roost()
+    out = await r.post_bird_message("wren", "general", '<\uff5c\uff5c\uff5c</\uff5c>')
+    assert out is None
+    assert not any(m.author_type == "bird" for m in r.store.list_messages())
+    evs = [e for e in r.store.list_events(kind="empty_post_dropped", limit=5)]
+    assert evs and evs[0]["bird_id"] == "wren"
+    # a normal post still goes through
+    msg = await r.post_bird_message("wren", "general", "A normal message.")
+    assert msg is not None and msg.text == "A normal message."
+    # the say tool surfaces the empty result as a tool error
+    ctx = ToolContext(store=r.store, cfg=r.cfg, bird_id="wren", channel="general", roost=r,
+                      extra={"sandbox": r.sandbox, "classifier": None})
+    res = await r.tools.execute("say", {"text": '<shell">'}, ctx)
+    assert not res.ok and "empty after cleaning" in res.error

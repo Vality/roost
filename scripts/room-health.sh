@@ -61,7 +61,7 @@ except Exception:
 rows = msgs.get("messages", msgs) if isinstance(msgs, dict) else msgs
 
 leaks = []
-pat = re.compile(r"<reasoning>|<tool_call>|</tool_call>|<think>|</think>", re.I)
+pat = re.compile("<reasoning>|<\u200btool_call>|</\u200btool_call>|<think>|</think>|</parameter>|\uff5cDSML\uff5c", re.I)
 for m in rows[:5]:
     t = m.get("text") or ""
     if pat.search(t):

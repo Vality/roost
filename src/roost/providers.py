@@ -84,6 +84,47 @@ _TOOL_CALL_BLOCK_RE = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.DOTAL
 _YIELD_TAG_RE = re.compile(r"</?yield>", re.IGNORECASE)
 # stray chat-template control tokens a model can emit as text (LLaMA/Qwen style)
 _CTRL_TOKEN_RE = re.compile(r"<\|[a-z0-9_\- ]+\|>")
+# DeepSeek-V4.1 DSML tool-call markup (`<｜DSML｜ invoke name="…">` with the fullwidth
+# vertical line U+FF5C). A malformed DSML call can leak into content as plain text.
+_DSML_MARK = "｜DSML｜"
+_DSML_CALL_RE = re.compile(
+    r"<｜DSML｜\s*invoke\s+name=\"([^\"]+)\">(.*?)</｜DSML｜\s*invoke>", re.DOTALL)
+_DSML_PARAM_RE = re.compile(
+    r"<｜DSML｜\s*parameter\s+name=\"([^\"]+)\"[^>]*>(.*?)</｜DSML｜\s*parameter>",
+    re.DOTALL)
+# stray DSML/parameter tag fragments a malformed call leaves behind in the text
+_STRAY_DSML_TAG_RE = re.compile(
+    r"</?｜DSML｜[^>]*>|</?(?:parameter|invoke|calls|from)\b[^>]*>", re.IGNORECASE)
+
+
+def _dsml_value(raw: str) -> Any:
+    """A DSML parameter body: JSON for numbers/bools/arrays/objects, else a string."""
+    s = raw.strip()
+    if not s:
+        return ""
+    try:
+        return json.loads(s)
+    except json.JSONDecodeError:
+        return s
+
+
+def _take_dsml(text: str) -> tuple[str, list[dict[str, Any]]]:
+    """Recover well-formed DSML invoke blocks and drop the rest of the DSML fragment."""
+    calls: list[dict[str, Any]] = []
+    if _DSML_MARK not in text and "</｜DSML｜" not in text:
+        return text, calls
+    for m in _DSML_CALL_RE.finditer(text):
+        args: dict[str, Any] = {}
+        for pm in _DSML_PARAM_RE.finditer(m.group(2)):
+            args[pm.group(1)] = _dsml_value(pm.group(2))
+        calls.append({"name": m.group(1), "arguments": args})
+    # anything from the first DSML marker on is a (possibly malformed) call fragment:
+    # drop it rather than leaking markup into the room
+    marks = [i for i in (text.find("<｜DSML｜"), text.find("</｜DSML｜"),
+                         text.find(_DSML_MARK)) if i >= 0]
+    if marks:
+        text = text[:min(marks)]
+    return text, calls
 
 
 def _split_leaked_markup(text: str, reasoning: str) -> tuple[str, str, list[dict[str, Any]]]:
@@ -141,6 +182,11 @@ def _split_leaked_markup(text: str, reasoning: str) -> tuple[str, str, list[dict
         if preamble:
             extra.append(preamble)
         text = text[idx + len("</think>") :]
+    # DeepSeek-V4.1 DSML tool-call markup (a malformed call the server parser did not
+    # accept can leak into content)
+    text, dsml_calls = _take_dsml(text)
+    calls.extend(dsml_calls)
+    text = _STRAY_DSML_TAG_RE.sub("", text)
     if "<yield>" in text.lower() or "</yield>" in text.lower():
         text = _YIELD_TAG_RE.sub("", text)
     text = _CTRL_TOKEN_RE.sub("", text)
@@ -322,7 +368,9 @@ class OpenAIProvider(BaseProvider):
                                       or "</think>" in text.lower()
                                       or "<tool_call>" in text or "</tool_call>" in text
                                       or "<yield>" in text.lower()
-                                      or _CTRL_TOKEN_RE.search(text)):
+                                      or _CTRL_TOKEN_RE.search(text)
+                                      or _DSML_MARK in text or "</｜DSML｜" in text
+                                      or _STRAY_DSML_TAG_RE.search(text)):
             text, reasoning, leaked = _split_leaked_markup(text, reasoning)
             if leaked and not tcs:
                 for i, lc in enumerate(leaked):

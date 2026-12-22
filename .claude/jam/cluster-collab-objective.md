@@ -254,3 +254,20 @@ LiteLLM :4000: 22k 2/2, 88k 2/2, 352k 3/3 (depths 0.1/0.5/0.9), 704k 3/3, 940k 2
 1M `max_input_tokens` limit, as expected). So the ~1M context on DeepSeek-Flash works
 end-to-end; the local DeepSeek-V4.1 path can be tested the same way once it serves
 (needs its `--max-model-len` raised from 4096). Recorded in docs/live-validation.md.
+
+### 2026-12-22 00:40 UTC — owner priority: long-context DeepSeek across the 4 boxes
+
+- Owner: "The other agent is able to prioritize getting the long context DeepSeek
+  working across the 4 boxes with the areas we discussed — it should allow us to switch
+  this work onto the model partially and greatly reduce 5 hour window costs to speed up
+  dev." → relayed to the cluster agent as the **top priority** (ahead of further RDMA):
+  finish the v4 load (was ~10% of 48 shards at 00:36, ETA ~01:27 UTC) → confirm indexer
+  patch at 4096 → raise `--max-model-len` (131072 → 1048576) once memory allows, with
+  the mxfp4 engram requant (~22.9 GiB/rank) as the enabler for KV headroom → acceptance
+  test with `scripts/long_context_probe.py` (cloud DeepSeek-Flash gave 11/11 HIT up to
+  ~940k) → Roost switches the room's provider/route onto it via `context_auto` and a
+  room trial comparison vs Qwen3-32B; if good, DeepSeek becomes the room's primary with
+  cloud fallback.
+- Roost side prep: `budget.max_prompt_tokens` ceiling — with `context_auto` a 1M
+  advertised window would otherwise give the room a 700k prompt budget and prefill it
+  every activation; `budget = min(pct × ctx, max_prompt_tokens)`. Tests 377 pass.

@@ -56,8 +56,38 @@ def collapse_repeats(text: str, similarity: float = 0.8) -> str:
             out = "\n\n".join(kept)
     out = collapse_loops(out)
     out = dedupe_sentences(out, similarity=similarity)
+    out = drop_repetitive_sentences(out)
     out = cut_degenerate_tail(out)
     return out
+
+
+def drop_repetitive_sentences(text: str, min_words: int = 30,
+                              max_unique_ratio: float = 0.25) -> str:
+    """Drop a long sentence that is a paraphrase loop (very low vocabulary diversity).
+
+    A degenerate model can emit a single sentence that circles one phrase for hundreds
+    of words ("… and what you are looking for — and what you are looking for — …")
+    whose near-echoes are too reworded for exact dedupe. A sentence-shaped segment
+    of >= `min_words` words whose distinct-word ratio is <= `max_unique_ratio` is such
+    a loop and is dropped. Ordinary prose of that length has a much higher ratio
+    (>= 0.5 in the live corpus); short segments are never dropped.
+    """
+    if not text:
+        return text
+    parts = re.split(r"((?<=[.!?])\s+|\n+)", text)
+    out: list[str] = []
+    dropped = 0
+    for i in range(0, len(parts), 2):
+        seg = parts[i]
+        sep = parts[i + 1] if i + 1 < len(parts) else ""
+        words = re.findall(r"[a-z0-9']+", seg.lower())
+        if len(words) >= min_words and len(set(words)) / len(words) <= max_unique_ratio:
+            dropped += 1
+            continue
+        out.append(seg + sep)
+    if not dropped:
+        return text
+    return "".join(out).strip()
 
 
 def cut_degenerate_tail(text: str, min_segs: int = 20, win: int = 10, max_words: int = 3,

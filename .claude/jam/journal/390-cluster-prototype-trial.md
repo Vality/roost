@@ -1384,3 +1384,10 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   blank-line block >= 15 chars with <= 40 % alphanumerics and <= 8 % whitespace.
   Corpus: only that post changes; normal code-ish prose untouched. Test added, docs
   updated. Room restarted 23:35 UTC while idle -> live.
+- 23:32 cycle (room restarted 23:08 on c637985 build; cycle ran before the 23:35
+  restart on 582e385; scheduler next nudge in ~55 min): magpie yielded 2/0/57.6 s
+  (15,053 / 10,752 = 71 %, comp 111); sparrow yielded 5/2/89.9 s (30,199 / 29,696 =
+  98 %, comp 144; 69-char post "Shell works now. Let me look at the actual disk state
+  of the sandbox."); wren done 4/2/93.8 s (21,194 / 17,280 = 82 %, comp 220; post
+  cleaned to empty -> dropped via empty_post_dropped). All clean — no leak shapes
+  leaked through. turns node:11, 0 fallbacks.

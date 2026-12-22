@@ -62,7 +62,30 @@ def collapse_repeats(text: str, similarity: float = 0.8) -> str:
     out = dedupe_sentences(out, similarity=similarity)
     out = drop_repetitive_sentences(out)
     out = cut_degenerate_tail(out)
+    out = cut_trailing_attr_fragment(out)
     return out
+
+
+#: a trailing unbalanced attribute fragment left by broken tool-call markup
+#: (`command="cd /c && /c/a/c` — an opening quote with no closing quote to the end)
+_TRAILING_ATTR_RE = re.compile(r"\n\s*\n?\s*[A-Za-z_][A-Za-z0-9_\-]*\s*=\s*\"[^\"\n]*\Z")
+
+
+def cut_trailing_attr_fragment(text: str, max_len: int = 240) -> str:
+    """Cut a dangling `key="value` attribute fragment off the end of a message.
+
+    Observed from DeepSeek-V4.1 (live room 17:09 UTC): a post ending in
+    `command="cd /c && /c/a/c` — an unterminated attribute from broken tool-call
+    markup, no closing quote. When the text ends with such an unbalanced attribute
+    (after a newline, up to `max_len` chars), everything from it on is dropped.
+    A balanced `key="value"` is left alone.
+    """
+    if not text:
+        return text
+    m = _TRAILING_ATTR_RE.search(text)
+    if m and len(m.group(0)) <= max_len:
+        return text[: m.start()].rstrip()
+    return text
 
 
 def drop_repetitive_sentences(text: str, min_words: int = 40,

@@ -714,9 +714,25 @@ async def test_turn_timeout_seconds_is_configurable_beyond_the_180s_cap():
         res = await r.trigger_bird("wren", reason="nudge")
     finally:
         await r.stop()
-    assert res.outcome == "timeout", res.outcome
+    # the 1.0 s turn cap is hit, but the activation budget (5 s) still has room: the
+    # turn is retried with the remaining budget and finishes (see the retry test)
+    assert res.outcome == "done", res.outcome
+    assert res.retried_turns == 1
+    assert "late" in res.text
 
-    # a larger configured cap lets the same turn finish
+    # the turn cap is really enforced when the activation budget is also spent: a 1.0 s
+    # cap with a 1.2 s budget means neither the turn nor its retry can finish
+    cfg3 = cfg.model_copy(deep=True)
+    cfg3.run.activation_seconds = 1.2
+    r3 = Roost(cfg3, fake=SlowFake())
+    try:
+        res3 = await r3.trigger_bird("wren", reason="nudge")
+    finally:
+        await r3.stop()
+    assert res3.outcome == "timeout", res3.outcome
+    assert res3.turns == 0
+
+    # a larger configured cap lets the same turn finish on the first attempt
     cfg2 = cfg.model_copy(deep=True)
     cfg2.run.turn_timeout_seconds = 3.0
     r2 = Roost(cfg2, fake=SlowFake())
@@ -725,6 +741,50 @@ async def test_turn_timeout_seconds_is_configurable_beyond_the_180s_cap():
     finally:
         await r2.stop()
     assert res2.outcome == "done", res2.outcome
+    assert res2.retried_turns == 0
+
+
+@pytest.mark.asyncio
+async def test_first_turn_hitting_the_turn_cap_is_retried_with_the_activation_budget():
+    """A cold long prompt on the local keeper can exceed the per-turn cap on turn 1
+    (10:39 UTC: all three birds ended the activation with turns=0, tokens=0 at 600 s).
+    The turn is retried once with the remaining activation budget instead of ending the
+    activation empty-handed."""
+
+    class ColdThenFast(FakeProvider):
+        def __init__(self):
+            super().__init__()
+            self.n = 0
+
+        async def turn(self, req):
+            self.n += 1
+            self.calls.append(req)
+            if self.n == 1:
+                await asyncio.sleep(1.2)  # longer than the 0.5 s per-turn cap
+            return ModelTurn(text="report after the slow cold turn", stop_reason="end_turn",
+                             usage=Usage(50, 7))
+
+    cfg = default_config()
+    cfg.store_path = ":memory:"
+    cfg.sandbox = SandboxConfig(profile="none", timeout_seconds=10)
+    cfg.classifier = ClassifierConfig(enabled=False)
+    cfg.run.default_interval_seconds = 3600
+    for b in cfg.birds:
+        b.nudge = {}
+    cfg.run.activation_seconds = 6.0
+    cfg.run.turn_timeout_seconds = 0.5
+    fake = ColdThenFast()
+    r = Roost(cfg, fake=fake)
+    try:
+        res = await r.trigger_bird("wren", reason="nudge")
+    finally:
+        await r.stop()
+    assert res.outcome == "done", res.outcome
+    assert res.turns == 1
+    assert res.retried_turns == 1
+    assert len(fake.calls) == 2
+    assert res.usage.completion_tokens == 7
+    assert "report after the slow cold turn" in res.text
 
 
 @pytest.mark.asyncio

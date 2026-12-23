@@ -512,6 +512,12 @@ Every activation has a time budget (`run.activation_seconds`). When it is nearly
 spent, a `[TIME NOTICE]` is injected into the conversation so the bird can wrap
 up and post. Near the turn cap, a bird that has not posted is reminded to.
 
+A single model turn is capped by `run.turn_timeout_seconds` (default 180 s). If that
+cap fires while the activation budget still has room (a slow long-context prompt on a
+local endpoint), the turn is retried once with the remaining budget instead of ending
+the activation empty-handed; a turn that still cannot finish ends the activation as a
+`timeout`.
+
 A bird can start a long-running command with `bgtask_start`; it keeps running
 while the bird sleeps, and `bgtask_list` shows it next activation. (Background
 tasks run under the `none`/`host` profile.)

@@ -1838,3 +1838,15 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   / fallback [DeepSeek-Flash-Local, muse]; DeepSeek-Flash-Local entry still says
   131072; Muse entry still 193,383). Cluster agent plans Muse `--kv-cache-dtype
   fp8_e4m3 --context-length 300000` (KV pool ~2x -> ~386k capacity).
+- 09:29-09:32 UTC: litellm :4000 switched by the cluster agent (restart 09:32 UTC, up 3 s):
+  `DeepSeek-Flash` = local 8097 (enable_thinking false, max_input 524288, out 32768);
+  `DeepSeek-Flash-Cloud` = remote (1M/393216); fallbacks DeepSeek-Flash ->
+  [DeepSeek-Flash-Cloud, muse]; context_window_fallbacks DeepSeek-Flash ->
+  [DeepSeek-Flash-Cloud] + enable_pre_call_checks true. Verified: /v1/models 524288/32768,
+  /fallback/DeepSeek-Flash -> [Cloud, muse], /v1/messages DeepSeek-Flash -> "pong" 200.
+  Room: roost.service restarted 09:29:40 UTC -> context_detect node 524288
+  (context_auto); paused_all lifted 09:29:59 UTC -> cycle started on node primary with
+  fallback local/DeepSeek-Flash. Roost local provider context raised 32768 -> 524288 +
+  context_auto (config edit 09:31, backup roost.yaml.bak.pre-local550k-0931; loads at the
+  next idle restart). Muse (193,383) fp8/300k unit edit still pending on cluster agent;
+  GPU busy with hybrid trainer so the Muse gate may hold it stopped until free.

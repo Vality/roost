@@ -1584,3 +1584,16 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   Next cheap no-restart test: end-to-end indexer op at real shapes (32 heads, ctx
   2k-8k) vs pure-torch reference, then candidate-mask kernels. Keeper healthy, room
   unchanged.
+
+## Update — 2026-12-23 03:40 UTC: QUOTA BREAK until 05:00 UTC
+
+- Quota: interval 19 % / weekly 14 % -> decision=break, interval resets 05:00 UTC.
+  Both agents stood down until the reset (cluster agent said it is pausing too).
+- Keeper v15 up and healthy (restored 02:56 UTC), 8097 health 200, room idle since
+  03:12 (next timer nudge ~04:06 UTC would run during the break; the room is not
+  paused — it may fire a cycle while we are stood down, which is fine on the keeper;
+  the break rule applies to our agent work, not the room).
+- Kernel validation status from the cluster agent: logits kernels, indexer op
+  (decode+prefill), candidate select/mask all exact on gfx1151 at real shapes; next
+  suspects are the sparse-attn ragged decode/prefill kernels and the fp8_ds_mla KV
+  path. Will resume after 05:00 UTC.

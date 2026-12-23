@@ -291,17 +291,42 @@ def _split_leaked_markup(text: str, reasoning: str) -> tuple[str, str, list[dict
 
 
 def _parse_args(arguments: Any) -> dict[str, Any]:
+    """Parse a tool call's arguments into a dict.
+
+    Observed from DeepSeek-V4.1 (live room 05:12 UTC): a `write_file` call whose
+    arguments string was a JSON object with **literal newlines inside the content
+    string**, which strict `json.loads` rejects ("Invalid control character") — the
+    call arrived as `{"_raw": "{\"path\": ...}"}` and the tool said "needs `path`".
+    Retry with `strict=False` (control characters allowed in strings) and, when the
+    result is itself a JSON string holding an object (double-encoded), parse that too.
+    """
     if isinstance(arguments, dict):
         return arguments
     if isinstance(arguments, str):
         s = arguments.strip()
         if not s:
             return {}
-        try:
-            val = json.loads(s)
-            return val if isinstance(val, dict) else {"value": val}
-        except json.JSONDecodeError:
+        val: Any = None
+        parsed = False
+        for strict in (True, False):
+            try:
+                val = json.loads(s, strict=strict)
+                parsed = True
+                break
+            except json.JSONDecodeError:
+                continue
+        if not parsed:
             return {"_raw": s}
+        if isinstance(val, str):
+            # double-encoded: the arguments string is a JSON string holding the JSON
+            # object text (observed from DeepSeek-V4.1's DSML emitter)
+            try:
+                inner = json.loads(val, strict=False)
+            except json.JSONDecodeError:
+                inner = None
+            if isinstance(inner, dict):
+                return inner
+        return val if isinstance(val, dict) else {"value": val}
     return {}
 
 

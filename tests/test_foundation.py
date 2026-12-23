@@ -893,3 +893,22 @@ def test_openai_strips_a_bare_param_name_tag_from_content():
     plain = prov.parse_response({"choices": [{"finish_reason": "stop", "message": {
         "content": "A parameter name in prose is fine."}}]})
     assert plain.text == "A parameter name in prose is fine."
+
+
+def test_parse_args_tolerates_literal_newlines_and_double_encoding():
+    """DeepSeek-V4.1's write_file arguments arrived as a JSON object with literal
+    newlines inside the content string (rejected by strict json.loads -> `_raw` ->
+    'needs path'), and its DSML emitter sometimes double-encodes. Both are recovered;
+    genuinely unparseable arguments still come back as `_raw`."""
+    from roost.providers import _parse_args
+
+    raw_newlines = '{"path": "/work/tests/x.mjs", "content": "line1\nline2 \\"q\\""}'
+    out = _parse_args(raw_newlines)
+    assert out["path"] == "/work/tests/x.mjs" and out["content"] == 'line1\nline2 "q"'
+    double = '{"path": "/a", "content": "line1\nline2"}'
+    import json as _json
+    out2 = _parse_args(_json.dumps(double))
+    assert out2["path"] == "/a" and out2["content"] == "line1\nline2"
+    assert _parse_args('{"command": "ls -la"}') == {"command": "ls -la"}
+    assert _parse_args("not json") == {"_raw": "not json"}
+    assert _parse_args("") == {}

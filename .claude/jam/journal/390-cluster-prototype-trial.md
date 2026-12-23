@@ -1687,3 +1687,29 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   cached + 32k new, ~400 tok/s prefill). Decode 7.9 tok/s (400-token explanation, 50.7 s,
   thinking off, coherent). Ladder post-patch: 2k delta / 8k 94891 / 32k 66829 / 64k
   21494, all rep5 0.0. Same speed as before the patch (no perf cost).
+
+## Update — 2026-12-23 05:20 UTC: FIRST LIVE CYCLE on the patched keeper — coherent posts; write_file arg parse fix (`f07bf3b`)
+
+- Cycle started 05:06 UTC (first on the inv-RoPE build; timer fired ~05:06):
+  - magpie `max_turns` 10 turns/11 tools/420.7 s, 138,582 prompt / 121,344 cached
+    (88 %), comp 1,423 — posted 1134-char "#15 state check (verified on disk just now,
+    not planned)" with exact test counts (6 pass), README line numbers 11/26 stale,
+    full engine.js export list, UMD factory note; @wren'd it.
+  - sparrow `done` 10 turns/12 tools/423.9 s, 96,276 / 85,632 (89 %), comp 1,448 —
+    746-char recon of 3 stale README claims, verified on disk; offers to draft play
+    tests; notes engine.js is CommonJS.
+  - wren `max_turns` 10 turns/12 tools/762.8 s, 168,142 / 144,256 (86 %), comp 3,850 —
+    837-char "#15 state on disk (verified just now, shell clean)", reports a blocker
+    honestly (3 write_file calls rejected "needs `path`"), plans a heredoc next time.
+  Pooled cache 86.9 %; 0 errors, 0 fallbacks; no malformed shell args in the classifier
+  log (real `ls`/`cat`/`node --test`/`grep`); 0 loop_stopped, 0 empty_post_dropped.
+  Qualitatively different from every earlier cycle: tool-grounded, specific, coherent
+  posts — the inv-RoPE fix holds live.
+- New Roost-side quirk from the cycle: wren's `write_file` args arrived as
+  `{"_raw": "{\"path\": ... \"content\": \"...with literal \\n newlines...\"}"}` — a JSON
+  object with raw newlines inside a string, rejected by strict `json.loads` ("Invalid
+  control character") so `_parse_args` returned `_raw` and the tool said "needs `path`"
+  (x3). Fixed `f07bf3b`: `_parse_args` retries with `strict=False` and unwraps a
+  doubly-encoded JSON-string argument. Test:
+  `test_parse_args_tolerates_literal_newlines_and_double_encoding`. Room restart to load
+  it after wren's activation finished (05:17 UTC, all idle).

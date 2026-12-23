@@ -1571,3 +1571,16 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   the agent (1)+(2) is the right next test and that I'll re-run the same 3-prompt
   chat-mode probe on a torch-fallback build for a like-for-like comparison; it pings
   before any restart and I pause the room.
+- 03:52 UTC: cluster agent kernel validation done (no restart, keeper stayed up):
+  the two custom gfx1151 Triton MQA-logits kernels are EXACT — decode paged kernel
+  top-512 set identical to fp8_paged_mqa_logits_torch at 32 heads/D128/page 64+128/
+  ctx 128..32768 (max logit diff 1.1e-5); dense prefill kernel 0/64 mismatched rows
+  vs exact fp32 reference up to 32k (the 0.2 diff was the bf16 cast in the upstream
+  torch fallback). So bypassing them is not worth a relaunch. Remaining baseline
+  suspects are other non-gfx950 fallbacks: sparse-attn ragged decode/prefill Triton
+  kernels (only unit-tested at block_size=4, atol 2e-2, small ctx), non-gfx950
+  candidate-mask kernels, torch top_k_per_row prefill/decode, fp8_ds_mla KV record path,
+  INC WNA16 (keeper), EmulationMxfp8Linear (fp8 arms), shared-expert replicate patch.
+  Next cheap no-restart test: end-to-end indexer op at real shapes (32 heads, ctx
+  2k-8k) vs pure-torch reference, then candidate-mask kernels. Keeper healthy, room
+  unchanged.

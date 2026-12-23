@@ -1664,3 +1664,14 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   the first live cycles on the patched keeper — expect coherent posts and far fewer
   malformed tool args. Quota break was until 05:00 UTC (interval 15 %): probe calls
   only since; the break timer is still armed.
+- 04:39 UTC (break, interval ~5 %): agent confirms the inv-RoPE fix holds — 2k/8k/32k
+  needles clean (correct values, rep5 0.0, finish=stop, 12/21/68 s). It also built +
+  validated a candidate LiteLLM config on spare port 4011 adding local group
+  `DeepSeek-Flash-Local -> 192.168.0.67:8097` (fallback DeepSeek-Flash ->
+  [DeepSeek-Flash-Local, inkling-2-mini]) — clean on /v1/chat/completions and
+  /v1/messages (plain, thinking-disabled, tools, streaming). Gotchas: no /v1/messages
+  native passthrough (drops extra_body -> thinking leaks into content) and no
+  use_chat_completions_api (content: []). Live :4000 untouched (no hot reload; restart
+  drops both agent sessions through :4000); candidate left at
+  /home/vality/AI/litellm.config.candidate.yaml for the owner to swap + restart.
+  Both agents paused until the 05:00 UTC reset.

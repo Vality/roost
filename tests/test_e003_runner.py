@@ -1186,3 +1186,23 @@ def test_drop_punctuation_soup_blocks():
     for s in ("a -- b and c", "I'll--do--do----. ok",
               "Use `--flag` and `--other` in the CLI."):
         assert collapse_repeats(s) == s
+
+
+@pytest.mark.asyncio
+async def test_expired_cooldown_reports_idle_not_stale_cooldown():
+    """After a cooldown timestamp passes, /api/health-style bird_health and bird_info
+    report state `idle` (the scheduler already lets the bird run again) — not a stale
+    `cooldown` state that would show forever until the bird's next activation."""
+    from datetime import UTC, datetime, timedelta
+
+    r, _ = make_roost()
+    r.store.update_bird_state("wren", state="cooldown")
+    r.store.kv_set("cooldown:wren", (datetime.now(UTC) - timedelta(seconds=30)).isoformat())
+    h = r.bird_health("wren")
+    assert h is not None and h.healthy and h.state == "idle"
+    assert r.bird_info("wren")["state"] == "idle"
+    # an active cooldown still reports cooldown and unhealthy
+    r.store.kv_set("cooldown:wren", (datetime.now(UTC) + timedelta(seconds=300)).isoformat())
+    h2 = r.bird_health("wren")
+    assert h2 is not None and not h2.healthy and h2.state == "cooldown"
+    assert r.bird_info("wren")["state"] == "cooldown"

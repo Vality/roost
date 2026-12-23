@@ -667,6 +667,12 @@ class Roost:
                 cd_active = False
         healthy = True
         reason = ""
+        # the stored `state` stays "cooldown" until the bird's next activation sets it
+        # back to idle; once the cooldown timestamp has passed, report it as idle so
+        # /api/health and /api/metrics do not show a stale "cooldown" state
+        state = st.state
+        if state == "cooldown" and not cd_active:
+            state = "idle"
         if cd_active:
             healthy = False
             reason = "in cooldown after degenerate output"
@@ -676,7 +682,7 @@ class Roost:
         elif st.paused:
             healthy = True  # paused by choice is not unhealthy
             reason = "paused"
-        return HealthReport(bird_id=bird_id, state=st.state, healthy=healthy,
+        return HealthReport(bird_id=bird_id, state=state, healthy=healthy,
                             score=st.degeneracy_score, reason=reason,
                             last_active_at=st.last_active_at, intent=st.intent,
                             turn_count=st.turn_count, error_count=st.error_count,
@@ -687,6 +693,7 @@ class Roost:
         if not row:
             return {}
         h = self.bird_health(bird_id)
+        state = h.state if h else row["state"]
         bcfg = self.cfg.bird(bird_id)
         model_ref, _, _, thinking = self.runner._model_for(bird_id)
         ws_ref = bcfg.workspace if bcfg else None
@@ -697,7 +704,7 @@ class Roost:
                 "model": model_ref, "thinking": thinking,
                 "workspace": ws_ref or None,
                 "enabled": bool(row["enabled"]), "paused": bool(row["paused"]),
-                "state": row["state"], "intent": row["intent"],
+                "state": state, "intent": row["intent"],
                 "last_active_at": row["last_active_at"], "turn_count": row["turn_count"],
                 "error_count": row["error_count"],
                 "degeneracy_score": round(row["degeneracy_score"], 3),

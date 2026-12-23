@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Fixed — expired cooldown no longer shows a stale `cooldown` state
+
+- After a degenerate bird's cooldown timestamp passed, the scheduler let it run again
+  but `bird_health`/`bird_info` (and so `GET /api/health`, `/api/metrics`, the status
+  page) kept reporting state `cooldown` until its next activation (seen on magpie
+  00:32-00:37 UTC). Both now report `idle` once the timestamp has passed; an active
+  cooldown still reports `cooldown` and unhealthy. Test:
+  `test_expired_cooldown_reports_idle_not_stale_cooldown`.
+
 ### Fixed — drop punctuation-soup paragraphs from a post
 
 - DeepSeek-V4.1 (23:10 UTC) posted `I'll do the work now.` followed by two

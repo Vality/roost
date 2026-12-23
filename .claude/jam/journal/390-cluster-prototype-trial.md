@@ -1831,3 +1831,10 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   (latency: local prefill ~370 tok/s -> 60k ~ 160 s; 500k ~ 22 min > turn_timeout 600 s).
   Roost primary route stays `node` (8097 direct, local); fallback should point at the
   cloud side of the gateway once the group naming is settled.
+- 09:26 UTC: keeper **v16** up — 8097 /health 200, `/v1/models` max_model_len
+  524,288 (up from 131072), KV 4,222,619 tokens, 8.05x concurrency, load 394 s
+  (per cluster agent: v16 = v15 + `--max-model-len 524288`). Room still paused.
+  litellm :4000 not switched yet (still lists DeepSeek-Flash remote-first at 1,000,000
+  / fallback [DeepSeek-Flash-Local, muse]; DeepSeek-Flash-Local entry still says
+  131072; Muse entry still 193,383). Cluster agent plans Muse `--kv-cache-dtype
+  fp8_e4m3 --context-length 300000` (KV pool ~2x -> ~386k capacity).

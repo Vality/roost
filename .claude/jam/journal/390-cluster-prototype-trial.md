@@ -1798,3 +1798,14 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   145,536 cached = 90 %, comp 1,291); wren + magpie still running. Cluster agent paused
   too (same sync). Keeper 8097 200; litellm :4000 active (slow /health >3 s; direct check
   returns healthy_endpoints); 8093 down as expected. No restart planned.
+
+## Update — 2026-12-23 08:00 UTC: heartbeat during quota break; 4th cycle closed
+
+- Still break (interval 63 %, weekly 9 %; interval resets 10:00 UTC — but weekly stays
+  under the 10 % floor until Mon 00:00 UTC unless the owner lifts it, as logged in
+  questions_for_user.md at 07:30).
+- 07:21 cycle closed clean on the keeper: sparrow done 10 turns/380.9 s (161,996 / 90 % /
+  comp 1,291); magpie done 572.1 s (124,599 / 90 % / comp 2,336); wren max_turns 10
+  turns/770.3 s (166,141 / 89 % / comp 3,756). 0 errors, 0 fallbacks. Room idle since
+  07:34:27. Cluster agent also paused; nothing pending either side.
+- No agent work this heartbeat beyond the status check (quota break).

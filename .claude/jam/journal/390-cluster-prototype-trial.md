@@ -1628,3 +1628,39 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   112); magpie malformed_tool_args 5 turns/5 tools/99.1 s (38,566 / 31,360 = 81 %, comp
   261) — the malformed-args guard finally tripped on repeated bad args; only a roost
   notice posted.
+
+## Update — 2026-12-23 04:25 UTC: ROOT CAUSE CONFIRMED — inverse-RoPE patch fixes the degeneration; room resumed
+
+- Patched keeper UP at 04:19:36 UTC (load 393.1 s, 68.75 GiB/rank, KV 3,138,488,
+  same v15 params/scripts, only the 2-line installed-code patch).
+- Cluster agent's 6-prompt probe before -> after (rep5/max8): post_0 0.83/10 ->
+  0.0/1 (128 tok, coherent); post_06 0.38/4 -> 0.0/1; loop_repro_0 0.66/37 (else-loop)
+  -> 0.0/2 (correct merge + explanation); list_06 22 tok -> 188 tok 0.0/1 (7 distinct
+  sensible items); 2k needle row 181 -> "delta", 34 tok rep5 0.0 max8 1, 12.2 s
+  (before 0.83/132); smoke 17*23 -> 391, builder post coherent prose.
+- My 3-prompt chat-mode probe on the patched keeper (/var/tmp/chatmode-probe-ab-a3-
+  keeper-invrope.json, same room sampling as the three arms):
+  - post: 100 tok, rep5 0.0 max8 1 uniq 0.88 — coherent 3-part project update
+    ("**Project update — three-bird team** … All three birds accounted for … Wind
+    readings within normal range … Next: re-check the dawn gap"). Before: loops
+    ("wait, no — I'm the builder… Hang on — that's not it").
+  - code: 89 tok, rep5 0.0 max8 2 — CORRECT merge_sorted_lists (a[i] <= b[j], i += 1,
+    result.extend(a[i:]), result.extend(b[j:]), return result). Before: append.append.
+  - list: 400 tok (cap), rep5 0.0 max8 1 uniq 0.67 — 5 distinct concrete ideas with
+    real detail (pytest-xdist --dist loadscope, session-scoped fixtures, in-memory
+    I/O substitutes…). Before: stumbles / setup.py loop.
+- Root cause: decode attention output was never inverse-RoPE'd on gfx1151 (upstream
+  bug in the pristine wheel: `fuse_inv_rope = not on_gfx1250()` missing `and not
+  on_rdna()`; the gfx1151 fallback Triton decode kernel has no fused inverse-RoPE
+  epilogue but the wrapper reported rows rotated). Every decode row of every layer
+  kept its forward RoPE in 64 of 512 dims going into wo_a -> coherent prefill/first
+  token, degenerate decode tail. Patch (2 lines, installed code on all 4 nodes):
+  wrapper returns rotated count only on gfx942/950; `fuse_inv_rope = not on_gfx1250()
+  and not on_rdna()`. Explained the A/B (stock fp8 also degraded: the bug is quant/
+  abliteration-independent) and why the previous kernel-suspicion tests came out
+  exact (logits/indexer/candidate-mask kernels were fine; the bug was the missing
+  rotation, not a wrong kernel).
+- Room resumed 04:24 UTC (`room-pause.sh resume`: paused_all false, all idle). Watch
+  the first live cycles on the patched keeper — expect coherent posts and far fewer
+  malformed tool args. Quota break was until 05:00 UTC (interval 15 %): probe calls
+  only since; the break timer is still armed.

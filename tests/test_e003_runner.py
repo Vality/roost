@@ -493,6 +493,44 @@ async def test_scheduler_alternating_and_time_blocked():
 
 
 @pytest.mark.asyncio
+async def test_scheduler_staggers_same_tick_nudges_when_configured():
+    """A single local endpoint serialises concurrent long prefills: with
+    run.nudge_stagger_seconds set, birds due on the same timer tick are nudged one
+    after another instead of all at once."""
+    r, fake = make_roost(default=lambda req: ModelTurn(text="hello"))
+    r.cfg.run.activation_seconds = 2
+    r.cfg.run.turn_timeout_seconds = 2.0
+    r.cfg.run.min_interval_seconds = 0.0
+    for b in r.cfg.birds:
+        b.nudge = {"interval": 0.0}
+    r.mode = "timer"
+    r.scheduler._last_nudge = {"wren": -100, "sparrow": -100, "magpie": -100}
+    r.cfg.run.nudge_stagger_seconds = 0.15
+    sent = await r.scheduler.run_once()
+    assert set(sent) == {"wren", "sparrow", "magpie"}
+    # at once: only the first bird has started a model turn; the others are waiting
+    await asyncio.sleep(0.05)
+    assert len(fake.calls) == 1
+    await r.wait_background()
+    assert len(fake.calls) >= 3
+    assert r.store.count_messages() >= 3
+
+    # stagger 0 (the default): all three are nudged together
+    r2, fake2 = make_roost(default=lambda req: ModelTurn(text="hello"))
+    r2.cfg.run.activation_seconds = 2
+    r2.cfg.run.turn_timeout_seconds = 2.0
+    r2.cfg.run.min_interval_seconds = 0.0
+    for b in r2.cfg.birds:
+        b.nudge = {"interval": 0.0}
+    r2.mode = "timer"
+    r2.scheduler._last_nudge = {"wren": -100, "sparrow": -100, "magpie": -100}
+    await r2.scheduler.run_once()
+    await asyncio.sleep(0.05)
+    assert len(fake2.calls) == 3
+    await r2.wait_background()
+
+
+@pytest.mark.asyncio
 async def test_scheduler_cooldown_skips_degenerate_bird():
     # a bird that repeats itself and never acts trips the detector
     r, fake = make_roost()

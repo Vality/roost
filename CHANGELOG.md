@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added — `run.nudge_stagger_seconds` to spread same-tick nudges (timer mode)
+
+- The keeper's own stats (cluster agent, 19:20–19:40 UTC) showed the 0-token timeout
+  cycles sat in slow-generation episodes: three birds firing cold ~60k–120k-token
+  prompts on the same tick serialise on the single local endpoint (prefill queue), so
+  the first turn can exceed `turn_timeout_seconds` (20:31 UTC: all three at 900 s, 0
+  tokens). With `run.nudge_stagger_seconds > 0` the first due bird is nudged at once
+  and each further bird `n` × the stagger later; the delayed nudges still count toward
+  `concurrent_max`. Test: `test_scheduler_staggers_same_tick_nudges_when_configured`.
+
 ### Fixed — a first turn that hits `turn_timeout_seconds` is retried, not lost
 
 - After the 09:40 UTC cycle on the local keeper, six cycles (10:39–14:40 and 16:40)

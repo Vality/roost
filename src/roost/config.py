@@ -261,6 +261,11 @@ class RunConfig(BaseModel):
     max_turns_per_activation: int = 16
     max_tool_calls_per_activation: int = 24
     concurrent_max: int = 3
+    # in timer mode, seconds to wait between nudging birds that are due on the same tick
+    # (0 = nudge them together). A local single-endpoint backend serialises concurrent
+    # long prefills: three birds firing cold ~60k-token prompts on one tick pushed the
+    # first turn past `turn_timeout_seconds` (seen 10:39-14:40 UTC 2026-12-23).
+    nudge_stagger_seconds: float = 0.0
     cooldown_seconds: int = 300
     degenerate_threshold: float = 0.8
     degenerate_window: int = 4

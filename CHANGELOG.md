@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Fixed — a first turn that hits `turn_timeout_seconds` is retried, not lost
+
+- After the 09:40 UTC cycle on the local keeper, six cycles (10:39–14:40 and 16:40)
+  ended with `outcome=timeout`, `turns=0`, `tokens=0` at exactly 600 s (`run.turn_timeout_seconds`):
+  a cold ~60k-token turn on the slower local endpoint took longer than the per-turn cap.
+  `runner.py` now retries a timed-out turn once with the remaining activation budget
+  (tracked as `retried_turns`); only when that also runs out does the activation end as
+  `timeout`. Tests: `test_first_turn_hitting_the_turn_cap_is_retried_with_the_activation_budget`,
+  and `test_turn_timeout_seconds_is_configurable_beyond_the_180s_cap` now covers both the
+  retry and the true timeout.
+
 ### Changed — `scripts/window-check.sh` is advisory only (local cluster is primary)
 
 - Since 2026-12-23 the gateway's `DeepSeek-Flash` is the local cluster (8097) with cloud

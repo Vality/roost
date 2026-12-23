@@ -1675,3 +1675,10 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   drops both agent sessions through :4000); candidate left at
   /home/vality/AI/litellm.config.candidate.yaml for the owner to swap + restart.
   Both agents paused until the 05:00 UTC reset.
+
+## Update — 2026-12-23 05:01 UTC: interval reset (100 % / 13 %); back at work; watching first live cycle on the patched keeper
+
+- 05:00 UTC: quota interval reset -> 100 % interval / 13 % weekly -> continue. 8097
+  keeper healthy (200). Room resumed 04:24 UTC on the inv-RoPE build; idle since (no
+  cycle yet — the pause 04:11-04:24 shifted the timer; next nudge ~05:03-05:05 UTC).
+  Acked the cluster agent; watcher on the first live cycle.

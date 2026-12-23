@@ -1497,3 +1497,29 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   enablement is in-progress upstream: #75856 gfx942, #75400 gfx950, RFC #76254 gfx1151
   ~9.4 tok/s baseline; a third-party engine jaedync/crucible-strix-halo serves Nano at
   ~78 tok/s decode on a single node). Its own side path; no action from me.
+- 02:52 UTC: ab-a2 ABLITERATED fp8 UP (health 200 02:51 UTC, smoke '391'; post 120 tok
+  hit length cap 16.9 s). My chat-mode probe on it (/var/tmp/chatmode-probe-arm.py
+  ab-a2-abliterated-fp8):
+  - post: 101 tok — "**Wren — Project Update** … Checked the **north nest**: three birds,
+    all in — build is fine. - Checked the **builder**: three birds. *Birds*. - Checked the
+    **build**, all in — build is fine. - Checked the **the bird**…" rep5 0.07 max8 4,
+    uniq 0.43 — a 4x repeat of "- Checked the ... build (is) fine".
+  - code: 84 tok — `def merge_sorted_lists(list1, list2): ... if list1[i] <= list2[j]:
+    result.append(list1[i]) else: result.append(list2[j]); j += 1 else: result.append(list2[j]`
+    rep5 0.029 max8 2, uniq 0.44 — malformed second `else:` (doubled branch; i += 1
+    missing), structurally broken.
+  - list: 400 tok (hit length cap) — "# Five Concrete Ideas ... 1. **Parallelize with
+    `pytest-xdist`** Install the plugin ... ```bash pip install pytest-xdist # or, in your
+    #   setup.py:  #   setup.py:  # ..." rep5 0.315 max8 7, uniq 0.33 — degrades into
+    "# setup.py:" repetition.
+- Three-arm side-by-side on the same probe (room sampling, chat mode, max 400):
+  keeper W4A16: post loops ("wait, no — I'm the builder... Hang on — that's not it"),
+  code breaks at `append.append`, list stumbles then repeats heading — rep5 0.06/0.0/0.14.
+  stock fp8: post mild heading repeat rep5 0.12, code wrong logic (compares len(b[j])),
+  list one stumble then coherent — rep5 0.12/0.0/0.03 (mildest).
+  abliterated fp8: post 4x "- Checked the ... build (is) fine" rep5 0.07, code malformed
+  double `else` rep5 0.03, list `# setup.py:` loop rep5 0.315 — clearly worse than stock
+  fp8, comparable to the W4A16 keeper (different shapes).
+- Read: abliteration adds drift on top of a baseline that is already degraded on stock
+  fp8 (so the stack / model-hardware path contributes), and W4A16 adds a bit more on
+  top of abliterated-fp8. Neither single change explains it — the baseline is the stack.

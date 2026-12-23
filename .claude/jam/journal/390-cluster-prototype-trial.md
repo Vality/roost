@@ -1787,3 +1787,14 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   06:33; scheduler next_due_in ~1284 s -> next timer cycle ~07:21 UTC. Cluster agent
   synced 07:00; nothing in flight either side. Background watcher b70u5b4tx will print
   the next cycle's usage rows.
+
+## Update — 2026-12-23 07:30 UTC: quota break (weekly at 9 % < 10 % floor)
+
+- 07:30 window-check: interval 63 %, weekly 9 % -> decision=break. Weekly resets
+  2026-12-28 00:00 UTC, interval resets 10:00 UTC, so agent work pauses for the
+  remainder of the Wednesday window; the room itself runs on the local cluster keeper
+  (not quota-bound) and keeps its scheduler.
+- 07:21 cycle in flight at break time: sparrow `done` 10 turns / 380.9 s (161,996 prompt /
+  145,536 cached = 90 %, comp 1,291); wren + magpie still running. Cluster agent paused
+  too (same sync). Keeper 8097 200; litellm :4000 active (slow /health >3 s; direct check
+  returns healthy_endpoints); 8093 down as expected. No restart planned.

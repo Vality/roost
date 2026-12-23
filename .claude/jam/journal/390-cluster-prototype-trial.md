@@ -1908,3 +1908,24 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   1,565) — posted "#15 last gap: add save/load, resumeOrStart, validate, purity,
   determinism tests". No 0-token timeouts, no errors, 0 fallbacks, 28 keeper requests.
   Room idle 19:31:07; next nudge ~20:11 UTC. 19:35 sync sent to the cluster agent.
+
+## Update — 2026-12-23 21:15 UTC: 20:31 triple timeout; nudge stagger added + deployed
+
+- 20:31 UTC cycle: all three birds `timeout` 900 s, 0 tokens after 19:31 (post-restart the
+  next timer cycle); the keeper was in a slow-state episode 20:13-20:26 (cluster agent:
+  gen 0.1-0.6 tok/s, Waiting 1-5, KV max 22 %): three ~120k+ prompts arrived together and
+  the prefill queue serialised; the retry could not rescue (the whole 900 s inside the
+  stall). Keeper/litellm healthy, 0 fallbacks.
+- Cluster agent's keeper stats (19:20-19:40): every 0-token timeout cycle sat in a
+  "slow generation" episode; fast windows = good cycles. Root cause: three birds firing
+  cold ~60k-120k prompts on the same tick serialise on the single TP=4 keeper
+  (prefill ~360-500 tok/s -> ~2-3 min per 60k prompt, more queued). Fix layer: Roost.
+- Roost-side fix `859be74`: `run.nudge_stagger_seconds` — in timer mode the first due
+  bird is nudged at once and each further bird `n` x stagger later (delayed nudges still
+  count toward concurrent_max). Deployed with `nudge_stagger_seconds: 180` (backup
+  roost.yaml.bak.pre-stagger-0858), roost.service restarted 21:00:10 UTC while idle.
+  424 non-live tests pass; CHANGELOG + docs/user.md updated.
+- First staggered cycle (21:00 onward): wren first at 21:00:21, sparrow ~21:03, magpie
+  ~21:07 (requests ~3 min apart). sparrow `max_turns` 656.4 s (186,303 / 166,016 cached
+  = 89 %, comp 1,957); wren `timeout` 5 turns/900.0 s (75,049 / 59,904 = 80 %, comp
+  2,355). magpie still running at 21:16. No 0-token timeouts.

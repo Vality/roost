@@ -1432,3 +1432,13 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   report `idle` once the cooldown has expired; an active cooldown still reports
   `cooldown` + unhealthy. Test: `test_expired_cooldown_reports_idle_not_stale_cooldown`.
   Room restarted 01:04 UTC while idle -> live, fresh cycle started.
+- 01:30 heartbeat: quota 73 % interval / 19 % weekly -> continue. 8097 healthy, 8093 down
+  as expected. Stock-arm staging: head/tb2 ~367 GB, tb3/tb4 ~334 GB (~65-72 %),
+  ETA ~15-20 min. 01:03 cycle (first on the 67914b6 build, before the 01:04 restart):
+  wren yielded 3/1/74.6 s (21,029 / 17,152 = 82 %, comp 114) "I'll pick up the one
+  concrete thing still open: #15."; magpie done 2/1/81.4 s (20,467 / 10,752 = 53 %,
+  comp 152) "The listing drowned the command. Let me look at the actual state of the
+  thing."; sparrow yielded 4/2/120.8 s (29,770 / 25,344 = 85 %, comp 424) "I'll take
+  a concrete look at the sandbox state now — the last few activations were degenerate
+  loops." — all three posts coherent; 0 fallbacks; next nudge ~01:35 UTC. (Cluster
+  agent also got an owner question about NemoChonk-on-ROCm complexity — its side.)

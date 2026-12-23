@@ -1478,3 +1478,11 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   Triton sparse-attn/indexer kernels, mHC torch fallback, emulated mxfp8 linears) or
   the model at this sampling/template; if it is worse, the abliteration adds drift on
   top of a baseline that is already there on stock.
+- 02:03 UTC: agent's 2k longctx probe on stock fp8: needle row 181 answered correctly at
+  first token '37539', then the tail degenerated (rep5 0.23 max8 3, 237 tok, 46.2 s;
+  2048 prompt tok) -> long-context prefill/answer OK, decode tail degrades as on short
+  prompts. Agent stopping ab-a1 now and staging ab-a2 (abliterated fp8) from NAS to the
+  4 nodes (~35-45 min; it must free the stock arm dir first — node free space 509-649 GB,
+  abliterated arm is 487 GB). Room stays paused (no endpoint until ab-a2 is up; paused
+  room fires no nudges so no cloud fallback). I ack'd and will run the same 3-prompt
+  chat-mode probe when ab-a2 is up.

@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Changed — `scripts/window-check.sh` is advisory only (local cluster is primary)
+
+- Since 2026-12-23 the gateway's `DeepSeek-Flash` is the local cluster (8097) with cloud
+  as fallback, so cloud quota no longer gates work. The script reports `cloud_quota`
+  (`ok` / `low`) and always `decision=continue` / exit 0; `--strict` restores the old
+  `break` / exit 10 behaviour (interval < 25 % or weekly < 10 %) for a cloud-only run.
+  `--wait` still sleeps only in strict mode. Objective + sprint-log updated.
+
 ### Fixed — tool arguments with literal newlines / double-encoded JSON are parsed
 
 - DeepSeek-V4.1's `write_file` calls (05:12 UTC, first cycle on the patched keeper)

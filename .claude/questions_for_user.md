@@ -341,3 +341,11 @@ requirements" at 0.9.
 - Open design questions noted in the roadmap item: workspace owned by bird vs channel vs
   first-class entity; container lifecycle; isolation level (path confinement vs
   namespace/container); per-workspace secrets scoping.
+
+## 2026-12-23 07:30 UTC — quota break (weekly window at 9 % < 10 % floor)
+- window-check.sh says decision=break: interval 63 % (resets 10:00 UTC) but weekly 9 %
+  (resets Mon 2026-12-28 00:00 UTC). Per the objective's budget rule agent work pauses
+  until the window resets; the room itself runs on the local cluster keeper (8097, not
+  quota-bound) and its scheduler keeps running. Cluster agent paused too.
+- If you want agent work to continue through the weekly floor (as the 03:57 override did
+  for interval), say so and it resumes immediately; otherwise we break to the reset.

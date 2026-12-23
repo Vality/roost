@@ -1486,3 +1486,14 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   abliterated arm is 487 GB). Room stays paused (no endpoint until ab-a2 is up; paused
   room fires no nudges so no cloud fallback). I ack'd and will run the same 3-prompt
   chat-mode probe when ab-a2 is up.
+
+## Update — 2026-12-23 02:31 UTC: heartbeat; ab-a2 staging ~55-72 %; room paused since 01:48
+
+- 02:30 UTC: quota 51 % interval / 17 % weekly -> continue. 8097 down as expected between
+  arms (ab-a1 stopped), 8093 down. ab-a2 (abliterated fp8) staging: head/tb2 ~367 GB,
+  tb3/tb4 ~287 GB of 487 GB (~55-72 %). Room paused since 01:48 (all idle, no nudges,
+  0 fallbacks). Cluster agent answered an owner question about NemoChonk/ROCm complexity:
+  not close via our vLLM (Mistral 5 added to vLLM main 2026-12-19, NVIDIA-only; ROCm
+  enablement is in-progress upstream: #75856 gfx942, #75400 gfx950, RFC #76254 gfx1151
+  ~9.4 tok/s baseline; a third-party engine jaedync/crucible-strix-halo serves Nano at
+  ~78 tok/s decode on a single node). Its own side path; no action from me.

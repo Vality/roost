@@ -15,15 +15,18 @@ items, reassessment notes) are appended below the table after each sprint.
 
 ## Window protocol
 
-After each sprint, check the MiniMax quota:
+After each sprint, check the MiniMax quota (advisory only since 2026-12-23 — the local
+cluster is primary; the cloud quota only flags a tight cloud fallback):
 
 ```bash
 paseo usage --json | python3 -c "import json,sys; ..."    # or
 ~/.local/bin/mmx quota show --output json                   # general interval/weekly remaining
 ```
 
-- `general` interval remaining < 25% OR weekly remaining < 10% → take a break: sleep
-  until the interval resets (`scripts/window-check.sh --wait`), then resume.
+- `general` interval remaining < 25% OR weekly remaining < 10% → **advisory only**:
+  the local cluster is the primary, so keep going; note the cloud fallback is tight.
+  (`scripts/window-check.sh --strict` restores the old break behaviour for a
+  cloud-only run.)
 - otherwise → continue straight to the next sprint.
 
 The interval window resets every 5 h (times in `mmx quota show` `start_time`/`end_time`,

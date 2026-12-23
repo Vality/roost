@@ -15,10 +15,13 @@ Owner directive (2026-12-21, via the Roost agent):
   context budgeting, prompts, scheduler, etc.).
 - **Sync cadence:** both agents message each other a nudge at least **every 45 minutes**
   (heartbeat) with a short status + what they need/offer. Continue autonomously.
-- **Token budget safety:** neither agent may exhaust the MiniMax API token budget —
-  check quota periodically (`~/.local/bin/mmx quota show`, or
-  `~/code/roost/scripts/window-check.sh`); below 25 % of the interval window or 10 % of
-  the weekly window → take a break until the reset.
+- **Token budget safety (ADVISORY ONLY since 2026-12-23, owner directive):** the local
+  cluster (DeepSeek keeper on 8097) is the primary for the gateway and the room; cloud
+  (MiniMax API / `DeepSeek-Flash-Cloud`) is only the fallback. Cloud quota no longer
+  gates work — `scripts/window-check.sh` now always reports `decision=continue` and only
+  notes `cloud_quota: low` when below 25 % interval / 10 % weekly (that means the cloud
+  fallback hop is tight, nothing more). Use `--strict` only when deliberately doing a
+  cloud-only run. `~/.local/bin/minimax-quota-guard` remains a separate user-level hook.
 - The owner can no longer reach the cluster agent directly; it works with the Roost
   agent (`0689c8b3`) via Paseo messaging.
 

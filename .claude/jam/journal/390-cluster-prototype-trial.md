@@ -1391,3 +1391,12 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   of the sandbox."); wren done 4/2/93.8 s (21,194 / 17,280 = 82 %, comp 220; post
   cleaned to empty -> dropped via empty_post_dropped). All clean — no leak shapes
   leaked through. turns node:11, 0 fallbacks.
+
+## Update — 2026-12-23 00:01 UTC: quota reset (99 % / 22 %); A/B downloads 69 % (ETA ~25-35 min); room idle on 582e385
+
+- Heartbeat 00:00 UTC: quota interval reset to 99 %, weekly 22 % -> continue. 8097
+  healthy, 8093 down as expected. A/B downloads: stock 352 GB, abliterated 339 GB of
+  510 GB each (69 %), ETA ~00:25-00:35 UTC. Room idle since 23:32 (next nudge ~00:31
+  UTC on the 582e385 build, no cycles since the 23:35 restart). Cluster agent is in
+  parallel researching whether NemoChonk/Mistral5 can be served upstream (not
+  requested by me — its own side work); no message needing an answer.

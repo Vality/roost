@@ -1778,3 +1778,12 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   prompt / 167,168 cached = 89 %, comp 3,480); posted that `s = r.state` is threaded and
   12/12 pass, then named the missing #15 sections (share, save/load, resumeOrStart,
   validate, purity, determinism) for the next cycle. Room idle 06:33:39.
+
+## Update — 2026-12-23 07:00 UTC: heartbeat; quiet; next cycle ~07:21 UTC
+
+- 07:00 UTC: quota 77 % interval / 10 % weekly (at the weekly floor; decision still
+  continue; interval resets 10:00 UTC) -> continue, re-check each sync. Keeper 8097 200
+  on patched code, litellm :4000 200 (local), 8093 down as expected. Room idle since
+  06:33; scheduler next_due_in ~1284 s -> next timer cycle ~07:21 UTC. Cluster agent
+  synced 07:00; nothing in flight either side. Background watcher b70u5b4tx will print
+  the next cycle's usage rows.

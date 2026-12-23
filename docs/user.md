@@ -212,6 +212,7 @@ run:
   max_turns_per_activation: 16
   max_tool_calls_per_activation: 24
   concurrent_max: 3          # hard cap on simultaneous activations (all triggers)
+  nudge_stagger_seconds: 0   # timer mode: delay between birds nudged on the same tick
   cooldown_seconds: 300
   degenerate_threshold: 0.8
   degenerate_window: 4
@@ -491,6 +492,12 @@ bridge:
 scheduler nudges, `@mention` cascades and commands alike — so a small local endpoint
 never sees more concurrent model requests than this (set it to `1` for a serialized
 room; `0` disables the cap).
+
+`nudge_stagger_seconds` (timer mode only, default 0) spreads the nudges a single tick
+would fire at once: the first due bird is nudged immediately and each further one
+`n` × the stagger later. A single local endpoint serialises concurrent long prefills,
+so three birds firing cold ~60k-token prompts on the same tick could push the first
+turn past `turn_timeout_seconds`; set it to e.g. 45–90 s on a local keeper.
 
 `!pause` / `paused_all` stops the scheduler from nudging anyone; a bird's own
 `paused` flag stops that bird. An explicit `@mention` or `!trigger` overrides a

@@ -175,6 +175,18 @@ class Scheduler:
         self._in_flight.add(task)
         task.add_done_callback(self._in_flight.discard)
 
+    def _nudge_after(self, bird_id: str, delay: float) -> None:
+        """Nudge `bird_id` after `delay` seconds (stagger), still counting as in flight."""
+        task = asyncio.create_task(self._delayed_nudge(bird_id, delay))
+        self._in_flight.add(task)
+        task.add_done_callback(self._in_flight.discard)
+
+    async def _delayed_nudge(self, bird_id: str, delay: float) -> None:
+        await asyncio.sleep(max(0.0, delay))
+        # the room may have been paused / the bird paused while waiting: the trigger
+        # path skips a paused bird anyway, so just nudge
+        self.nudge(bird_id, "nudge")
+
     async def tick(self) -> list[str]:
         """One scheduler step: nudge every bird that is due. Returns the nudged ids."""
         if not self.running and self._task is None and not getattr(self, "_manual", False):
@@ -204,11 +216,19 @@ class Scheduler:
         # bound concurrency
         active = len(self._in_flight)
         cap = int(self.cfg.run.concurrent_max) if self.roost.mode in ("concurrent", "fast", "timer") else 1
+        stagger = float(getattr(self.cfg.run, "nudge_stagger_seconds", 0.0) or 0.0)
+        if self.roost.mode != "timer":
+            stagger = 0.0
         sent: list[str] = []
-        for bid in ids:
+        for i, bid in enumerate(ids):
             if active >= cap:
                 break
-            self.nudge(bid, "nudge")
+            if stagger > 0.0 and i > 0:
+                # spread the tick's nudges so a single local endpoint is not hit with
+                # several cold long prefills at once (each still counts as in flight)
+                self._nudge_after(bid, stagger * i)
+            else:
+                self.nudge(bid, "nudge")
             sent.append(bid)
             active += 1
         if sent and self.roost.mode in ("timer", "concurrent", "fast"):

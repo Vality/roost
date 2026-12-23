@@ -1938,3 +1938,14 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   bursts 560/665/611/907/599 tok/s, Waiting 0 (1 at two samples), gen 6-16 tok/s, KV max
   14.6 % (vs 20:13-20:26: gen 0.1-0.6, Waiting 1-5 for 13 min). Remaining 900 s timeouts
   are plain decode throughput (8 tok/s/request at 3-4 concurrent). Nothing pending.
+
+## Update — 2026-12-23 22:10 UTC: heartbeat; 22:02 staggered cycle running
+
+- 22:10 UTC: quota advisory continue (interval 100 %, weekly 99 %). Keeper 8097 200,
+  litellm 200, roost 200; 8093 down as expected. Cluster agent synced 22:04: keeper 14/14
+  POST 200; its first Muse VRAM watcher hit its 6 h deadline at 21:50 and was relaunched
+  (PID 1474863); Muse still waiting (15,756 MiB free vs 26,624 gate).
+- New timer cycle started ~22:02 UTC with stagger 180 s (wren 22:02, sparrow 22:05,
+  magpie 22:08 per last_nudge); all three thinking at 22:10, keeper requests flowing
+  (22:09-22:11). Watcher `bh70t826v` logs the outcome. Room turn counts 104/106/104,
+  0 errors, 0 fallbacks.

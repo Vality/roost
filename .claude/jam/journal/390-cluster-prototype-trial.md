@@ -1850,3 +1850,22 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   context_auto (config edit 09:31, backup roost.yaml.bak.pre-local550k-0931; loads at the
   next idle restart). Muse (193,383) fp8/300k unit edit still pending on cluster agent;
   GPU busy with hybrid trainer so the Muse gate may hold it stopped until free.
+
+## Update — 2026-12-23 09:38 UTC: quota check advisory only (owner); first local-primary cycle
+
+- Owner: "turn off the window checks for now or at most make them advisory for cloud
+  backup. This is great news. And this session is visibly snappy too."
+- `scripts/window-check.sh` made advisory only (2d08df3): always `decision=continue` /
+  exit 0, adds `cloud_quota: ok|low`; `--strict` restores the break/exit-10 rule for a
+  cloud-only run; `--wait` sleeps only in strict mode. Objective + SPRINT-LOG wording
+  updated; background quota-reset watcher stopped; memory updated; cluster agent told
+  (its schedule prompt 7eb42c04 still says break — asked it to drop the rule; my schedule
+  9b952d83 prompt text is unchanged because schedule update fails with "Schedule not
+  found" for every id, but the script never returns break now so the instruction is inert).
+- Confirmed this session and the room both hit the local keeper after the 09:32 gateway
+  switch: `/v1/messages` probe moved keeper counters by exactly 1 request; room
+  `turns_by_provider {node: 21}`, 0 fallbacks; litellm journal 0 errors/fallbacks.
+- Room: first local-primary cycle (09:29:59 onward) still running at 09:38; TPS
+  benchmark (gateway `DeepSeek-Flash` -> 8097) queued in background `bgva5pe3f` (waits
+  for room + keeper idle, then decode / prefill 2k-131k / concurrency 2 & 4;
+  writes /var/tmp/bench-local-tps.json).

@@ -1949,3 +1949,10 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   magpie 22:08 per last_nudge); all three thinking at 22:10, keeper requests flowing
   (22:09-22:11). Watcher `bh70t826v` logs the outcome. Room turn counts 104/106/104,
   0 errors, 0 fallbacks.
+- 22:02-22:21 staggered cycle closed: wren `max_turns` 10 turns/708.2 s (158,866 / 140,800
+  cached = 89 %, comp 1,992, 10 tools); sparrow `max_turns` 10/703.7 s (164,137 / 147,712
+  = 90 %, comp 2,166, 17 tools); magpie `timeout` 6 turns/900.0 s (69,730 / 58,240 = 84 %,
+  comp 2,632, 9 tools). 0 errors, 0 fallbacks, no 0-token timeouts. #15 progress: a new
+  save/load/clear test landed (15 tests, 15 pass); README stale again (to fix).
+  Room idle 22:22:20; next nudge ~22:50 UTC (next_due_in 2034 at 22:23). Keeper prefix
+  cache 167.1M queries / 134.0M hits (80 %).

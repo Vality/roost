@@ -27,7 +27,7 @@ It is a thin client over the Roost HTTP API — start `roost serve` first.
 cd paseo-plugin
 npm install
 npm run typecheck
-paseo plugin install --directory .
+paseo plugin install .
 # or: paseo plugin add /path/to/roost/paseo-plugin
 ```
 

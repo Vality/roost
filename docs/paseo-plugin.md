@@ -24,7 +24,7 @@ A tabbed workspace panel plus a Command Center entry ("Roost"):
 cd paseo-plugin
 npm install
 npm run typecheck          # tsc --noEmit; must be clean
-paseo plugin install --directory .
+paseo plugin install .
 # or: paseo plugin add /path/to/roost/paseo-plugin
 ```
 
@@ -32,10 +32,19 @@ Then set the plugin's host settings:
 
 | Setting | Default | Notes |
 |---|---|---|
-| `baseUrl` | `http://127.0.0.1:8787` | the running `roost serve` |
+| `baseUrl` | `http://127.0.0.1:8787` | the running `roost serve` — set it to your room's `server.port` (the deployed room runs on `http://127.0.0.1:8788`) |
 | `token` | *(none)* | an operator key (`server.token` / `ROOST_TOKEN`) — grants the admin role over HTTP |
 
+Host settings are stored by the Paseo daemon in
+`~/.paseo/plugin-settings/roost/roost.json` (`{"version": 1, "values": {"baseUrl": "...", "token": "..."}}`,
+`chmod 600`) — write it before first use or save it from the plugin's settings UI.
+
 Open the **Roost** workspace panel or pick **Roost** in the Command Center.
+
+> Paseo's built-in agent providers are ACP clients (`runAcpProvider`), but there is no
+> user-facing "custom ACP provider" config in Paseo 0.22 — watching the room from
+> Paseo is done through this plugin, not through `roost acp`. `roost acp` remains the
+> endpoint for editors (Zed etc.).
 
 ## RPCs
 

@@ -1418,3 +1418,17 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   stock arm to local NVMe on all 4 nodes (~130 MB/s per node, ETA ~01:45-01:55 UTC).
   Pre-restart ping at stage verified -> room pause -> stop v15 -> launch ab-a1. Room
   stays on the v15 keeper until then; next timer nudge ~01:32 UTC.
+
+## Update — 2026-12-23 01:04 UTC: 01:00 heartbeat; stale-cooldown state fixed (`67914b6`); stock arm staging 50 %
+
+- 01:00 UTC: quota 82 % interval / 20 % weekly -> continue. 8097 healthy; 8093 down as
+  expected. Cluster agent: stock fp8 staging to NVMe at ~50 % (~120 MB/s/node),
+  ETA stage-complete ~01:22 UTC -> pre-restart ping -> I pause, it stops v15 and
+  launches ab-a1. Background on the shredder: NemoChonk source copy to local disk
+  (no GPU) then uniform W4A16 quant — its own side work.
+- Fixed a small state-reporting bug seen after magpie's 00:32 cooldown: the stored
+  bird `state` stayed "cooldown" after the timestamp passed (scheduler already let
+  it run; only the next activation reset it). `bird_health` and `bird_info` now
+  report `idle` once the cooldown has expired; an active cooldown still reports
+  `cooldown` + unhealthy. Test: `test_expired_cooldown_reports_idle_not_stale_cooldown`.
+  Room restarted 01:04 UTC while idle -> live, fresh cycle started.

@@ -1556,3 +1556,18 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   calls; the guard counts a turn only when *every* call is malformed). Intent strings
   echo repeats ("I'll pick up the one concrete thing still open: #15. I'll pick up…").
   Cluster agent acked; 8097 health 200; nothing pending either side.
+
+## Update — 2026-12-23 03:31 UTC: heartbeat; next hypothesis = gfx1151 Triton logits kernels
+
+- 03:30 UTC: quota 32 % interval / 15 % weekly -> continue (interval resets 05:00 UTC).
+  8097 keeper healthy, 8093 down as expected. Room idle since the 03:12 cycle, next
+  nudge ~04:06 UTC.
+- Cluster agent's lead list for the remaining (baseline) degeneration after the A/B:
+  (1) re-validate the two custom gfx1151 Triton logits kernels vs torch reference at
+  real model shapes (NUM_HEADS=32, HEAD_DIM=128, BLOCK_SIZE=128, 4k-32k); (2) bypass
+  them on the next relaunch (stock torch fallback `fp8_paged_mqa_logits_torch` /
+  `fp8_mqa_logits_torch`, slow but upstream-tested); (3) rule the shared-expert
+  replicate patch in/out (W4A16 keeper only); (4) indexer gate reference top-k. I told
+  the agent (1)+(2) is the right next test and that I'll re-run the same 3-prompt
+  chat-mode probe on a torch-fallback build for a like-for-like comparison; it pings
+  before any restart and I pause the room.

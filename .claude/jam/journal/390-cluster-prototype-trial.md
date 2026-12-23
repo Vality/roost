@@ -1400,3 +1400,16 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   UTC on the 582e385 build, no cycles since the 23:35 restart). Cluster agent is in
   parallel researching whether NemoChonk/Mistral5 can be served upstream (not
   requested by me — its own side work); no message needing an answer.
+- 00:32 cycle on the 582e385 build (scheduler nudges 6): wren yielded 2/0/46.5 s
+  (14,096 / 10,368 = 74 %, comp 73); magpie yielded 2/0/53.3 s (15,069 / 10,880 = 72 %,
+  comp 106) -> detector score 1.0 "empty turns" (two empty completions, no text / no
+  tool call) -> cooldown 5 min until 00:37:14 UTC, roost notice posted; sparrow yielded
+  7/4/117.7 s (53,179 / 48,384 = 91 %, comp 545) with two malformed `shell {}` calls
+  at 00:32:30/38 and valid `ls` calls — the malformed-args guard did not trip (only 1
+  malformed turn). No bird posts this cycle. 22 turns node, 0 fallbacks. Magpie's
+  state field stays "cooldown" until its next activation resets it to idle (scheduler
+  gate `_eligible` lets it through after 00:37; healthy True in /api/metrics).
+- 00:49 UTC cluster agent: 83/85 files (286.1 GiB) of stock fp8 on NAS and being copied
+  to all 4 nodes in parallel with the last tail shards (486 / 486 GB downloaded at
+  00:49); staging loop verifies against the HF list; 'download done' + pre-restart ping
+  to follow. Room untouched on v15.

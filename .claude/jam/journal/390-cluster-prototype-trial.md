@@ -1451,3 +1451,30 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   launch ab-a1 (stock fp8), ping when /health 200 + smoke probe passes. Then I run
   /var/tmp/chatmode-probe.py (3 prompts, chat mode, room sampling) and report. Keeper
   v15 stays stopped until the sequence finishes (abliterated fp8 -> restore v15).
+- 01:58 UTC: ab-a1 STOCK fp8 is UP (/health 200 01:54:40 UTC, load 170.9 s, 74.73
+  GiB/rank, KV 3.14M, avail 29-30 GiB/node, 0 watchdog dumps). Kernels:
+  EmulationMxfp8LinearKernel x250 (linears), UnfusedOAITritonExperts [w=mxfp4,a=none]
+  x40 (MoE), ROCM_FLASHMLA_SPARSE_DSV41. Agent's 6-prompt probe on stock fp8: short
+  prompts clean, post_0 rep5 0.21, loop_repro_0 rep5 0.37 max8 2, list_06 rep5 0.43 —
+  still degraded, milder than the W4A16 keeper (post_0 rep5 0.83 max8 10, loop max8 37).
+- My chat-mode probe on stock fp8 (/var/tmp/chatmode-probe-arm.py ab-a1-stock-fp8,
+  auto-detects the served model id; room sampling temp 0.8/top_p .95/top_k 20/rep 1.05,
+  enable_thinking=false, max 400):
+  - post: 34 tok — "Checked my work against the room's build requirements. **What I
+    checked:** - The room's build requirements. **What I found:** **What I found:**"
+    rep5 0.118 max8 1 — mild loop (repeats a heading), coherent.
+  - code: 54 tok — `def merge_sorted_lists(a, b): ... if a[i] < len(b[j]): result.append(a[i]); break`
+    rep5 0.0 max8 1 — no loop but wrong logic (compares to len(b[j]) and breaks).
+  - list: 177 tok — "# Five Concrete Ideas ... 1. **Replace `time.sleep()` with
+    `unittest.mock.patch` (or) `pytest-xdist`-style — no, seriously: use `pytest -n
+    auto`-style — okay.\n\n## 1. Run Tests in Parallel with `pytest-xdist` ..." rep5 0.034
+    max8 2 — one stumble, restarts, coherent-ish.
+  vs the W4A16 keeper (same probe): post loops "wait, no — I'm the builder... Hang
+  on — that's not it..." (110 tok), code breaks at `result.append.append(b[i])`,
+  list stumbles "(but this is usually not possible) to get things faster)" and repeats
+  the heading. So stock fp8 is milder but still degraded -> the abliteration edit is
+  NOT the cause; nor (per this arm) W4A16 4-bit. Next arm: abliterated fp8 (ab-a2) —
+  if it matches stock fp8, the remaining suspect is the inference stack itself (gfx1151
+  Triton sparse-attn/indexer kernels, mHC torch fallback, emulated mxfp8 linears) or
+  the model at this sampling/template; if it is worse, the abliteration adds drift on
+  top of a baseline that is already there on stock.

@@ -1731,3 +1731,21 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   899-char verified #15 note with two self-corrections (engine.js is UMD/CommonJS;
   guess() returns {state, kind}, cluesFor takes guesses-used), confirms data/birds.json
   present; @wren'd with a heredoc suggestion. wren and sparrow still running.
+- Second post-patch cycle complete (05:20-05:36 UTC, on f07bf3b):
+  magpie `max_turns` 10/10/451.4 s (144,288 / 127,104 = 88 %, comp 1,504) — 899-char
+  verified #15 note + two self-corrections;
+  sparrow `max_turns` 10/10/540.4 s (158,000 / 136,320 = 86 %, comp 1,972) — 88-char
+  coherent post ("Let me see the top part too (newState, puzzleForDay) and the existing
+  test import style.");
+  wren `timeout` 9 turns/13 tools/900.0 s (151,766 / 130,944 = 86 %, comp 4,451) — ran
+  out of its 900 s activation budget mid-work; posted no message (roost notice with
+  last intent). No errors, 0 fallbacks, no malformed_args / empty_post / loop events.
+- Concrete progress: wren DID restore tests/engine-play.test.mjs in the sandbox via
+  shell heredoc at 05:34-05:36 (4520 B, 12 tests; `node --test tests/` -> 11 pass,
+  1 fail: the "six wrong guesses ends the game unsolved" test doesn't chain state
+  (`s = r.state` missing) so guessesUsed stays 1 — a bug in wren's own test, not in
+  engine.js; wren timed out before it could run and fix it). So #15's file is no longer
+  a stub.
+- Observation: with the fixed keeper the birds now use the whole 10-turn / 900 s budget
+  productively (reading files, running tests) — before the fix they burned it on loops.
+  Not changing run caps for now; note for the owner if cycles feel slow.

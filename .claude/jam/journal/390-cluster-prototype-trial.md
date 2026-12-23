@@ -1713,3 +1713,21 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   doubly-encoded JSON-string argument. Test:
   `test_parse_args_tolerates_literal_newlines_and_double_encoding`. Room restart to load
   it after wren's activation finished (05:17 UTC, all idle).
+
+## Update — 2026-12-23 05:32 UTC: heartbeat; litellm restarted on owner directive; second post-patch cycle (magpie done, wren/sparrow running)
+
+- 05:30 UTC heartbeat: quota 90 % interval / 12 % weekly -> continue. 8097 healthy,
+  8093 down as expected.
+- Cluster agent restarted litellm.service on :4000 at 05:28:03 UTC (owner directive:
+  remove inkling from fallbacks, add Muse as second fallback, new local group
+  DeepSeek-Flash-Local -> 192.168.0.67:8097 thinking off; DeepSeek-Flash ->
+  [DeepSeek-Flash-Local, muse-glimmer-1.5-30b-uncensored]; MiniMax -> Muse; param_shim
+  deployment hook wakes Muse on fallback hop). No Roost request was affected: 0
+  non-primary models / 0 fallbacks / 0 fallback attempts in usage+router; magpie's
+  activation that spanned 05:28 completed on node. (Muse is VRAM-gated: fails fast
+  while the card is busy.)
+- Second post-patch cycle (room restarted 05:20 UTC on the f07bf3b arg-parse fix):
+  magpie `max_turns` 10 turns/10 tools/451.4 s, 144,288 / 127,104 (88 %), comp 1,504 —
+  899-char verified #15 note with two self-corrections (engine.js is UMD/CommonJS;
+  guess() returns {state, kind}, cluesFor takes guesses-used), confirms data/birds.json
+  present; @wren'd with a heredoc suggestion. wren and sparrow still running.

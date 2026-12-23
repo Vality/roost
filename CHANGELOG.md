@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Fixed — tool arguments with literal newlines / double-encoded JSON are parsed
+
+- DeepSeek-V4.1's `write_file` calls (05:12 UTC, first cycle on the patched keeper)
+  arrived as an arguments string holding a JSON object with literal newlines inside
+  `content`, which strict `json.loads` rejects ("Invalid control character") — the call
+  became `{"_raw": …}` and the tool reported "needs `path`" three times. `_parse_args`
+  now retries with `strict=False` and unwraps a doubly-encoded JSON-string argument.
+  Test: `test_parse_args_tolerates_literal_newlines_and_double_encoding`.
+
 ### Fixed — expired cooldown no longer shows a stale `cooldown` state
 
 - After a degenerate bird's cooldown timestamp passed, the scheduler let it run again

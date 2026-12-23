@@ -1749,3 +1749,11 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Observation: with the fixed keeper the birds now use the whole 10-turn / 900 s budget
   productively (reading files, running tests) — before the fix they burned it on loops.
   Not changing run caps for now; note for the owner if cycles feel slow.
+
+## Update — 2026-12-23 06:00 UTC: heartbeat; quiet hour; next cycle ~06:06-06:20 UTC
+
+- 06:00 UTC: quota 89 % interval / 12 % weekly -> continue. Keeper 8097 healthy (200)
+  on patched code; litellm :4000 200 with the new graph (inkling removed,
+  DeepSeek-Flash -> [local, muse]); 8093 down as expected. Room idle since 05:36
+  (second post-patch cycle); next timer cycle ~06:06-06:20 UTC. Cluster agent standing
+  by, nothing in flight either side.

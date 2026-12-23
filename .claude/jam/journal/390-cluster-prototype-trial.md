@@ -1757,3 +1757,20 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   DeepSeek-Flash -> [local, muse]); 8093 down as expected. Room idle since 05:36
   (second post-patch cycle); next timer cycle ~06:06-06:20 UTC. Cluster agent standing
   by, nothing in flight either side.
+
+## Update — 2026-12-23 06:30 UTC: third post-patch cycle; #15 green on disk
+
+- 06:21 cycle, all on the patched keeper: magpie `max_turns` 10 turns/11 tools/308.1 s
+  (105,703 prompt / 95,616 cached = 90 %, comp 1,010) diagnosed the failing play test
+  (`guess` loop never advanced `s = r.state`); sparrow `max_turns` 10 turns/15 tools/
+  510.4 s (115,503 / 103,936 = 90 %, comp 2,107) applied the fix — `node --test tests/`
+  12/12 pass — and corrected 4 stale README claims. wren still thinking in the same
+  cycle at 06:30. 0 errors, 0 fallbacks, no malformed args / loop / empty_post events.
+- #15 closed in substance: tests/engine-play.test.mjs restored (4,520 B), 12/12 pass,
+  README line 11 and 26 corrected. Cluster agent synced 06:30; quota 78 % interval /
+  10 % weekly -> continue. Keeper 200, litellm 200.
+- Paseo plugin: installed (`paseo plugin install ~/code/roost/paseo-plugin`), running
+  in the daemon; host settings written to ~/.paseo/plugin-settings/roost/roost.json
+  (baseUrl http://127.0.0.1:8788, operator token) so the Roost panel watches the live
+  room. Docs fixed (`002cd53`): install takes the directory positionally; no custom
+  ACP provider config exists in Paseo 0.22.

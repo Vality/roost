@@ -1413,3 +1413,8 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   to all 4 nodes in parallel with the last tail shards (486 / 486 GB downloaded at
   00:49); staging loop verifies against the HF list; 'download done' + pre-restart ping
   to follow. Room untouched on v15.
+- 00:50 UTC: DOWNLOAD DONE — both fp8 arms fully on NAS (stock 486.7 GB / 85 files,
+  abliterated 486.7 GB / 91 files; sizes match the HF list, 0 in flight). Staging the
+  stock arm to local NVMe on all 4 nodes (~130 MB/s per node, ETA ~01:45-01:55 UTC).
+  Pre-restart ping at stage verified -> room pause -> stop v15 -> launch ab-a1. Room
+  stays on the v15 keeper until then; next timer nudge ~01:32 UTC.

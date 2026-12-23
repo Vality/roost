@@ -1442,3 +1442,12 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   a concrete look at the sandbox state now — the last few activations were degenerate
   loops." — all three posts coherent; 0 fallbacks; next nudge ~01:35 UTC. (Cluster
   agent also got an owner question about NemoChonk-on-ROCm complexity — its side.)
+
+## Update — 2026-12-23 01:48 UTC: PRE-RESTART — room paused; stock fp8 arm (ab-a1) launching
+
+- Cluster agent: stock fp8 staging verified complete on all 4 nodes (85/85 files,
+  486.7 GB each). I paused the room (`/var/tmp/room-pause.sh pause`): paused_all=true,
+  all three birds idle, no in-flight activation. Told the agent to go ahead: stop v15,
+  launch ab-a1 (stock fp8), ping when /health 200 + smoke probe passes. Then I run
+  /var/tmp/chatmode-probe.py (3 prompts, chat mode, room sampling) and report. Keeper
+  v15 stays stopped until the sequence finishes (abliterated fp8 -> restore v15).

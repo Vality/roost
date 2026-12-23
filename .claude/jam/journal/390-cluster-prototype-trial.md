@@ -1809,3 +1809,25 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   turns/770.3 s (166,141 / 89 % / comp 3,756). 0 errors, 0 fallbacks. Room idle since
   07:34:27. Cluster agent also paused; nothing pending either side.
 - No agent work this heartbeat beyond the status check (quota break).
+
+## Update — 2026-12-23 09:05-09:15 UTC: OWNER DIRECTIVE — local-first DeepSeek primary with cloud fallback; raise contexts (500k DeepSeek, 250-300k small models)
+
+- Owner (09:05 UTC): "feel free to switch deepseek as primary to the local cluster with
+  fallback to cloud for now then you can continue running albeit more slowly regress if
+  quota. You'll want to make sure to raise the server to 500k context for deepseek and
+  maybe 250-300k context for the small sub 100b models".
+- Interpretation: quota break is lifted for work that runs on local inference (free);
+  the gateway's client-facing `DeepSeek-Flash` group becomes local-first (cluster 8097)
+  with cloud as fallback; keeper `--max-model-len` 131072 -> 524288; the only served
+  sub-100B model locally is Muse Glimmer 30B (SGLang :5004, on-demand, currently
+  193,383-token bf16 KV capacity) -> raise to 250-300k (fp8_e4m3 KV ~doubles capacity).
+- Actions: room pre-paused (`room-pause.sh pause`, paused_all=true); handed the
+  cluster agent the asks (litellm group layout, keeper restart, Muse context) as a
+  Paseo message at 09:09 UTC; cluster agent is on it (reading keeper config, Muse unit,
+  litellm router). Background watcher `boggdj8p5` prints keeper max_model_len + litellm
+  DeepSeek-Flash max_input_tokens changes and exits when the keeper advertises 524288.
+- Roost side on resume: restart roost.service (context_auto reads 524288 from
+  `/v1/models`); `budget.max_prompt_tokens: 60000` stays as the prompt-budget cap
+  (latency: local prefill ~370 tok/s -> 60k ~ 160 s; 500k ~ 22 min > turn_timeout 600 s).
+  Roost primary route stays `node` (8097 direct, local); fallback should point at the
+  cloud side of the gateway once the group naming is settled.

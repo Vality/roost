@@ -1597,3 +1597,34 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   (decode+prefill), candidate select/mask all exact on gfx1151 at real shapes; next
   suspects are the sparse-attn ragged decode/prefill kernels and the fp8_ds_mla KV
   path. Will resume after 05:00 UTC.
+
+## Update — 2026-12-23 04:12 UTC: LIKELY ROOT CAUSE FOUND (missing inverse-RoPE on decode) — room paused for the patched relaunch
+
+- Cluster agent found the likely root cause of the DeepSeek degeneration on gfx1151
+  (04:10 UTC): decode attention output was never inverse-RoPE'd.
+  `deepseek_v41/amd/rocm.py` `_forward_decode` sets `fuse_inv_rope = not on_gfx1250()`
+  (missing the `not on_rdna()` guard that v4's `forward_mqa` has), passes
+  `inv_rope_positions` to `rocm_sparse_attn_decode`, and that wrapper returns
+  `output.shape[0]` ("rows rotated") whenever positions are given. On gfx1151 decode
+  runs the fallback Triton kernel `_sparse_attn_decode_ragged_kernel`, which has NO
+  inverse-RoPE epilogue (only the gfx942/950 split-K reduce kernel has FUSE_INV_ROPE).
+  So `forward_mqa` skips the standalone `rocm_inverse_rope_rows_` pass for all decode
+  rows: every decode row of every layer keeps its forward RoPE in the rope lanes (64 of
+  512 dims) going into `wo_a`. Verified on the node: with/without `inv_rope_positions`
+  output identical (maxdiff 0), wrapper returned 2 rotated of 2 rows, standalone
+  rotation changes rope lanes by up to 0.023. Present in the pristine wheel (upstream
+  bug, not the cluster agent's patch). Matches symptoms: prefill/first token fine
+  (needle correct), decode tail degenerates.
+- Patch applied on all 4 nodes (backups `/var/tmp/vllm-backup-invrope/`): wrapper
+  returns rotated count only on gfx942/950; v41 `fuse_inv_rope = not on_gfx1250() and
+  not on_rdna()`. Keeper reloads it on restart.
+- 04:11 UTC: room paused (`room-pause.sh pause`: paused_all=true, all idle). Told the
+  agent to go ahead: stop v15, relaunch same v15 params, ping when /health 200 + smoke;
+  then my 3-prompt chat-mode probe + its 6-prompt + 2k needle; resume the room when
+  probes look clean. Quota break was still on until 05:00 UTC (interval 15 %) — probe
+  calls are tiny and on the local endpoint; the break timer stays armed.
+- Break-period cycle at 04:06 UTC (room not paused then): wren done 2/0/62.4 s (14,117
+  / 7,808 = 55 %, comp 45); sparrow yielded 4/2/78.2 s (30,033 / 23,168 = 77 %, comp
+  112); magpie malformed_tool_args 5 turns/5 tools/99.1 s (38,566 / 31,360 = 81 %, comp
+  261) — the malformed-args guard finally tripped on repeated bad args; only a roost
+  notice posted.

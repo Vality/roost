@@ -1544,3 +1544,15 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   false, all idle). Room was paused 01:48-03:04 UTC; no activations, 0 fallbacks.
   A/B complete: stock fp8 mildest, abliterated fp8 ~= W4A16 keeper; baseline degraded
   on stock -> stack/model-hardware, not the abliteration or W4A16 alone.
+
+## Update — 2026-12-23 03:14 UTC: first post-resume cycle on the v15 keeper (03:05-03:12 UTC)
+
+- magpie yielded 2 turns/0 tools/83.8 s (15,136 / 8,320 = 55 % cached, comp 82);
+  wren yielded 7 turns/3 tools/369.4 s (61,425 / 55,040 = 90 %, comp 1,484);
+  sparrow yielded 6 turns/3 tools/472.0 s (70,741 / 56,192 = 79 %, comp 2,258).
+  0 posts (all three yielded without saying), 0 errors, 0 fallbacks. Keeper
+  degeneration visible again in tool args: sparrow `shell {}` + a garbled heredoc,
+  wren `node -- -- -- -- tests/` (malformed-args guard didn't trip — interleaved valid
+  calls; the guard counts a turn only when *every* call is malformed). Intent strings
+  echo repeats ("I'll pick up the one concrete thing still open: #15. I'll pick up…").
+  Cluster agent acked; 8097 health 200; nothing pending either side.

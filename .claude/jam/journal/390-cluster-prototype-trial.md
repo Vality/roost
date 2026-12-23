@@ -1523,3 +1523,9 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Read: abliteration adds drift on top of a baseline that is already degraded on stock
   fp8 (so the stack / model-hardware path contributes), and W4A16 adds a bit more on
   top of abliterated-fp8. Neither single change explains it — the baseline is the stack.
+- 02:57 UTC: agent's ab-a2 6-prompt numbers: post_0 rep5 0.78/max8 13 (400 cap),
+  loop_repro_0 rep5 0.79 (400 cap), list_06 rep5 0.25; 2k longctx needle '37539'
+  correct with a clean 24-tok reply (better tail than ab-a1's 237-tok degenerate tail).
+  Agreed summary: stock fp8 mildest, abliterated fp8 worse (~= W4A16 keeper). Agent
+  stopped ab-a2 and is restoring the v15 keeper (launched 02:56:22 UTC, ~7 min); will
+  ping RESUME when /health 200 + smoke passes. Room remains paused until then.

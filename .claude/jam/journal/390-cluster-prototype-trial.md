@@ -1869,3 +1869,29 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   benchmark (gateway `DeepSeek-Flash` -> 8097) queued in background `bgva5pe3f` (waits
   for room + keeper idle, then decode / prefill 2k-131k / concurrency 2 & 4;
   writes /var/tmp/bench-local-tps.json).
+
+## Update — 2026-12-23 18:15 UTC: afternoon timeline — most cycles died on a 600 s turn timeout with 0 tokens
+
+- After the 09:40 cycle (good: 118k/133k/122k tokens), the room fell into a pattern:
+  **0-token `timeout` cycles** at 10:39, 11:40, 12:40, 13:40, 14:40 and 16:40 (all three
+  birds, turns=0, tokens=0, duration 600.0 s = `run.turn_timeout_seconds`), and ordinary
+  900 s activation timeouts for wren at 15:45 and 17:45 (turns 5-6, ~65-72k tokens).
+  About half the day's cycles produced nothing.
+- Good cycles between the gaps: 15:37 magpie done (452 s, 165k), 15:39 sparrow done (592 s,
+  118k — "14/14 green", README stale noted), 17:39 magpie max_turns (576 s, 152k), 17:41
+  sparrow max_turns (669 s, 154k). All on the keeper node (79 turns, 0 fallbacks).
+- Mechanism: when the first turn does not finish inside 600 s, `asyncio.wait_for` in
+  `runner.py:399` raises `TimeoutError` -> outcome `timeout`, turns=0, and the activation
+  ends after one turn; the `timeout`/turns==0 branch is an `infrastructure_failure`, so
+  the bird posts the "Last intent: (none)" notice and the degeneracy detector skips it.
+  With the keeper now serving 3 concurrent 60k-token prompts at ~8 tok/s decode and
+  ~370 tok/s prefill, a cold turn (~60k prefill ~160 s + 1024-token decode ~130 s + the
+  3-way contention) can exceed 600 s. So each fresh cycle can time out before turn 1.
+- Live state 18:15: all birds idle (turn_count 99/102/100, 0 errors), paused_all=false,
+  next_nudge in ~790 s (cycle ~18:28). Keeper 200, litellm 200, 0 fallbacks; quota
+  advisory continue. Nothing is running on either side.
+- Open fix ideas (not applied yet): `turn_timeout_seconds` 600 -> 900 (the activation
+  budget already caps total work), or retry the turn once on a first-turn timeout, or
+  let the 3-bird timer cycle ride the 900 s activation budget instead of a 600 s per-turn
+  cap. Also the `(none)` in the budget-exhausted notice could show the last reasoning.
+

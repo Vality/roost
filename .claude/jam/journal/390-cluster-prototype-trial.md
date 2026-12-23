@@ -1933,3 +1933,8 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   cached = 87 %, comp 2,528). Cycle totals: 3 activations, 0 errors, 0 fallbacks, 362k
   prompt tokens, 0 tokens=0 timeouts. Room idle 21:21:21; next nudge ~22:21 UTC.
   Verdict: the 180 s stagger turned the 20:31 triple 0-token timeout into a full cycle.
+- 21:26 UTC cluster agent verified the stagger from the keeper side: no stall episode in the
+  21:00 cycle (local 14:00-14:09) — the three prefills landed 3-4 min apart with clean
+  bursts 560/665/611/907/599 tok/s, Waiting 0 (1 at two samples), gen 6-16 tok/s, KV max
+  14.6 % (vs 20:13-20:26: gen 0.1-0.6, Waiting 1-5 for 13 min). Remaining 900 s timeouts
+  are plain decode throughput (8 tok/s/request at 3-4 concurrent). Nothing pending.

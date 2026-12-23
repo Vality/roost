@@ -1895,3 +1895,10 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   let the 3-bird timer cycle ride the 900 s activation budget instead of a 600 s per-turn
   cap. Also the `(none)` in the budget-exhausted notice could show the last reasoning.
 
+- 19:16 UTC: fix `a327225` deployed — roost.service restarted 19:16:07 UTC while all idle
+  (`provider node context_size 32768 -> 524288`, `local` also 524288 via context_auto on
+  the gateway's `DeepSeek-Flash` entry). Fresh cycle started; watcher `bmlel41k5` logs
+  it. 423 non-live tests pass; CHANGELOG + docs/user.md updated.
+- 18:39-18:56 cycle (before the fix) was clean on the existing behaviour: magpie 575 s
+  10 turns (146.9k tok), wren 619 s 10 turns (155.6k), sparrow 842 s done 8 turns
+  (100.3k), wren 2nd activation 900 s timeout 6 turns (97.9k). No 0-token timeouts.

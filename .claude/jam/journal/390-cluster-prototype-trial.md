@@ -1538,3 +1538,9 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   verify the keeper model id on /v1/models then resume the room. A/B write-up recorded
   by the agent in deepseek-v41-tp4-memory.md (stock fp8 mildest, abliterated fp8 ~=
   W4A16 keeper).
+- 03:05 UTC: RESUME — v15 keeper verified on /v1/models (131072, W4A16-mxfp4-engram),
+  /health 200 at 03:04 UTC (load 393.5 s, 68.75 GiB/rank, KV 3,138,488, avail 35-36
+  GiB/node, no new watchdog dumps). Room resumed (`room-pause.sh resume`: paused_all
+  false, all idle). Room was paused 01:48-03:04 UTC; no activations, 0 fallbacks.
+  A/B complete: stock fp8 mildest, abliterated fp8 ~= W4A16 keeper; baseline degraded
+  on stock -> stack/model-hardware, not the abliteration or W4A16 alone.

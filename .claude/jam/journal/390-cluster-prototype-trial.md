@@ -1682,3 +1682,8 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   keeper healthy (200). Room resumed 04:24 UTC on the inv-RoPE build; idle since (no
   cycle yet — the pause 04:11-04:24 shifted the timer; next nudge ~05:03-05:05 UTC).
   Acked the cluster agent; watcher on the first live cycle.
+- 05:03 UTC: post-patch long-context + throughput (room idle): 64k needle clean —
+  prompt 64,040 tok, row 5647 -> "21494", 24 tok, rep5 0.0, finish=stop, 89 s (32k
+  cached + 32k new, ~400 tok/s prefill). Decode 7.9 tok/s (400-token explanation, 50.7 s,
+  thinking off, coherent). Ladder post-patch: 2k delta / 8k 94891 / 32k 66829 / 64k
+  21494, all rep5 0.0. Same speed as before the patch (no perf cost).

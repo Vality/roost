@@ -1956,3 +1956,13 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   save/load/clear test landed (15 tests, 15 pass); README stale again (to fix).
   Room idle 22:22:20; next nudge ~22:50 UTC (next_due_in 2034 at 22:23). Keeper prefix
   cache 167.1M queries / 134.0M hits (80 %).
+
+## Update — 2026-12-23 23:05 UTC: heartbeat; 23:01 staggered cycle started
+
+- 23:05 UTC: quota advisory continue; keeper 8097 200, litellm 200, roost 200; 8093 down
+  as expected. Cluster agent synced (its status table: keeper v16 524288/DeepSeek-Flash
+  local, litellm local-first + medium-effort remap live, room 3 birds idle 0 errors, Muse
+  fp8/300k unit edited but not yet started — 5090 ~15.6 GiB free vs 26.6 GiB gate, watcher
+  PID 1474863).
+- New timer cycle started ~23:03 UTC with stagger 180 s (wren 23:03, sparrow 23:06,
+  magpie 23:09 per last_nudge); requests flowing 23:06-23:07. Watcher `b4mf1c8go`.

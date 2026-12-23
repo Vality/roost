@@ -1529,3 +1529,12 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   Agreed summary: stock fp8 mildest, abliterated fp8 worse (~= W4A16 keeper). Agent
   stopped ab-a2 and is restoring the v15 keeper (launched 02:56:22 UTC, ~7 min); will
   ping RESUME when /health 200 + smoke passes. Room remains paused until then.
+
+## Update — 2026-12-23 03:01 UTC: heartbeat; v15 keeper restore in progress (8097 down, room paused)
+
+- 03:00 UTC: quota 47 % interval / 17 % weekly -> continue. 8097 down while the cluster
+  agent restores the v15 keeper (launched 02:56:22 UTC, load ~7 min); 8093 down. Room
+  paused since 01:48, all idle. Waiting for the RESUME ping (/health 200 + smoke); I will
+  verify the keeper model id on /v1/models then resume the room. A/B write-up recorded
+  by the agent in deepseek-v41-tp4-memory.md (stock fp8 mildest, abliterated fp8 ~=
+  W4A16 keeper).

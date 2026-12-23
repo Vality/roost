@@ -1929,3 +1929,7 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   ~21:07 (requests ~3 min apart). sparrow `max_turns` 656.4 s (186,303 / 166,016 cached
   = 89 %, comp 1,957); wren `timeout` 5 turns/900.0 s (75,049 / 59,904 = 80 %, comp
   2,355). magpie still running at 21:16. No 0-token timeouts.
+- 21:21:21: magpie closed the staggered cycle: `timeout` 8 turns/900.0 s (101,144 / 87,936
+  cached = 87 %, comp 2,528). Cycle totals: 3 activations, 0 errors, 0 fallbacks, 362k
+  prompt tokens, 0 tokens=0 timeouts. Room idle 21:21:21; next nudge ~22:21 UTC.
+  Verdict: the 180 s stagger turned the 20:31 triple 0-token timeout into a full cycle.

@@ -1902,3 +1902,9 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - 18:39-18:56 cycle (before the fix) was clean on the existing behaviour: magpie 575 s
   10 turns (146.9k tok), wren 619 s 10 turns (155.6k), sparrow 842 s done 8 turns
   (100.3k), wren 2nd activation 900 s timeout 6 turns (97.9k). No 0-token timeouts.
+- 19:16-19:31 post-restart cycle (first on a327225): sparrow done 10 turns/748.8 s
+  (116,262 / 105,344 cached = 91 %, comp 1,962); magpie max_turns 10/781.1 s (129,531 /
+  115,328 = 89 %, comp 2,068); wren timeout 5 turns/900.0 s (54,028 / 43,136 = 80 %, comp
+  1,565) — posted "#15 last gap: add save/load, resumeOrStart, validate, purity,
+  determinism tests". No 0-token timeouts, no errors, 0 fallbacks, 28 keeper requests.
+  Room idle 19:31:07; next nudge ~20:11 UTC. 19:35 sync sent to the cluster agent.

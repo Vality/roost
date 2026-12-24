@@ -329,6 +329,25 @@ async def test_runner_yield_stops_and_intent_recorded():
 
 
 @pytest.mark.asyncio
+async def test_budget_exhausted_notice_falls_back_to_reasoning():
+    """A reasoning model can burn its turns on tool calls with no visible text; the
+    notice then read "Last intent: (none)" (seen 06:18 UTC). Use the last reasoning
+    line when there is no text."""
+    r, _ = make_roost(script=[
+        ModelTurn(reasoning="reading engine.js to check the README claims",
+                  tool_calls=[ToolCall(id="n", name="note", arguments={"text": "x"})],
+                  stop_reason="tool_use"),
+    ])
+    r.cfg.run.max_turns_per_activation = 1
+    await r.trigger_bird("wren", reason="nudge")
+    sys_msgs = [m for m in r.store.list_messages() if m.author_type == "system"]
+    notes = [m for m in sys_msgs if "ran out of its activation budget" in m.text]
+    assert notes, "expected a budget-exhausted notice"
+    assert "reading engine.js" in notes[-1].text
+    assert "(none)" not in notes[-1].text
+
+
+@pytest.mark.asyncio
 async def test_runner_set_intent():
     r, _ = make_roost(script=[
         ModelTurn(tool_calls=[ToolCall(id="i", name="set_intent", arguments={"intent": "exploring the docs"})]),

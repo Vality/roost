@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed — the budget-exhausted notice shows the bird's reasoning instead of "(none)"
+
+- A bird that ends an activation with tool calls but no visible text (common on the
+  reasoning model) posted `[Wren ran out of its activation budget without posting. Last
+  intent: (none)]` (seen 06:18 UTC). The notice now falls back to the last reasoning
+  line, whitespace-collapsed, so the room learns what the activation was about. Test:
+  `test_budget_exhausted_notice_falls_back_to_reasoning` (fails on the old code).
+
 ### Fixed — a timeout transport error no longer reports an empty reason
 
 - httpx's timeout exceptions (`ReadTimeout`, `ConnectTimeout`) stringify to `""`, so a

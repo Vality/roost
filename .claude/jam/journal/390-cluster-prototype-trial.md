@@ -2660,3 +2660,7 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   fallbacks, turns {local: 90}; all idle, next timer cycle ~17:14 UTC (2660 s at
   16:30:10). Quota 81 % interval / 68 % weekly, keeper v21 :8097 200. Reported to the
   cluster agent (it was standing by for the 16:14 result); nothing needed either way.
+- 16:31 UTC: cluster agent FYI — running a torch-only GPU repro on thunderbird1 to pin
+  the v22 breakable-cudagraph deadlock (separate process, hard timeout, ~100 MB GPU,
+  no keeper restart, no :8097 traffic, killed by its own PID if it wedges). No action
+  needed; keeper :8097 200 at 16:31:48, quota 80 % interval / 68 % weekly.

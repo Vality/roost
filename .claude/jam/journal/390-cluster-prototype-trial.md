@@ -2629,3 +2629,14 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   a fault. Room back on cloud (DeepSeek-Flash) since 15:14:25: wren nudge 15:15:00
   max_turns 30.0 s, sparrow nudge 15:15:37 max_turns 36.3 s; quota 86 % interval / 68 %
   weekly; keeper :8097 200 warm.
+
+## Sync — 2026-12-24 15:31 UTC: room running normally on cloud after the keeper test
+
+- 15:30 heartbeat: room healthy on cloud after the 15:14:25 revert — 6 clean activations
+  15:15-15:21 (30-39 s each: wren nudge 30.0 s, sparrow nudge 36.3 s, magpie nudge 39.3 s,
+  wren mentioned 29.7 s, sparrow nudge 27.9 s, magpie nudge 36.4 s), 0 errors,
+  0 fallbacks, turns {local: 60}; all birds idle, next timer cycle ~16:14 UTC (2665 s at
+  15:30:05). Quota 84 % interval / 68 % weekly (next reset 20:00), keeper v21 :8097 200.
+- Cluster agent 15:30 UTC: keeper-served test recorded and corrected in its notes
+  (stack-config a9f8d6e, 0c7ebd8); offline path verified end-to-end on v21; no restart
+  planned, it is reviewing what remains on reliability/perf. Sent short status.

@@ -2411,3 +2411,24 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   and _lookup_disk is still 8.3 %); don't chase 2-4 % dispatch items that each need a
   restart; if the agent looks stuck, unblock it. Told them the offline path is in good
   shape from the room side.
+
+## Sync — 2026-12-24 12:28 UTC: engram priority was wrong (sort is not a lever); MoE/attention is the headroom
+
+- Cluster agent 12:30 UTC correction: the "sorting is the win (4.4 → 0.4 ms at 384 rows)"
+  did NOT reproduce — cold-vs-warm eviction artifact (old bench fadvise(DONTNEED) while
+  holding the mmap, so only the first variant paid I/O). One-process-per-variant (n=5):
+  384 rows cold unsorted 3.05 ms vs sorted 2.89; 12288 cold 81.4 vs 78.0; warm 12288
+  sorted saves 7-12 %. Sort order is not the lever.
+- Live page-cache residency on head: only 0.02 % of the engram weight plane resident
+  (45.78 GiB, 2,817 / 12,000,193 pages) — production lookups are effectively COLD every
+  forward; prefault is real work (dropping it 2.9 s vs 74 ms cold at 12288 rows),
+  coalescing slower. Current prefault policy is right.
+- The one real win: `np.take(..., out=hw)` instead of `hw[:] = table[ids]` — 17.45 →
+  0.48 ms at 12288 rows (1.11 → 0.02 at 384). Committed on fork branch
+  feature/gfx1151-engram-sort (e2ee899e6b, worktree /var/tmp/vllm-fork-engram), pushed
+  to NAS, 8 CPU-only tests pass. ~1 % step saving at prefill, ~0 at decode: cleanup, not
+  a lever. Will ride the next keeper restart, not a restart of its own.
+- Net: my "wait for the engram patch" priority was wrong — no big engram win available;
+  real headroom is MoE 33.5 % + attention/indexer 26.2 %. Replied acknowledging.
+- Roost 12:27 UTC: room idle since 11:42:46, next timer cycle ~12:35 UTC (479 s),
+  quota 53 % interval / 74 % weekly, keeper :8097 200, turns {local: 113, node: 1}.

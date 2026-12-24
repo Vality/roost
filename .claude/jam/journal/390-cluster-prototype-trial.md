@@ -2056,3 +2056,26 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - System-updates agent (7e322cd4) reported litellm drops thinking blocks on /v1/messages
   for openai/* deployments (AnthropicResponsesStreamWrapper lacks reasoning_text.delta);
   chat path unaffected — Roost's providers use /v1/chat/completions, informed 03:11.
+
+## Update — 2026-12-24 03:43 UTC: local-first restored at the gateway (no patch needed); thinking-blocks fixed; keeper v19 restart (reasoning parser) in flight
+
+- Cluster agent 03:45 UTC: the engram page-fault storm settled on its own (measured 03:35:
+  7.8-7.9 tok/s, major faults flat across requests — no patch). LiteLLM back to local-first:
+  DeepSeek-Flash = keeper 8097 (524288), DeepSeek-Flash-Cloud = MiniMax (1M) first fallback,
+  temporary DeepSeek-Flash-Local group gone. Roost's route (provider local, model
+  DeepSeek-Flash) now lands on the local keeper THROUGH the gateway (keeps the cloud
+  fallback); do NOT flip to node. Verified from here: /v1/models DeepSeek-Flash 524288 /
+  Cloud 1M, /fallback/DeepSeek-Flash -> [Cloud, muse].
+- Gateway thinking blocks fixed: env LITELLM_USE_CHAT_COMPLETIONS_URL_FOR_ANTHROPIC_MESSAGES=true
+  on litellm.service (NOT litellm_settings.use_chat_completions_api — tested, doesn't work).
+  /v1/messages now returns a thinking block + text. Caveat: the local deployment still sets
+  enable_thinking=false so the keeper returns no reasoning until it runs with
+  --reasoning-parser deepseek_v41 (next keeper restart). Roost uses /v1/chat/completions, unaffected.
+- 03:11-03:17 UTC (resume on the cloud-backed gateway): a burst of fast activations
+  (27-111 s, 10 turns often, 13 usage rows: wren 156.9k/5,183 comp, sparrow 160.3k/3,227,
+  magpie 172.0k/4,404...), and #12 slices landed (tests/readme-claims 4, readme-data 4,
+  readme-prose 4, suite 32/32 pass).
+- 03:41 UTC: roost restarted while idle (context_auto local 524288 from the restored
+  gateway; node detect failed because the keeper is down for the v19 restart). A new cycle
+  is running on the cloud fallback via the gateway (turns local 7, 0 errors). Watcher
+  brxxwajjz. Cluster agent messaged 03:43.

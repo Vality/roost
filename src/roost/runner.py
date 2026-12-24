@@ -396,7 +396,9 @@ class AgentRunner:
             turn_cap = float(getattr(run_cfg, "turn_timeout_seconds", 180.0) or 180.0)
             turn_timeout = max(1.0, min(remaining, turn_cap))
             try:
-                turn: ModelTurn = await asyncio.wait_for(self.router.turn(req), timeout=turn_timeout)
+                turn: ModelTurn = await asyncio.wait_for(
+                    self.router.turn(req, deadline=time.monotonic() + turn_timeout),
+                    timeout=turn_timeout)
             except TimeoutError:
                 # The per-turn cap fired while the activation budget still has room
                 # (observed 10:39 UTC: a cold ~60k-token turn on the local keeper took
@@ -409,7 +411,9 @@ class AgentRunner:
                     res.retried_turns += 1
                     await self._emit_activity("turn_timeout", bird_id)
                     try:
-                        turn = await asyncio.wait_for(self.router.turn(req), timeout=retry_left)
+                        turn = await asyncio.wait_for(
+                            self.router.turn(req, deadline=time.monotonic() + retry_left),
+                            timeout=retry_left)
                     except TimeoutError:
                         turn = None
                 else:

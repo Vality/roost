@@ -11,6 +11,7 @@ import asyncio as _asyncio
 import json
 import logging
 import re
+import time as _time
 from collections.abc import Callable
 from typing import Any
 
@@ -632,6 +633,17 @@ class OpenAIProvider(BaseProvider):
                     await _asyncio.sleep(0.5)
                     continue
                 raise ProviderError(f"provider stream failed: {exc}") from exc
+            if not content and not reasoning and not tool_calls and finish is None and not usage:
+                # the server closed the stream having said nothing at all (e.g. the
+                # gateway dropped the connection during a long prefill). That is a
+                # transport failure, not an empty answer: without this the runner
+                # would treat it as a completed turn and end the activation silently.
+                err = ProviderError("provider stream ended without a response")
+                if attempt == 0:
+                    last_exc = err
+                    await _asyncio.sleep(0.5)
+                    continue
+                raise err
             data: dict[str, Any] = {
                 "choices": [{"finish_reason": finish or ("stop" if not loop_hit else "stop"),
                              "message": {
@@ -782,7 +794,9 @@ class FakeProvider(BaseProvider):
         self.default = default
         self.calls: list[ModelRequest] = []
 
-    async def turn(self, req: ModelRequest) -> ModelTurn:
+    async def turn(self, req: ModelRequest, *, deadline: float | None = None) -> ModelTurn:
+        # `deadline` is accepted (and ignored) so a FakeProvider can stand in for the
+        # router in the runner's router slot.
         self.calls.append(req)
         if self.script:
             item = self.script.pop(0)
@@ -882,29 +896,49 @@ class ProviderRouter:
             chain.append((fname, fprov, fmodel))
         return chain
 
-    async def turn(self, req: ModelRequest) -> ModelTurn:
+    async def turn(self, req: ModelRequest, *, deadline: float | None = None) -> ModelTurn:
         """Send the request to the primary provider; on a ProviderError fall through
         the route's fallbacks in order. Fallback use is counted in `self.stats`.
 
         A provider configured with `request_timeout` is wrapped in its own timeout, so a
         hung primary (open connection, no reply) becomes a ProviderError and the
-        fallback gets its turn instead of the whole activation stalling."""
+        fallback gets its turn instead of the whole activation stalling.
+
+        `deadline` is an optional `time.monotonic()` timestamp for the whole turn.
+        When given, each attempt is bounded by the time left, split evenly across the
+        remaining attempts in the chain: a primary whose own `request_timeout` is
+        longer than the deadline (e.g. 600 s provider timeout under a 420 s turn cap)
+        is cut short so the fallback provider still gets a chance to serve the turn.
+        """
         import asyncio as _asyncio
         chain = self.resolve_chain(req.model)
         last: ProviderError | None = None
         for i, (name, provider, model) in enumerate(chain):
+            if deadline is not None:
+                remaining = deadline - _time.monotonic()
+                if remaining <= 0:
+                    # no budget left for another attempt: stop rather than start one
+                    raise last or ProviderError("turn deadline exceeded")
             req2 = ModelRequest(model=model, system=req.system, messages=req.messages,
                                 tools=req.tools, max_tokens=req.max_tokens,
                                 temperature=req.temperature, thinking=req.thinking)
             pcfg = self.cfg.providers.get(name) or getattr(provider, "cfg", None)
             ptimeout = getattr(pcfg, "request_timeout", None) if pcfg is not None else None
+            timeout: float | None = float(ptimeout) if ptimeout and float(ptimeout) > 0 else None
+            if deadline is not None:
+                attempts_left = len(chain) - i
+                if timeout is None or timeout >= remaining:
+                    # the provider timeout would outlive the deadline: split what is
+                    # left evenly so the fallback can still run
+                    timeout = remaining / attempts_left
+                timeout = max(timeout, 0.05)
             try:
-                if ptimeout and float(ptimeout) > 0:
+                if timeout is not None:
                     try:
-                        turn = await _asyncio.wait_for(provider.turn(req2), timeout=float(ptimeout))
+                        turn = await _asyncio.wait_for(provider.turn(req2), timeout=timeout)
                     except TimeoutError as exc:
                         raise ProviderError(
-                            f"provider {name} timed out after {float(ptimeout):.0f}s") from exc
+                            f"provider {name} timed out after {timeout:.0f}s") from exc
                 else:
                     turn = await provider.turn(req2)
             except ProviderError as exc:

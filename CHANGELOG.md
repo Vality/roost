@@ -2,6 +2,34 @@
 
 ## [Unreleased]
 
+### Fixed — a hung primary can no longer swallow the whole turn and starve its fallback
+
+- `ProviderRouter.turn` takes an optional `deadline` (a `time.monotonic()` timestamp).
+  When the router's per-provider `request_timeout` is larger than the time left in the
+  turn (deployed: `providers.local.request_timeout` 600 s under
+  `run.turn_timeout_seconds` 420 s), the primary was allowed to run until the outer
+  turn cap fired — so the `node` (direct keeper) fallback was never reached and the
+  retry re-tried the same primary. With a deadline the router caps each attempt to the
+  remaining budget split across the attempts left in the chain, so the fallback still
+  gets a usable slice. The runner passes `deadline=time.monotonic() + turn_timeout`
+  (both the first attempt and the retry). `deadline=None` reproduces the old behaviour
+  exactly. Tests: `test_router_fallback_runs_when_primary_timeout_exceeds_deadline`,
+  `test_router_turn_without_a_deadline_keeps_the_provider_timeout` (both fail on the
+  old code).
+
+### Fixed — a stream that closes with nothing in it is a transport failure, not an empty turn
+
+- When a streamed turn's server closed the SSE stream without a single content /
+  reasoning / tool-call chunk, no `finish_reason` and no usage (e.g. the gateway
+  dropped the connection during a long prefill), `_turn_stream` built an empty
+  `ModelTurn` and the runner ended the activation silently as `yielded`. It now raises
+  `ProviderError("provider stream ended without a response")` (one 0.5 s retry first),
+  so `ProviderRouter` falls back to the next provider. A real empty completion (a
+  `finish_reason` or usage present) still returns a turn. Tests:
+  `test_stream_ending_without_a_response_raises_and_falls_back`,
+  `test_router_falls_back_when_the_primary_stream_ends_without_a_response` (both fail on
+  the old code).
+
 ### Note — set `stream: true` on the gateway provider when the backend is local vLLM
 
 - Roost's gateway provider was non-streaming. vLLM's non-streaming chat path does not

@@ -539,6 +539,15 @@ local endpoint), the turn is retried once with the remaining budget instead of e
 the activation empty-handed; a turn that still cannot finish ends the activation as a
 `timeout`.
 
+A route with `fallbacks` shares that turn budget: the router passes a deadline into
+`ProviderRouter.turn`, so a provider whose own `request_timeout` is longer than the
+turn cap is cut short and the fallback still gets a usable slice of the turn (for
+example a gateway provider with `request_timeout: 600` under
+`turn_timeout_seconds: 420` falls through to a direct local provider instead of
+swallowing the whole turn). A stream that ends without any content, finish reason or
+usage is treated as a transport failure (one retry, then the fallback), not as an
+empty completed turn.
+
 A bird can start a long-running command with `bgtask_start`; it keeps running
 while the bird sleeps, and `bgtask_list` shows it next activation. (Background
 tasks run under the `none`/`host` profile.)

@@ -2023,3 +2023,5 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   (.triton/cache.bak.<ts>) and started v18 with the same flags so kernels recompile.
   Room stays paused (paused_all=true) until the cluster agent confirms v18 is 200 + fast.
   Acked 02:26.
+- 02:30 UTC heartbeat: v18 still loading (keeper :8097 down); room paused; litellm 200;
+  quota advisory continue. Watcher bbt9o3fqj polls /health.

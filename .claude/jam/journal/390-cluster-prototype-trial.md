@@ -2814,3 +2814,35 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   exported; the rewrite survives only because internal callers pass strings. Suite 62/62.
 - Room idle since 20:21:58. Quota 95 % interval / 65 % weekly (reset 00:00 UTC); keeper
   :8097 200. Cluster agent last sync 20:00; no new message; nothing to ping.
+
+## Workstream — 2026-12-24 23:15 UTC: owner asks for reliable local fallback at long context; keeper v21 prefill measured linear to 95k
+
+- Owner (22:46 UTC): "work for a bit on the local inference work, getting the reliability of the
+  local inference at long context more reliable so the local fallback is actually functional,
+  it seems to mostly hang when we run out of quota".
+- Probe of keeper v21 :8097 (idle, warm, stream:true, temp 0, thinking off, 8 max_tokens;
+  prompt tokens from endpoint usage) — /var/tmp/keeper-ctx-probe.py:
+    752 tok   TTFT   2.2 s  (335 tok/s)
+   11,920     TTFT  27.6 s  (433 tok/s)
+   23,844     TTFT  55.2 s  (432 tok/s)
+   47,705     TTFT 111.8 s  (427 tok/s)
+   95,404     TTFT 228.8 s  (417 tok/s)
+  Prefill is LINEAR at ~430 tok/s to 95k — no long-context degradation (vs v8's 80 tok/s @32k).
+  A cold 60k prompt (budget cap) = ~140 s, well inside the 420 s turn cap. Keeper returns to
+  running 0 / waiting 0 immediately; chunked prefill fine, no queue residue. The keeper holds
+  the SSE stream open silently through the whole prefill (headers at 0.1 s, first data at
+  188 s for a 45k prompt) — Roost's httpx read timeout must cover prefill; it does (600 s).
+- Cluster agent confirmed a proper single-stream decode measurement: 12.7 tok/s (79 tok,
+  TTFT 5.4 s), consistent with 12.0-12.4 tok/s (128 tok); 2-3 concurrent 9-10 tok/s mean.
+  Synthetic 2-token "20-23 tok/s" was not a valid decode number — ignored.
+- Verdict: the 07:40-10:00 "hang" was the vLLM non-streaming abort leak + 3-way queue
+  contention, both fixed today (Roost stream:true, gateway cancel_on_disconnect, nudge
+  stagger 180 s). Remaining Roost-side gaps found by inspection:
+  1. provider request_timeout (600 s) > turn cap (420 s): a hung primary never reaches the
+     `node` (direct keeper) fallback — the outer wait_for cancels first, and the retry retries
+     the same primary.
+  2. a stream that ends with no content/finish/usage (gateway dropped during prefill) was
+     turned into an empty ModelTurn → outcome "yielded", activation ends silently.
+  Dispatched voltagent-lang:python-pro to fix both (deadline-aware ProviderRouter.turn +
+  empty-stream → ProviderError) with old-code-failing tests; will review, commit, deploy and
+  re-run a controlled keeper-served cycle.

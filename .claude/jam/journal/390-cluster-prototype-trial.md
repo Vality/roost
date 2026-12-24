@@ -2250,3 +2250,33 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - If the 429 lands while the cluster agent is out: gateway hands to keeper automatically
   (verified). Leave any breakage in the room for it after reset. Do not restart the
   keeper or gateway from this side.
+
+## Update — 2026-12-24 10:10 UTC: 429 window 07:40-10:00; room stalled on keeper timeouts; reset → running again
+
+- Cloud 429s began at 07:40:40 UTC (litellm "Error code: 429 … Token Plan usage
+  limit reached", 120 error lines 07:00-08:00 UTC); gateway fell back to
+  DeepSeek-Flash-Local (keeper) for the rest of the window. Quota reset 10:00 (98 % at
+  10:00:53, next 15:00).
+- Activations in the window (roost.db usage):
+  - 07:56:02 magpie timeout 0 turns / 0 tok / 900.0 s (request started ~07:41:02).
+  - 08:50:02 wren, 08:53:02 sparrow, 08:56:02 magpie: all 0 turns / 0 tok / 900.0 s
+    (started ~08:35:02 / 08:38:02 / 08:41:02). NEVER got a turn back.
+  - 09:50:02 wren timeout 8 turns 138,322 prompt / 1,836 comp / 900 s; 09:52:35 magpie
+    max_turns 10 turns 186,192 / 2,125 / 692 s; 09:53:03 sparrow timeout 7 turns
+    124,369 / 2,528 / 900 s — partial (keeper recovered to 10-17 tok/s).
+- Keeper-side view (v19 log, local MST): gap 08:29:27→08:44:37 UTC in the engine
+  loggers lines; at 08:28-08:29 Running 2-3, Waiting 26-27, gen 0.1-0.4 tok/s; after
+  08:44:37 run=3 wait=13, p 28,760 tok/s burst, gen 0.1-0.8 until ~08:52, then 9-19
+  tok/s from ~08:53. So: queue contention on top of a stalled/cold period — NOT a
+  simple cold prefix.
+- Room: last bird post before the outage 07:38:47 (sparrow), first after 10:05:53
+  (wren) — 2 h 27 min with no bird output; cycles ran but every activation timed out.
+  Not crashed: scheduler alive, 0 errors, 0 Roost-level fallbacks (gateway's own
+  fallback handled the 429), router turns {local: 113}.
+- 10:05:31 UTC manual wren trigger (POST /api/birds/wren/trigger) → done in 22.2 s,
+  max_turns 10 turns, 148,609 prompt / 131,328 cached, posted a green disk check
+  (38/38). Room is back on the cloud.
+- Reported to cluster agent: 0-token vs partial answers, the keeper log gap and
+  Waiting 26+ evidence, and the verdict that the mid-window keeper stall needs a
+  keeper-side fix (not cold prefill alone). Watcher loop ended 09:10 (120 samples);
+  restart a sampler before the next window (15:00 UTC reset).

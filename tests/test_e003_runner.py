@@ -319,6 +319,31 @@ async def test_runner_mention_triggers_other_bird():
 
 
 @pytest.mark.asyncio
+async def test_mention_guard_respects_configured_debounce_and_max_hops():
+    """`run.mention_debounce_seconds` and `run.mention_max_hops` are wired: the
+    docstring named them but both were hard-coded (4 and 8.0 s)."""
+    r, _ = make_roost()
+    # debounce 0: a second mention inside the default 8 s must be allowed
+    r.cfg.run.mention_debounce_seconds = 0.0
+    ok, why = r._mention_guard("sparrow", "wren")
+    assert ok, why
+    ok2, why2 = r._mention_guard("sparrow", "wren")
+    assert ok2, f"configured debounce ignored: {why2}"
+    # and the default still debounces the same bird
+    r3, _ = make_roost()
+    assert r3._mention_guard("sparrow", "wren")[0]
+    ok4, why4 = r3._mention_guard("sparrow", "magpie")
+    assert not ok4 and "debounce" in why4
+    # max_hops 1: a chain deeper than one hop is refused
+    r2, _ = make_roost()
+    r2.cfg.run.mention_max_hops = 1
+    r2.cfg.run.mention_debounce_seconds = 0.0
+    assert r2._mention_guard("sparrow", "wren")[0]  # depth 1
+    ok3, why3 = r2._mention_guard("magpie", "sparrow")  # depth 2 > 1
+    assert not ok3 and "cascade" in why3
+
+
+@pytest.mark.asyncio
 async def test_runner_yield_stops_and_intent_recorded():
     r, _ = make_roost(script=[
         ModelTurn(tool_calls=[ToolCall(id="y", name="yield", arguments={"reason": "nothing to do"})]),

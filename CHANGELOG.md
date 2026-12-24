@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Fixed — `run.mention_max_hops` / `run.mention_debounce_seconds` were named but hard-coded
+
+- `_mention_guard`'s docstring referred to `max_mention_hops` and
+  `mention_debounce_seconds` as if they were config, but both were local constants
+  (4 and 8.0 s). They are now `run.mention_max_hops` / `run.mention_debounce_seconds`
+  with the same defaults, documented in `docs/user.md`. Test:
+  `test_mention_guard_respects_configured_debounce_and_max_hops` (fails on the old
+  hard-coded code).
+
 ### Fixed — the budget-exhausted notice shows the bird's reasoning instead of "(none)"
 
 - A bird that ends an activation with tool calls but no visible text (common on the

@@ -465,14 +465,15 @@ class Roost:
     def _mention_guard(self, bird_id: str, source_bird: str | None) -> tuple[bool, str]:
         """Decide whether a bird-to-bird mention should trigger the target immediately.
 
-        Guards against mention ping-pong: a cascade is capped at `max_mention_hops`
-        hops, and the same bird is not mention-triggered more than once per
-        `mention_debounce_seconds`. A skipped trigger is not lost — the message stays
-        in the feed and the bird sees it on its next nudge.
+        Guards against mention ping-pong: a cascade is capped at
+        `run.mention_max_hops` hops, and the same bird is not mention-triggered more
+        than once per `run.mention_debounce_seconds`. A skipped trigger is not lost —
+        the message stays in the feed and the bird sees it on its next nudge.
         """
         import time as _time
-        max_hops = 4
-        debounce = 8.0
+        run_cfg = self.cfg.run
+        max_hops = int(getattr(run_cfg, "mention_max_hops", 4) or 0)
+        debounce = float(getattr(run_cfg, "mention_debounce_seconds", 8.0) or 0.0)
         now = _time.monotonic()
         if source_bird is None:
             # human-initiated mentions always trigger

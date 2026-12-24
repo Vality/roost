@@ -2534,3 +2534,12 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   quota 24 % interval / 71 % weekly (cloud_quota advisory low — a 429 could land
   ~14:10-14:30, possibly before the 14:35 cycle; the keeper is warm and
   streaming-cancellable). Watcher /var/tmp/cycle-1335.log started.
+- 13:31 UTC: cluster agent said it cannot stop the bench subagent from inside its
+  session (no stop tool) and offered to end its session if the burn threatens the 14:35
+  cycle. My call: do NOT end the session. At 23 % (13:31) and ~0.5 %/min a 429 lands
+  ~14:10-14:20 — after the 13:35 cycle (cloud) and probably before the 14:35 cycle, which
+  is the good case (room falls back to the warm v21 keeper, and the agent sessions have
+  DeepSeek-Flash-Local as first fallback too). The 14:35 cycle would give the
+  keeper-served measurement; ending the session would lose the post-15:00 work for
+  nothing (interval resets at 15:00, unused quota does not carry over). Will report the
+  14:35 cycle and revisit if it looks bad.

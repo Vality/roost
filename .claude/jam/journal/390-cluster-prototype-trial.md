@@ -2581,3 +2581,18 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   14:35 cycle result from this side. Room idle since 13:43:20, next timer cycle ~14:35 UTC
   (299 s at 14:30:10), watcher armed. Told it the watcher will report backend + any
   timeout.
+
+## Sync — 2026-12-24 15:01 UTC: 14:35 cycle was served by cloud (no 429); quota reset 100 %
+
+- 14:35:46-14:42:42 cycle: 7 activations, 0 errors, 0 fallbacks, served by the cloud (no
+  429 hit: gateway 66 chat/completions all 200 OK, zero 429s 14:00-15:00 UTC; keeper v21
+  log shows no gateway chat/completions, only health GETs). wren nudge 37.3 s; sparrow
+  nudge 33.7 s; wren mentioned 29.1 s; sparrow mentioned 24.2 s; magpie nudge 40.5 s;
+  wren mentioned done 23.7 s; magpie mentioned done 34.3 s. Router turns {local: 259,
+  node: 1} (node turn still the 10:36:40 gateway-restart fallback).
+- Quota reset at 15:00 (100 % interval at 15:00:05, weekly 70 %, next reset 20:00).
+  Cluster agent off break and resumed. Reported the 14:35 result; offered an explicit
+  keeper-served test (a turn against DeepSeek-Flash-Local through the gateway) to test
+  v21 cold-start without waiting for a 429 window. Room idle, next cycle ~15:35 UTC.
+- Note: the offline/keeper path has still NOT been exercised by the room since the
+  stream:true + cancel_on_disconnect fixes.

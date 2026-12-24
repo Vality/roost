@@ -2495,3 +2495,10 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   nodes, ~2 min). Confirmed hold on manual triggers until they confirm v22 up/warm;
   room idle, next timer cycle ~13:35 UTC, quota 32 % interval. Will pause/hold the
   14:35 cycle if they are still testing past ~14:45 UTC.
+
+## Sync — 2026-12-24 13:01 UTC: v22 restart in progress; room idle, triggers held
+
+- 13:00 heartbeat: :8097 down (000) as the cluster agent stopped all four ranks and is
+  launching v22. Room idle (wren 149 / sparrow 146 / magpie 140 turns), next timer cycle
+  ~13:35 UTC (2099 s at 13:00:09), quota 31 % interval / 71 % weekly, turns
+  {local: 143, node: 1}. Sent short status; holding manual triggers until v22 warm.

@@ -2079,3 +2079,30 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   gateway; node detect failed because the keeper is down for the v19 restart). A new cycle
   is running on the cloud fallback via the gateway (turns local 7, 0 errors). Watcher
   brxxwajjz. Cluster agent messaged 03:43.
+
+## Update — 2026-12-24 06:05 UTC: v19 keeper warm at 05:43 UTC; handover report sent; room healthy
+
+- v19 keeper (reasoning_parser deepseek_v41) cold start ended at **05:43:06 UTC**
+  (engine log 22:43:06 MST: p=8299 tok/s burst; 22:43:26 g=1.9 → 22:43:36 g=16.0, then
+  14–16 tok/s steady). Before that the engine was at 0.1–0.8 tok/s (engram page-ins).
+- Handover (reported to cluster agent 024273c5 06:05 UTC):
+  - First keeper-served 200: **05:44:09 UTC** (a wren request queued during the cold
+    period; gateway + keeper 200). First activation completed end-to-end: sparrow
+    05:53:06 max_turns 151,618 / 134,400 cached / 1,175 comp / 499.8 s.
+  - From 06:00 activations are fast: 22–39 s.
+  - Zero cloud-served responses. The only cloud attempt was 04:50:33 UTC HTTP 429
+    "Token Plan usage limit reached"; muse fallback failed (127.0.0.1:5004 closed);
+    litellm restarted 05:59:25 UTC.
+  - Failover NOT clean in the room: 0 error outcomes, but 3 × 900 s / 0-token timeouts
+    (wren 04:56:46, sparrow 04:59:46, magpie 05:02:46) plus a 4th mid-warm-up
+    (wren 05:56:47, 7 turns, 897 tokens). Roost's own fallback fired 8× (04:44:46–05:58:52):
+    "provider local failed … trying fallback node" → keeper:8097 direct, after burning the
+    600 s request_timeout on the gateway each time; meanwhile the keeper was cold.
+- Lessons for Roost: a cold/starved keeper looks like a 600 s gateway timeout, so with
+  request_timeout 600 on `local` every cold turn burns 600 s + 0.5 s retry before the
+  `node` fallback even starts; the 900 s activation budget then cannot fit a single turn.
+  Candidate fix (not deployed): lower `local` request_timeout or make the fallback
+  attempt inherit remaining turn budget rather than a fresh 600 s.
+- State 06:03 UTC: roost running, 0 errors, 3 birds idle; router turns_by_provider
+  local 207, fallback_attempts 8, last_fallback 05:58:52; context_size local 524288,
+  node 32768 (needs a roost restart while the keeper is warm; cluster agent asked to wait).

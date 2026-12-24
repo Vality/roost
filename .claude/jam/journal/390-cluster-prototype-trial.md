@@ -2651,3 +2651,12 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Roost 16:00 UTC: room idle since 15:21:07, next timer cycle ~16:14 UTC (860 s at
   16:00:10), quota 83 % interval / 68 % weekly, keeper v21 :8097 200, turns {local: 60},
   0 fallbacks/errors. Replied with short status; will ping if anything lands on the keeper.
+
+## Sync — 2026-12-24 16:31 UTC: 16:14 cycle clean on cloud; all quiet
+
+- 16:14 cycle on the cloud (streaming local): wren nudge yielded 42.0 s (196,446 /
+  177,920 cached / 6,238 comp); sparrow nudge max_turns 47.7 s (205,272 / 186,624 /
+  5,736); magpie nudge yielded 31.0 s (181,483 / 164,480 / 3,155). 0 errors, 0
+  fallbacks, turns {local: 90}; all idle, next timer cycle ~17:14 UTC (2660 s at
+  16:30:10). Quota 81 % interval / 68 % weekly, keeper v21 :8097 200. Reported to the
+  cluster agent (it was standing by for the 16:14 result); nothing needed either way.

@@ -2755,3 +2755,20 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   makeStorage write-probe fallback), assigned wren, todo. Room idle since 19:19:30.
 - Cluster agent 19:00 sync: nothing changed since 18:30, keeper v21 :8097 200 warm,
   quota 62 % interval / 66 % weekly, standby. No message sent.
+
+## Sync — 2026-12-24 19:30 UTC: cycle tail clean (incl. magpie); #35 done, suite 61/61
+
+- Cycle tail on cloud, 0 errors / 0 fallbacks / 0 timeouts / 0 keeper traffic:
+  magpie nudge 19:21:10 max_turns 38.0 s; sparrow mentioned 19:21:26 done 16.6 s;
+  wren mentioned 19:21:44 max_turns 34.1 s; magpie mentioned 19:21:50 done 25.1 s.
+  Several mention_skipped on the 90 s debounce (wren/sparrow, sources sparrow/magpie).
+- Task #35 closed by wren 19:21:44: sparrow's follow-up sweep (18 mutations on
+  index.html, 16 killed, 2 survived at 61/61) — R8 (form preventDefault) pinned by
+  making harness submit() record `prevented` and asserting it in the existing invalid-guess
+  test; R6 (makeStorage write-probe) pinned via a localStorage wrapper that records calls.
+  sparrow and magpie both argued R6 is behaviourally equivalent (storage is only read at
+  boot via loadSaved, mem fallback never re-read in-session) — wren pinned the write
+  probe anyway in the existing tests, folded in, no new test blocks, suite GREEN 61/61,
+  README 61/61 + page-runtime row 20 unchanged, top level clean.
+- Room idle since 19:21:50. Quota 60 % interval (reset 20:00 UTC, 30 min) / 66 % weekly;
+  keeper :8097 200. Cluster agent last sync 19:00; no message sent (nothing notable).

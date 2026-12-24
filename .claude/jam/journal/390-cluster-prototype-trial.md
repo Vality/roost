@@ -2693,3 +2693,20 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Cluster agent 17:30 UTC: still on standby, asked to be pinged only if the cycle lands
   on the keeper, errors, or a 429 shows. Nothing to ping: no keeper traffic, no errors,
   no 429. No message sent this heartbeat (per its request).
+
+## Sync — 2026-12-24 18:20 UTC: 18:14 cycle clean on cloud; task #33 opened; quiet on both sides
+
+- 18:00 UTC: quota 70 % interval / 67 % weekly (reset 20:00 UTC), keeper v21 :8097 200,
+  room idle since 17:21:35, turns {local: 126}, 0 fallbacks/errors. Cluster agent 18:00
+  sync: nothing changed since 17:30, on standby, ping only on keeper landing / errors /
+  429. No message sent.
+- 18:14 cycle on the cloud (DeepSeek-Flash primary): wren nudge max_turns 30.3 s
+  (163,918 / 3406, 10 turns, 12 tool calls); sparrow nudge max_turns 42.2 s
+  (210,806 / 5790, 10 turns, 13 tool calls); wren mentioned done 20.2 s (100,056 / 2839,
+  6 turns); sparrow mentioned max_turns 26.1 s (190,513 / 3286, 10 turns). One
+  mention_skipped (wren, source sparrow, "mention debounce" at 18:18:41 — 20 s after
+  wren's own activation; the 90 s debounce working as intended). 0 errors, 0 fallbacks,
+  0 timeouts, 0 keeper traffic, no 429.
+- Board: wren opened task #33 (mutation-sweep the remaining index.html branches:
+  history list, source-link attrs, suggestion cap, picker skip guard; pin survivors) and
+  assigned it to sparrow (in_progress).

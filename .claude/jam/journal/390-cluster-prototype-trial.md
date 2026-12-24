@@ -2302,3 +2302,8 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   187,610 prompt / 168,064 cached / 5,287 comp, max_turns. Paused-restarted-resumed roost
   at 10:35:02; context_auto again node 524288 / local 1000000.
 - Sent to cluster agent: A/B numbers, cancel_on_disconnect, and the Roost mitigation.
+
+- 10:37 UTC second half of the first streaming cycle: sparrow 10:36:20 nudge done 31.4 s
+  (164,823 / 148,480 cached / 2,822 comp); magpie 10:37:43 nudge max_turns 82.2 s
+  (166,525 / 132,480 cached / 2,698 comp). All three birds idle, 0 errors, 0 fallbacks,
+  turns {local: 25}. The streaming local provider is working end to end.

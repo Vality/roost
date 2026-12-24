@@ -2025,3 +2025,34 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   Acked 02:26.
 - 02:30 UTC heartbeat: v18 still loading (keeper :8097 down); room paused; litellm 200;
   quota advisory continue. Watcher bbt9o3fqj polls /health.
+
+## Update — 2026-12-24 03:10 UTC: root cause = engram disk gather; gateway flipped cloud-primary (02:53); Roost route swapped (bac8dac); room resumed
+
+- ROOT CAUSE (cluster agent, 03:05 UTC): v17/v18 slowness is NOT the cluster or a stale
+  Triton cache. The checkpoint's ENGRAM lookup tables are disk-backed with
+  `--engram-config disk_offload=true` (mmap from the checkpoint shards); the lookup is a
+  CPU-side random numpy gather on EVERY forward pass (engram.py:1452) with prefault +
+  blocking H2D copy. Every decode step does scattered NVMe reads -> step time is disk
+  latency (~0.06 tok/s, worker majflt 611,602; ~15 MB/s read while generating). It also
+  explains the 23-min wedge (page-fault storm x collective reply timeout). Inherent to
+  disk_offload on 125 GiB nodes; won't improve by restarting. Proper fix (c): async/batched
+  gather on a vLLM fork branch, tracked patch series + regression test; cluster agent is
+  developing it. Interim: cloud-primary.
+- 02:53 UTC cluster agent flipped litellm :4000: `DeepSeek-Flash` -> MiniMax cloud (1M ctx,
+  x-litellm-model-id=DeepSeek-Flash-Cloud), `DeepSeek-Flash-Local` = keeper (524288),
+  fallbacks DeepSeek-Flash -> [Local, muse]; Local -> [DeepSeek-Flash];
+  context_window_fallbacks Local -> [DeepSeek-Flash]. Backup
+  /var/tmp/litellm.config.yaml.pre-cloudprimary-0250. Verified 200 in 1.1-1.7 s.
+- Roost: primary route swapped (backup roost.yaml.bak.pre-cloudprimary-0306):
+  provider: local, model: DeepSeek-Flash (litellm, cloud-backed), fallback node/<keeper
+  model>. Found + fixed a real bug `bac8dac`: `detect_context_sizes` resolved providers by
+  name via `router.resolve(name)` (treats a bare name as a model ref, falls back to
+  default_provider), so `local` read the keeper's 524288 window instead of the gateway's
+  1,000,000. Now `router.provider_for(name)` + `_model_for_provider`; test
+  `test_context_auto_queries_each_named_provider_not_the_default` (fails on old code).
+  425 non-live tests pass. roost.service restarted 03:10; context_detect local 1000000 /
+  node 524288. Room resumed 03:10:56 UTC; cycle running on `local` (turns {local: 2},
+  0 fallbacks). Quota advisory continue (interval 37 %, weekly 92 %).
+- System-updates agent (7e322cd4) reported litellm drops thinking blocks on /v1/messages
+  for openai/* deployments (AnthropicResponsesStreamWrapper lacks reasoning_text.delta);
+  chat path unaffected — Roost's providers use /v1/chat/completions, informed 03:11.

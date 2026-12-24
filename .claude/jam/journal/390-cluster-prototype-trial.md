@@ -2361,3 +2361,9 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   10.4 s = 12.3 tok/s on a trivial count prompt (shorter prompt than their bench).
   Next on their side: engram patch agent still running, then re-measure.
   Room unaffected: idle since 10:41:34, on the cloud, quota 76 % interval / 76 % weekly.
+
+- 11:25 UTC: cluster agent corrected its v20 numbers to warm values: single stream 12.4
+  vs 7.9 tok/s warm v19 (+57 %); c1 12.50 vs 7.88 (+59 %); c3 23.41 vs 16.87 (+39 %);
+  c6 36.44 vs 27.08 (+35 %). Warm-up ~5 min this time (first request 8.2 tok/s) vs ~13
+  min. Matches my 12.3 tok/s probe. Room idle, on cloud, quota 76/76, next timer cycle
+  ~11:35 UTC (585 s at 11:25:22).

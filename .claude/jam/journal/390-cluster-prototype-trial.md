@@ -2596,3 +2596,28 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   v21 cold-start without waiting for a 429 window. Room idle, next cycle ~15:35 UTC.
 - Note: the offline/keeper path has still NOT been exercised by the room since the
   stream:true + cancel_on_disconnect fixes.
+
+## Keeper-served test — 2026-12-24 15:02-15:14 UTC (v21, DeepSeek-Flash-Local via gateway)
+
+- Purpose (cluster agent request): exercise the offline path with the current fixes
+  (Roost stream:true + gateway cancel_on_disconnect) — a normal multi-turn activation
+  served by the keeper. Method: temporarily set `model_routes.primary.model` to
+  `DeepSeek-Flash-Local` (backup /var/tmp/roost.yaml.pre-keeper-test-1505), restart
+  roost 15:02:26, trigger wren 15:02:35 via POST /api/birds/wren/trigger. The scheduler's
+  staggered nudges then ran sparrow and magpie on the keeper too; a mention chain
+  produced two more hops. Paused the room 15:13:51 to stop the chain; reverted the
+  config and restarted 15:14:25 (primary back to DeepSeek-Flash, cloud-first), resumed.
+- Result (router turns {local: 43}, fallbacks 0, errors 0; gateway 52 POSTs all 200):
+  - wren    nudge     15:02:25 -> 15:07:45  319.7 s  10 turns 11 calls 170,648/149,504/2,120  max_turns
+  - sparrow nudge     15:05:25 -> 15:11:38  372.9 s  10 turns 11 calls 178,386/156,928/1,779  max_turns
+  - magpie  nudge     15:07:45 -> 15:11:55  249.2 s  10 turns 11 calls 166,209/146,944/1,210  max_turns
+  - wren    mentioned 15:10:31 -> 15:13:27  175.1 s  10 turns 10 calls 133,160/118,656/948    max_turns
+  - sparrow mentioned 15:12:51 -> 15:13:56   64.7 s   3 turns  4 calls  41,081/ 26,752/296    cancelled (room pause)
+  - ZERO timeouts (no turn hit 420 s), ZERO errors, ZERO router fallbacks; no 90 s
+    watchdog, waiting 0 throughout (keeper: gen 9-16 tok/s at 2-3 concurrent, prompt up to
+    116 tok/s at start, 689,856 prompt / 87 % cache hits / 7,385 gen per cluster agent).
+  - The cancel path works: after the 15:13:51 pause the keeper log shows running 1→0 at
+    15:14:03, so a cancelled/failed Roost streaming turn does not leak on the keeper.
+- Post-revert: room back on cloud, wren nudge 15:15:00 done 30.0 s (154,557/140,032/3,254),
+  context_auto local 1000000 / node 524288. Reported to the cluster agent (then sent a
+  correction for exact start times and the cancelled row's 3 turns).

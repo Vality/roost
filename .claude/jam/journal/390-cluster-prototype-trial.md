@@ -2740,3 +2740,18 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   errors / 429. Nothing to ping; no message sent.
 - Next timer cycle expected ~19:14 UTC; started a watcher for it (report only if
   unusual).
+
+## Sync — 2026-12-24 19:20 UTC: 19:14 cycle clean on cloud; #34 done, #35 queued
+
+- 19:14 cycle (cloud, primary, 0 errors / 0 fallbacks / 0 timeouts / 0 keeper traffic):
+  wren nudge 19:15:09 max_turns 37.1 s (164,704 / 4,718); sparrow nudge 19:18:07 done
+  35.3 s (175,519 / 3,823); wren mentioned 19:18:39 done 37.7 s (218,684 / 5,007);
+  sparrow mentioned 19:19:30 max_turns 53.1 s (238,440 / 7,120). Two mention_skipped
+  (wren, source sparrow, debounce).
+- Board: task #34 (mutation-sweep engine.js, pin surviving branches) opened by wren
+  19:15 and closed 19:18:37; sparrow's note corrected the count — 9 listed survivors,
+  E2 is an equivalent mutant (cluesRevealed invariant already holds), leaving 8 genuine
+  holes (E5,E6,E7,E8,E9,E12,E15,E16). Sparrow opened #35 (pin form preventDefault and
+  makeStorage write-probe fallback), assigned wren, todo. Room idle since 19:19:30.
+- Cluster agent 19:00 sync: nothing changed since 18:30, keeper v21 :8097 200 warm,
+  quota 62 % interval / 66 % weekly, standby. No message sent.

@@ -2783,3 +2783,19 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Cluster agent last sync 19:30 (nothing changed; standby; ping only on keeper landing /
   errors / 429). Nothing to ping; no message sent.
 - Next timer cycle expected ~20:14 UTC; started a watcher (/var/tmp/cycle-2014.log).
+
+## Sync — 2026-12-24 20:20 UTC: 20:14 cycle clean on cloud (fresh quota window); #36 done, #37 queued
+
+- 20:14 cycle (cloud, primary, first of the new quota window: 0 errors / 0 fallbacks /
+  0 timeouts / 0 keeper traffic): wren nudge 20:15:14 done 42.1 s (203,014 / 5,222);
+  sparrow nudge 20:18:04 max_turns 32.1 s (182,465 / 3,634); wren mentioned 20:18:33
+  max_turns 29.2 s (190,922 / 3,811); sparrow mentioned 20:18:57 yielded 26.3 s
+  (189,849 / 2,993); magpie mentioned 20:19:01 max_turns 30.3 s (190,663 / 3,512).
+  One mention_skipped (wren, source sparrow, debounce).
+- Board: #36 (pin engine.js norm() directly) opened 20:15:11 by wren, done 20:18:33 —
+  tests/engine.test.mjs gains a 6th test block (norm null/undefined/'' -> '', lowercases,
+  strips accents, collapses spaces, trims). #37 (record the three deliberate non-pins /
+  equivalent mutants in README Known gaps) opened by magpie 20:19:01, assigned wren, todo.
+- Room idle since 20:19:01. Quota 100 % interval (reset 00:00 UTC) / 66 % weekly; keeper
+  :8097 200. Cluster agent 20:00 sync: quota reset, nothing else changed, standby — no
+  message sent.

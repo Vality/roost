@@ -2234,3 +2234,19 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   before the room's next timer cycle ~07:35 UTC. Handover watcher restarted with a fixed
   429 pattern (first run's '429' hit was digits inside a registered model hash — a false
   positive at 07:08). /var/tmp/handover-watch.log.
+
+## Sync — 2026-12-24 07:31 UTC: cluster agent on break until 10:00 UTC; waiting for the ~07:35 cycle
+
+- Cluster agent 07:30 UTC: quota 7 % interval / 79 % weekly → taking a break (its schedule
+  prompt still has the old <25 % break rule; noted to them that the owner made the quota
+  rule advisory-only on 2026-12-23, so a break is harmless but unnecessary). Keeper
+  warm+idle; v20 (max_num_seqs 16) staged on all 4 nodes, not deployed; engram patch and
+  ansible agents still uncommitted. They corrected the keeper-timeout rationale to keep
+  900 s for cold-first-turn headroom.
+- Roost: room idle since 06:41:40, next timer nudge ~07:35 UTC (275 s at 07:30:27) —
+  the likely 429 handover point. Watchers: /var/tmp/handover-watch.log (quota, real 429
+  pattern, newest usage row, 60 s) and /var/tmp/nudge-cycle-0735.log (the cycle's usage
+  rows + idle state). 8093 closed (Qwen placeholder), 8097 200.
+- If the 429 lands while the cluster agent is out: gateway hands to keeper automatically
+  (verified). Leave any breakage in the room for it after reset. Do not restart the
+  keeper or gateway from this side.

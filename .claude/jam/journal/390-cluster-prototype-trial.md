@@ -2133,3 +2133,21 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   (24 thought events in the first minute → `--reasoning-parser deepseek_v41` is live).
   Room worked through #17: wren landed index.html (36.9 KB) + tests/page.test.mjs;
   sparrow verified 37/37 tests green.
+
+## Update — 2026-12-24 06:27 UTC: budget-exhausted notice shows reasoning; pushed 35 commits
+
+- Commit e6aa2ce: the budget-exhausted system notice fell back to `(none)` when the bird
+  spent its turns in reasoning + tool calls with no visible text (seen 06:18/06:20 UTC on
+  the reasoning model: "Last intent: (none)"). Now uses the last reasoning line,
+  whitespace-collapsed. Test `test_budget_exhausted_notice_falls_back_to_reasoning`
+  (fails on old code). 427 non-live tests pass, ruff clean.
+- 06:25:37 UTC: roost.service restarted while idle+quiet to load e6aa2ce; context_detect
+  again node 524288 / local 1000000. A new cycle started immediately on `local`
+  (turns {local: 7} by 06:26).
+- `git push origin main` ad184b1..e6aa2ce — 35 commits that had accumulated since the
+  last push on 2026-12-23 06:00 UTC.
+- Note on the cloud-first flip (cluster agent 06:20 UTC): the gateway's DeepSeek-Flash
+  is the cloud again (DeepSeek-Flash-Local is the keeper with timeout 180 and fallback
+  to cloud). Roost stays on provider local / model DeepSeek-Flash, unchanged. Quota at
+  06:25 UTC: interval 61 %, weekly 84 %, cloud_quota ok. Rate of burn this hour was
+  high while the mention chain was active (4 activations/min, ~600k prompt tokens/min).

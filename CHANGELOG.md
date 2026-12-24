@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Fixed — `context_auto` read the default provider's window for every named provider
+
+- `detect_context_sizes` resolved each provider by calling `router.resolve(name)`, which
+  treats the bare string as a *model ref* and silently falls back to `default_provider`.
+  With two providers configured, the second one's `/v1/models` was never queried and it
+  reported the default provider's window (found 2026-12-24 when the gateway `local`
+  provider was flipped to the cloud 1M-context group and still showed the keeper's
+  524,288). It now asks the named provider directly (`router.provider_for`) and looks up
+  the model a route bound to that provider names (`_model_for_provider`). Test:
+  `test_context_auto_queries_each_named_provider_not_the_default` (fails on the old code).
+
 ### Added — `run.nudge_stagger_seconds` to spread same-tick nudges (timer mode)
 
 - The keeper's own stats (cluster agent, 19:20–19:40 UTC) showed the 0-token timeout

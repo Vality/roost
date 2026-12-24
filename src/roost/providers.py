@@ -813,6 +813,18 @@ class ProviderRouter:
             return FakeProvider()
         return OpenAIProvider(pc, self._client)
 
+    def provider_for(self, name: str) -> BaseProvider:
+        """Return the provider instance for a provider NAME (creating it on demand).
+
+        Unlike `resolve()` — which takes a *model ref* and falls back to the default
+        provider when the ref names nothing — this always returns the named provider.
+        """
+        if name not in self._instances:
+            pc = self.cfg.providers.get(name) or ProviderConfig(
+                kind="openai", base_url="http://127.0.0.1:4000")
+            self._instances[name] = self._make(name, pc)
+        return self._instances[name]
+
     def resolve(self, model_ref: str | None) -> tuple[str, BaseProvider, str]:
         """Return (provider_name, provider, model_id)."""
         ref = model_ref or self.cfg.default_model
@@ -836,11 +848,7 @@ class ProviderRouter:
                 name = next(iter(self.cfg.providers))
             else:
                 name = "__default__"
-        if name not in self._instances:
-            pc = self.cfg.providers.get(name) or ProviderConfig(
-                kind="openai", base_url="http://127.0.0.1:4000")
-            self._instances[name] = self._make(name, pc)
-        return name, self._instances[name], model
+        return name, self.provider_for(name), model
 
     def resolve_chain(self, model_ref: str | None) -> list[tuple[str, BaseProvider, str]]:
         """All (provider_name, provider, model_id) targets for a request: the primary

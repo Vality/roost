@@ -613,6 +613,50 @@ def test_context_auto_keeps_configured_size_when_endpoint_does_not_advertise():
     assert cfg.providers["node"].context_size == 32768
 
 
+def test_context_auto_queries_each_named_provider_not_the_default():
+    """context_auto must read each *named* provider's own endpoint. Resolving the bare
+    provider name as a model ref used to fall back to default_provider, so a second
+    provider (e.g. a gateway) silently reported the default provider's window."""
+    import httpx
+
+    from roost.config import default_config
+    from roost.core import Roost
+    from roost.providers import ProviderRouter
+
+    seen: list[str] = []
+
+    def handler(request):
+        seen.append(str(request.url))
+        if "keeper" in str(request.url):
+            return httpx.Response(200, json={"data": [{"id": "m", "max_model_len": 524288}]})
+        return httpx.Response(200, json={"data": [{"id": "cloud",
+                                                    "max_input_tokens": 1000000}]})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    cfg = default_config()
+    base = cfg.providers["local"]
+    cfg.providers = {
+        "node": base.model_copy(update={"base_url": "http://keeper:8097", "context_size": 1,
+                                        "context_auto": True}),
+        "local": base.model_copy(update={"base_url": "http://gateway:4000", "context_size": 1,
+                                         "context_auto": True}),
+    }
+    cfg.default_provider = "node"
+    cfg.default_model = "primary"
+    from roost.config import ModelRoute
+
+    cfg.model_routes = {
+        "primary": ModelRoute(provider="local", model="cloud"),
+    }
+    r = Roost(cfg, router=ProviderRouter(cfg, client=client))
+    res = asyncio.run(r.detect_context_sizes())
+    assert any("keeper:8097" in u for u in seen), seen
+    assert any("gateway:4000" in u for u in seen), seen
+    assert res["node"]["context_size"] == 524288
+    assert res["local"]["context_size"] == 1000000
+    assert cfg.providers["local"].context_size == 1000000
+
+
 def test_budget_max_prompt_tokens_caps_a_huge_context_window():
     """A 1M-token advertised window must not make the room build a 700k prompt."""
     from roost.config import BudgetConfig, default_config

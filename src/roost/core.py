@@ -784,7 +784,13 @@ class Roost:
         Keeps the room within whatever window the endpoint actually serves across
         restarts (a local vLLM moved 8k -> 32k -> 40k) without editing config. The
         advertised value is only applied when it differs and is sane (>= 2048 tokens
-        and <= 2_000_000); on any error the configured `context_size` is kept."""
+        and <= 2_000_000); on any error the configured `context_size` is kept.
+
+        The named provider is queried directly (`router.provider_for`) and the model
+        looked up in its /v1/models is the one a route pointing at that provider names
+        (or the default model when none does) — resolving the bare provider name as a
+        model ref would silently fall back to the default provider (e.g. a gateway
+        provider reading a vLLM keeper's window)."""
         from .providers import detect_context_size
         results: dict[str, Any] = {}
         for name, pc in self.cfg.providers.items():
@@ -793,10 +799,11 @@ class Roost:
             if self.router.fake is not None:
                 continue
             try:
-                _, provider, model = self.router.resolve(name)
+                provider = self.router.provider_for(name)
             except Exception as exc:
                 results[name] = {"ok": False, "reason": str(exc)[:120]}
                 continue
+            model = self._model_for_provider(name)
             size, how = await detect_context_size(provider, model or None)
             if size and 2048 <= size <= 2_000_000:
                 old = pc.context_size
@@ -810,6 +817,23 @@ class Roost:
                 results[name] = {"ok": False, "reason": how, "context_size": pc.context_size}
         self._context_detect = results
         return results
+
+    def _model_for_provider(self, name: str) -> str | None:
+        """The model id a provider `name` should be asked about on /v1/models.
+
+        The first model route bound to that provider (its configured model), else the
+        default model when the default provider is this one and the default model is
+        not itself a route name, else None (the detector then picks the single
+        advertised entry or reports "model not listed")."""
+        for route in self.cfg.model_routes.values():
+            if getattr(route, "provider", None) == name and getattr(route, "model", None):
+                return str(route.model)
+        if self.cfg.default_provider == name and self.cfg.default_model:
+            dm = str(self.cfg.default_model)
+            if dm in self.cfg.model_routes:
+                return None
+            return dm
+        return None
 
     async def stop(self) -> None:
         await self.scheduler.stop()

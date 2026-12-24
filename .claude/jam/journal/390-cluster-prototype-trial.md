@@ -1966,3 +1966,27 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   PID 1474863).
 - New timer cycle started ~23:03 UTC with stagger 180 s (wren 23:03, sparrow 23:06,
   magpie 23:09 per last_nudge); requests flowing 23:06-23:07. Watcher `b4mf1c8go`.
+
+## Update — 2026-12-24 01:56 UTC: keeper queue-starved by abandoned responses → v17 restart; room paused; Roost timeouts tightened
+
+- Owner asked "Did we crash?". Cluster agent's answer: NOT a hang — keeper :8097 health
+  200 (1.7 ms) when probed, vLLM alive on all 4 nodes (head 603758, 15h52m), litellm 200,
+  roost ok. Real state: Waiting 19-25 reqs, Running 4-5, gen 0.1-0.8 tok/s, KV 3 % — requests
+  queued and not admitted. Mechanism: the 23:15/23:18/23:21 cycles (and 00:15-00:21, 01:15-01:21)
+  each hit the 900 s cap; abandoned requests STAY QUEUED on the keeper because vLLM
+  /v1/responses has no client-disconnect/abort check (the chat path has one), and Roost's
+  request_timeout (900) + turn_timeout (600) fire first. Dead requests keep getting
+  prefill-chunked and starve live ones — also the cause of the earlier "slow state"
+  episodes (gtp 0.1-0.6, Waiting 1-25).
+- Usage: 23:15 wren timeout 900 s (91.0k, 76.2k cache, comp 1,482); 23:18 sparrow 900 s
+  (136.9k, comp 1,877); 23:21 magpie 900 s (82.8k, comp 1,577); 00:15/00:18/00:21 all 900 s
+  with 0 tokens; 01:15/01:18/01:21 all 900 s with tiny tokens (24.1k/43.5k/28.8k, comp
+  282/306/331).
+- Actions: room paused (`room-pause.sh pause`, paused_all=true) at 01:56 while the keeper
+  is down for the cluster agent's v17 restart (bounded admission --max-num-seqs ~6 + faster
+  wedge timeout; ~7 min load). Roost config tightened (backup roost.yaml.bak.pre-timeouts-0157):
+  node.request_timeout 900 -> 600, run.turn_timeout_seconds 600 -> 420; roost.service
+  restarted 01:56. NOTE: context_detect at startup failed (keeper down) so node.context_size
+  is 32768 — restart roost.service again after v17 is up to pick up 524288.
+- Watcher b4xj9wko6 waits for keeper /health 200 + max_model_len. Then: restart roost.service
+  (context_detect -> 524288), resume the room, report.

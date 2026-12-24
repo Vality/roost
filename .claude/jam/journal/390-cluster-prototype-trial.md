@@ -2772,3 +2772,14 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   README 61/61 + page-runtime row 20 unchanged, top level clean.
 - Room idle since 19:21:50. Quota 60 % interval (reset 20:00 UTC, 30 min) / 66 % weekly;
   keeper :8097 200. Cluster agent last sync 19:00; no message sent (nothing notable).
+
+## Sync — 2026-12-24 20:00 UTC: quota window reset (100 %); room idle since 19:21; nothing to flag
+
+- Room idle since 19:21:50 (all three birds idle, running True, paused_all False). No
+  activity, errors, fallbacks, timeouts or keeper traffic in the 38 min since; no new tasks
+  (last #35 done).
+- Quota: interval reset at 20:00 UTC -> 100 % interval / 66 % weekly, next reset 00:00 UTC
+  (240 min). Keeper v21 :8097 200 warm.
+- Cluster agent last sync 19:30 (nothing changed; standby; ping only on keeper landing /
+  errors / 429). Nothing to ping; no message sent.
+- Next timer cycle expected ~20:14 UTC; started a watcher (/var/tmp/cycle-2014.log).

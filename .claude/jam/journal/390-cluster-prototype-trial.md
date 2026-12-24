@@ -2543,3 +2543,13 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   keeper-served measurement; ending the session would lose the post-15:00 work for
   nothing (interval resets at 15:00, unused quota does not carry over). Will report the
   14:35 cycle and revisit if it looks bad.
+- 13:35-13:43 UTC cycle on the cloud (streaming local, 5 activations, 0 errors):
+  wren nudge max_turns 25.9 s (172,068 / 155,136 cached / 2,533 comp); sparrow nudge
+  max_turns 30.0 s (160,204 / 144,384 / 2,762); magpie nudge max_turns 24.6 s (151,837 /
+  138,368 / 2,058); sparrow mentioned max_turns 43.2 s (213,614 / 193,536 / 5,568);
+  magpie mentioned max_turns 46.4 s (189,507 / 175,232 / 6,758). Router turns
+  {local: 193, node: 1}, 0 new fallbacks. All idle 13:43:20; next timer cycle ~14:35 UTC
+  (3088 s at 13:43:40). Quota 20 % interval / 70 % weekly — burn ~0.25 %/min since 13:31
+  (23 → 20 in 12 min), so a 429 may land right around or just after the 14:35 cycle.
+  Will report whichever backend serves the 14:35 cycle to the cluster agent (it asked to
+  be pinged).

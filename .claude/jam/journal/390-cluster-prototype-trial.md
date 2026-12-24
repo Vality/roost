@@ -2440,3 +2440,13 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   cudagraphs can capture on gfx1151 under cudagraph_mode NONE (the keeper runs fully
   eager — dispatch is ~45 % of the profile). No asks; sent short status offering to hold
   manual triggers if they restart the keeper again. Watcher /var/tmp/cycle-1235.log.
+
+- 12:40 UTC: cluster agent warned that the ansible-wiring agent's playbook 28 deleted
+  /home/vality/vllm-venv on thunderbird1 at ~12:38 UTC. Keeper still serving (health
+  200, probe fine) because running processes hold deleted file handles; risk is a lazy
+  import or a restart before the staging venv (/home/vality/vllm-venv.staging) is
+  rebuilt and swapped in. Cluster agent is watching the rebuild and will confirm.
+  Room is on the cloud (quota 41 %) so no keeper traffic expected; the 12:35 cycle ran
+  on the cloud: wren max_turns 28.2 s, sparrow max_turns 34.7 s. Replied: if the keeper
+  dies I'd let turns error and report rather than restart anything; asked them to ping
+  when the venv is swapped and whether a restart is needed.

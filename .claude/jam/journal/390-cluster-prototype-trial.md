@@ -2450,3 +2450,8 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   on the cloud: wren max_turns 28.2 s, sparrow max_turns 34.7 s. Replied: if the keeper
   dies I'd let turns error and report rather than restart anything; asked them to ping
   when the venv is swapped and whether a restart is needed.
+- 12:41 UTC: 12:35 cycle complete on the cloud (streaming local): wren max_turns 10 turns /
+  28.2 s (177,498 / 158,720 cached / 3,172 comp); sparrow max_turns 34.7 s (184,853 /
+  168,320 / 3,473); magpie max_turns 28.1 s (172,353 / 156,928 / 2,186). 3 clean
+  activations, 0 errors, next cycle ~13:35 UTC. Keeper :8097 still 200 after the venv
+  deletion.

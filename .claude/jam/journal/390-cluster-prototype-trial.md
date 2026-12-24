@@ -2014,3 +2014,12 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   until a restart of roost.service after the keeper is up (then context_detect -> 524288).
 - Watcher bbt9o3fqj waits for keeper /health 200. Then: restart roost.service, verify
   524288, resume the room, report.
+- 02:26 UTC: cluster agent detail on v17: health 200 / 524288 / KV 4,222,619 tok but ~150x
+  too slow — 4 tokens in 61.9 s (0.06 tok/s), 2000-token prefill did not finish in 240 s
+  (v16: 8-16 tok/s, 64k prefill 89 s). Not config (backend selection, model bytes, init
+  times, KV, PYNCCL, links, clocks, IO all identical; only --max-num-seqs 16->6 and
+  timeout 1200->600). Only real difference: v16 compiled 32 Triton kernel dirs at startup,
+  v17 reused 4 cached dirs. Cluster agent cleared ~/.triton/cache on all 4 nodes
+  (.triton/cache.bak.<ts>) and started v18 with the same flags so kernels recompile.
+  Room stays paused (paused_all=true) until the cluster agent confirms v18 is 200 + fast.
+  Acked 02:26.

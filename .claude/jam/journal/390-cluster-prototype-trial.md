@@ -2183,3 +2183,19 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   06:36:11 (mention debounce, sparrow→wren). Activations dropped from ~4/min to
   nudge-paced; quota 42 % at 06:36 (was 71 % at 06:22). Room healthy, 0 errors, 0
   fallbacks, turns {local: 24}.
+
+## Update — 2026-12-24 06:43 UTC: cluster agent on keeper step-latency; room quiet under throttle
+
+- Cluster agent 06:42 UTC: the keeper is STEP-LATENCY bound (127 ms/decode step,
+  MainThread 99 % CPU, KV 0.3 % at batch): c1 7.9, c3 16.9, c6 27.1 tok/s aggregate;
+  max_num_seqs 6 (cut from 16 in v17) so 3 birds hitting it at once queue and the
+  slowest turn can hit Roost's 420 s turn_timeout. They explicitly do NOT want
+  request_timeout raised (it builds backlog on a latency-bound engine); shorter is the
+  right direction. max_num_seqs goes back toward 16 only when the engram-gather patch
+  restarts the keeper (a restart loses the warm cache, ~13 min to re-warm).
+- Roost state 06:42 UTC: quota 37 % interval / 82 % weekly; 2 activations since the
+  throttle (sparrow 06:38:27 done 25 s; magpie 06:41:40 max_turns 38 s; both nudges,
+  no chain); 0 fallbacks, 0 errors, turns local 58; next nudge ~53 min out.
+- Replied to the cluster agent: will not raise request_timeout; will report the first
+  keeper-served response time and any turn dying near 180 s / 420 s at 429 handover;
+  can lower mention_debounce_seconds further if needed.

@@ -42,7 +42,11 @@ providers:
                              # (max_model_len) as context_size at start — for local vLLM
     stream: false            # true: stream the response (SSE) and stop a generation that
                              # falls into a repetition loop mid-way (vLLM cancels the
-                             # request when the client disconnects). Off by default
+                             # request when the client disconnects). Off by default.
+                             # WORTH SETTING TRUE for a gateway + local vLLM: a
+                             # non-streaming vLLM keeps generating a request whose client
+                             # hung up (observed 2026-12-24: 900 s timeouts left a queue
+                             # of 26), while the streaming path aborts it
     loop_stop: true          # with stream: true, abort when the generated text loops
     extra_headers: {}
   # anthropic:

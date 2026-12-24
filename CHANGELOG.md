@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Note — set `stream: true` on the gateway provider when the backend is local vLLM
+
+- Roost's gateway provider was non-streaming. vLLM's non-streaming chat path does not
+  abort a request when the HTTP client disconnects (the streaming path does), so a
+  timed-out turn stayed queued on the local keeper — 2026-12-24 08:50-08:56 UTC, three
+  900 s timeouts with 0 tokens and a keeper queue of 26. The deployed config now sets
+  `stream: true` + `loop_stop: true` on `providers.local`; a Roost timeout closes the
+  stream and the keeper aborts the request. Verified live: wren 10 turns / 41.4 s,
+  sparrow done 31.4 s, magpie 82.2 s, 0 errors. `docs/user.md` documents the knob.
+
 ### Fixed — `run.mention_max_hops` / `run.mention_debounce_seconds` were named but hard-coded
 
 - `_mention_guard`'s docstring referred to `max_mention_hops` and

@@ -2487,3 +2487,11 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   nil unless a 429 lands (~14:30 expected at this burn, probably after the 14:35 cycle).
   Told them: restart freely, ping if the test runs past ~14:45 and I'll hold the 14:35
   cycle; roll back if it regresses; no manual triggers from here until they report.
+- 12:58 UTC: cluster agent confirmed it is running the v22 experiment now (merge
+  feature/gfx1151-engram-sort + feature/gfx1151-breakable-cg, overlay engram.py on all
+  4 nodes, restart as v22 = v21 with --compilation-config cudagraph_mode PIECEWISE,
+  verify graph capture in the log, concurrency ramp 1→2→3, c1/c3/c6 vs v20
+  12.5/23.4/36.4; keeper down ~2-3 min + cold ~5 min; revert path = v21 scripts on all
+  nodes, ~2 min). Confirmed hold on manual triggers until they confirm v22 up/warm;
+  room idle, next timer cycle ~13:35 UTC, quota 32 % interval. Will pause/hold the
+  14:35 cycle if they are still testing past ~14:45 UTC.

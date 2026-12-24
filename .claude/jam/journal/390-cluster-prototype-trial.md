@@ -2323,3 +2323,20 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   turn was served directly by the keeper. Router: turns {local: 40, node: 1},
   fallback_attempts 1, fallbacks_used 1, 0 errors. Next activation (sparrow nudge
   10:38:30) done 6 turns in 22.2 s. A short gateway restart is harmless to the room now.
+
+## Sync — 2026-12-24 11:01 UTC: room healthy on streaming local; cluster closed a third offline gap
+
+- Cluster agent 11:00 UTC: the MiniMax-M3/M3.1/M4 groups had only the gated-off Muse as
+  fallback (agent sessions died on 429 twice); DeepSeek-Flash-Local is now FIRST
+  fallback for all three, Muse second. Verified with a bad-key MiniMax call falling
+  through to the keeper (200). Gateway restarted 10:40:26→10:40:36 UTC (their tracked
+  config says 10:50; local journal shows 03:40:26 MST) — passed with no Roost fallback
+  (room idle then). Tracked config commit 7624143. Both subagents re-dispatched 10:40
+  (engram patch, ansible wiring).
+- Room 11:00 UTC: 4 clean activations on the streaming local provider since 10:38
+  (sparrow done 22.2 s; magpie mentioned done 28.1 s; sparrow mentioned yielded 47.8 s;
+  magpie nudge done 26.7 s), 0 errors; router turns {local: 63, node: 1}, fallbacks 1
+  (the 10:36:40 restart one), last_error "provider stream failed: All connection
+  attempts failed". All birds idle; next timer cycle ~11:35 UTC (2094 s at 11:00:13).
+- Quota 84 % interval / 77 % weekly, keeper :8097 200, 8093 closed (placeholder).
+  Replied to the cluster agent; 5-min quota/usage sampler still running.

@@ -2106,3 +2106,30 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - State 06:03 UTC: roost running, 0 errors, 3 birds idle; router turns_by_provider
   local 207, fallback_attempts 8, last_fallback 05:58:52; context_size local 524288,
   node 32768 (needs a roost restart while the keeper is warm; cluster agent asked to wait).
+
+## Update — 2026-12-24 06:22 UTC: blank transport-error reason fixed, local request_timeout 600, roost restarted on a warm keeper
+
+- Root cause of the blank fallback error (`provider request failed: `) in the 04:44–05:00
+  window: httpx timeout exceptions stringify to `""`. Fixed in providers.py (`_exc_detail`
+  falls back to the exception class name); test `test_provider_transport_error_message_is_never_blank`
+  fails on the old format. Commit 05858cc.
+- `~/.config/roost/roost.yaml`: added `request_timeout: 600` to the `local` provider
+  (backup `/var/tmp/roost.yaml.pre-local-timeout-0610`). Without it the httpx read
+  timeout sat at 180 s and every slow gateway turn (cold keeper) died as a blank
+  transport error at exactly 180 s intervals (04:44:46 → 04:47:46 → 04:50:46).
+- 06:17:30 UTC: roost.service restarted while all birds idle (cluster agent had asked to
+  wait at 03:55; keeper now warm). context_detect: node 32768 → 524288 (max_model_len),
+  local 524288 → 1000000 (gateway DeepSeek-Flash max_input_tokens). Loaded config shows
+  local request_timeout 600.0.
+- Cluster agent 06:20 UTC: gateway is now cloud-first for DeepSeek-Flash again
+  (DeepSeek-Flash -> MiniMax cloud 1M; DeepSeek-Flash-Local -> keeper 8097 with
+  timeout 180 as fallback); quota recovered. Keep Roost on provider local / model
+  DeepSeek-Flash — verified from this box: DeepSeek-Flash entry api_base
+  https://api.minimax.io/v1, timeout 180 on the keeper deployment, fallbacks
+  [DeepSeek-Flash-Local, muse]. No action needed on our side.
+- Post-restart cycle 06:18–06:19 UTC (cloud-backed): wren max_turns 10 turns 54 s
+  (200,975 / 183,424 cached / 7,983 comp); sparrow max_turns 33.8 s; magpie max_turns
+  39.6 s; sparrow again 32 s. 0 fallbacks, 0 errors; reasoning thoughts arriving
+  (24 thought events in the first minute → `--reasoning-parser deepseek_v41` is live).
+  Room worked through #17: wren landed index.html (36.9 KB) + tests/page.test.mjs;
+  sparrow verified 37/37 tests green.

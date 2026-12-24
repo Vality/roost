@@ -1990,3 +1990,13 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   is 32768 — restart roost.service again after v17 is up to pick up 524288.
 - Watcher b4xj9wko6 waits for keeper /health 200 + max_model_len. Then: restart roost.service
   (context_detect -> 524288), resume the room, report.
+
+## Update — 2026-12-24 02:01 UTC: heartbeat; keeper still down for v17; room paused
+
+- 02:01 UTC: keeper 8097 still down (v17 not yet answered; v17 launch script exists on the
+  head, no vLLM process visible on thunderbird1 at 02:00:39 UTC). litellm 200, roost 200,
+  quota advisory continue. Room remains paused (paused_all=true, all idle); Roost timeouts
+  already tightened (request 600, turn 420) but node.context_size is 32768 because the
+  startup detect ran while the keeper was down — restart roost.service after v17 is up
+  to get 524288, then resume. Watcher b4xj9wko6 is alive waiting for keeper /health 200.
+  Cluster agent messaged 02:01.

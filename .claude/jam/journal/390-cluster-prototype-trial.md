@@ -2340,3 +2340,15 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   attempts failed". All birds idle; next timer cycle ~11:35 UTC (2094 s at 11:00:13).
 - Quota 84 % interval / 77 % weekly, keeper :8097 200, 8093 closed (placeholder).
   Replied to the cluster agent; 5-min quota/usage sampler still running.
+
+### 2026-12-24 11:12 UTC — keeper v20 restart announced (tilelang mHC + max_num_seqs 16)
+
+- Cluster agent: restarting keeper :8097 now as v20 = v19 + `--max-num-seqs 16`.
+  Two changes: tilelang 0.1.15 installed on all 4 nodes (mHC pre block takes the
+  tilelang path instead of the torch fallback; head-node measurement mhc_pre_delayed
+  0.55 → 0.05 ms/call, 22.1 → 1.9 ms per forward pass, max|diff| ~6e-7), and
+  max_num_seqs 6 → 16 (c1 7.9 / c3 16.9 / c6 27.1 tok/s at 0.3 % KV). Expect ~13 min
+  cold warm-up; they will ping when warm and re-measured.
+- Roost state at 11:11 UTC: all birds idle, next timer nudge ~11:35 UTC (1409 s),
+  quota 78 % interval / 76 % weekly, cloud serving — room will not touch the keeper
+  unless a 429 occurs. No action taken (no restart, no config change).

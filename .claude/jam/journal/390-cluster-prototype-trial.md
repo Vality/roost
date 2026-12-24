@@ -2553,3 +2553,13 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   (23 → 20 in 12 min), so a 429 may land right around or just after the 14:35 cycle.
   Will report whichever backend serves the 14:35 cycle to the cluster agent (it asked to
   be pinged).
+- 13:46 UTC: the engram bench agent finished on its own (288 tool uses) and the quota
+  burn stopped (interval 24 → 18 %). It committed its own version of the same patch:
+  83f2898587 on feature/gfx1151-cluster (on 56bb1a97b4, no v22 commit), pushed to NAS —
+  np.take out= gather + page-run helper, 10 CPU tests, CI selection; it replaces the
+  duplicate e2ee899e6b. NOT deployed: nodes still run 56bb1a97b4 and the ansible pin
+  matches exactly (content_matches=True, no rebuild risk). Keeper v21 :8097 200, warm.
+  Cluster agent still on quota break until 15:00 UTC unless the 14:35 cycle needs
+  something.
+- Roost 13:49 UTC: quota 18 % interval / 70 % weekly, room idle, next timer cycle
+  ~14:35 UTC, watcher /var/tmp/cycle-1435.log armed (quota, 429 count, usage rows).

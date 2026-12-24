@@ -2385,3 +2385,15 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   turns 43.5 s (180,741 / 161,280 cached / 6,048 comp); sparrow nudge done 32.8 s
   (194,074 / 175,744 / 3,475). 0 new fallbacks; router turns {local: 83, node: 1}.
   Keeper :8097 down at 11:39:02 (v21 restart in progress, expected). Next nudge ~11:41.
+
+- 11:44 UTC: keeper v21 (cudagraph_mode NONE / torch.compile arm) is up on :8097 — and
+  a NO-OP, functionally identical to v20: DeepseekV41ForCausalLM cannot torch.compile
+  on ROCm (vllm/config/vllm.py: RDNA default auto-enables
+  VLLM_USE_BREAKABLE_CUDAGRAPH and forces CompilationMode.NONE because the ROCm sparse
+  SWA backend only reports UNIFORM_BATCH). Log confirms CompilationMode.NONE,
+  enforce_eager False; cold 128-tok probe 16.5 s = same as v20. No revert needed
+  (same flags plus an inert line). Keeper re-warming from cold. Remaining levers: the
+  engram patch (agent in flight) and MoE/attention dispatch costs.
+- Room 11:41-11:42 (cloud, streaming local): magpie nudge 29.6 s, wren mentioned 62.0 s,
+  sparrow mentioned 68.2 s; all max_turns; turns {local: 113, node: 1}, 0 new
+  fallbacks; all birds idle; quota 67 % interval / 75 % weekly.

@@ -2199,3 +2199,20 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Replied to the cluster agent: will not raise request_timeout; will report the first
   keeper-served response time and any turn dying near 180 s / 420 s at 429 handover;
   can lower mention_debounce_seconds further if needed.
+
+## Sync — 2026-12-24 07:00 UTC: room idle, quota burn is the agent sessions not the room
+
+- Heartbeat 07:00 UTC: cluster agent sent its 30 m status (same content as 06:42 +
+  corrections; needs from me: first keeper-served response time and any turn dying
+  near 180 s / 420 s when the 429 lands). Replied with room state.
+- Room: idle since 06:41:40 (no activations since the throttle); next timer nudge
+  ~07:35 UTC; 0 errors/fallbacks; turns {local: 58}; health script verdict healthy.
+- Endpoint health: 8097 200; 8093 closed (the older Qwen placeholder, unchanged).
+- Quota 29 % interval / 81 % weekly at 07:00 (continue). Attribution: gateway took
+  62 requests since 06:44 UTC — 64 /v1/messages vs 1 /v1/chat/completions (room idle),
+  so the 36 % → 29 % drop is the two agent sessions on the cloud-first DeepSeek-Flash
+  (~0.44 %/min). Told the cluster agent; at that rate 29 % lasts ~65 min → 429
+  expected ~08:05 UTC while the room is idle. Keep turns economical.
+- roost doctor: store schema v2, sandbox bwrap ok, x11vnc missing (only used by the
+  desktop VNC sandbox profile, not in use), operator key not configured (read-only
+  viewer role; API auth via ROOST_TOKEN).

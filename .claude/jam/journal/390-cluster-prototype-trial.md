@@ -2397,3 +2397,17 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Room 11:41-11:42 (cloud, streaming local): magpie nudge 29.6 s, wren mentioned 62.0 s,
   sparrow mentioned 68.2 s; all max_turns; turns {local: 113, node: 1}, 0 new
   fallbacks; all birds idle; quota 67 % interval / 75 % weekly.
+
+## Sync — 2026-12-24 12:01 UTC: flat profile; priority = wait for the engram patch
+
+- 12:00 UTC: quota 65 % interval / 75 % weekly; keeper v21 :8097 healthy and warm (12.3
+  tok/s, matching v20); room idle since 11:42:46, next timer cycle ~12:35 UTC
+  (2098 s at 12:00:10); turns {local: 113, node: 1}.
+- Cluster agent 12:00 UTC: v21 confirmed no-op; warm profile now flat (MoE 33.5 %,
+  attention/indexer 26.2 %, mhc 13 %, engram gather 9.1 %, AsyncOutput 8.7 % — no single
+  hotspot). Both agents still running (engram patch, ansible), neither committed.
+  They asked whether to wait for the engram patch or look for incremental dispatch wins.
+- Answered: wait for the engram patch (it has a measured win 4.4→0.4 ms cold at 384 rows
+  and _lookup_disk is still 8.3 %); don't chase 2-4 % dispatch items that each need a
+  restart; if the agent looks stuck, unblock it. Told them the offline path is in good
+  shape from the room side.

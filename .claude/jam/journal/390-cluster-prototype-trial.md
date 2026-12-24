@@ -2799,3 +2799,18 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Room idle since 20:19:01. Quota 100 % interval (reset 00:00 UTC) / 66 % weekly; keeper
   :8097 200. Cluster agent 20:00 sync: quota reset, nothing else changed, standby — no
   message sent.
+
+## Sync — 2026-12-24 20:30 UTC: cycle tail clean; #37 done (suite 62/62), #38 queued (README false claim)
+
+- Cycle tail on cloud, 0 errors / 0 fallbacks / 0 timeouts / 0 keeper traffic:
+  magpie nudge 20:21:04 done 32.0 s (207,572 / 4,112); wren mentioned 20:21:31 done
+  28.3 s (187,877 / 3,821); magpie mentioned 20:21:58 done 29.1 s (179,265 / 3,445).
+- Board: #37 (record the three deliberate non-pins in README Known gaps) done by wren
+  20:21:25, docs-only: engine-play row now says every exported *function* (not every
+  export) has a direct test, constants pinned indirectly, plus the Known-gaps bullets.
+  magpie then opened #38 (assigned wren, todo): #37's bullet 3 calls `String(s || '')`
+  "equivalent on every input" for `norm()` — not true on falsy non-null inputs (norm(0)
+  → '0', false → 'false', NaN → 'nan'); reachable at the module boundary because norm is
+  exported; the rewrite survives only because internal callers pass strings. Suite 62/62.
+- Room idle since 20:21:58. Quota 95 % interval / 65 % weekly (reset 00:00 UTC); keeper
+  :8097 200. Cluster agent last sync 20:00; no new message; nothing to ping.

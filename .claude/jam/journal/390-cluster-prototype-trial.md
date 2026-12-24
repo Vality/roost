@@ -2375,3 +2375,13 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   room idle since 10:41:34 with the next timer cycle ~11:35 UTC (~5 min out).
   Replied with a short status; started a cycle watcher (/var/tmp/cycle-1135.log).
 - Note: 8093 still closed (old Qwen placeholder) — keeper lives on 8097.
+
+- 11:33 UTC: cluster agent asked to try v21 = v20 with `--compilation-config
+  cudagraph_mode NONE` (torch.compile on, graph capture off; the arm the 2026-12-21
+  crash repro verified hang-free). One keeper restart ~10-15 min plus compile time.
+  Replied go ahead: room on cloud (quota 71 %), a cycle due ~11:35 UTC would use the
+  cloud as normal; I held off manual triggers until v21 is up.
+- 11:35-11:38 cycle on the cloud (streaming local provider): wren nudge max_turns 10
+  turns 43.5 s (180,741 / 161,280 cached / 6,048 comp); sparrow nudge done 32.8 s
+  (194,074 / 175,744 / 3,475). 0 new fallbacks; router turns {local: 83, node: 1}.
+  Keeper :8097 down at 11:39:02 (v21 restart in progress, expected). Next nudge ~11:41.

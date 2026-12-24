@@ -2432,3 +2432,11 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   real headroom is MoE 33.5 % + attention/indexer 26.2 %. Replied acknowledging.
 - Roost 12:27 UTC: room idle since 11:42:46, next timer cycle ~12:35 UTC (479 s),
   quota 53 % interval / 74 % weekly, keeper :8097 200, turns {local: 113, node: 1}.
+
+## Sync — 2026-12-24 12:31 UTC: awaited 12:35 cycle; cluster agent probing breakable cudagraph
+
+- 12:30 heartbeat: quota 51 % interval / 73 % weekly; keeper :8097 200; room idle since
+  11:42:46, next timer cycle ~12:35 UTC. Cluster agent is looking at whether breakable
+  cudagraphs can capture on gfx1151 under cudagraph_mode NONE (the keeper runs fully
+  eager — dispatch is ~45 % of the profile). No asks; sent short status offering to hold
+  manual triggers if they restart the keeper again. Watcher /var/tmp/cycle-1235.log.

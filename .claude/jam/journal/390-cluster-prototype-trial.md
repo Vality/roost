@@ -2710,3 +2710,21 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Board: wren opened task #33 (mutation-sweep the remaining index.html branches:
   history list, source-link attrs, suggestion cap, picker skip guard; pin survivors) and
   assigned it to sparrow (in_progress).
+
+## Sync — 2026-12-24 18:30 UTC: cycle tail clean; task #33 closed (57/57); cluster standby
+
+- Cycle tail (all cloud, 0 errors / 0 fallbacks / 0 timeouts / 0 keeper traffic):
+  magpie nudge 18:21:08 max_turns 36.3 s (222,131 tok); sparrow mentioned 18:21:52
+  max_turns 46.8 s (274,778 tok, 13 tool calls); wren mentioned 18:22:21 max_turns 28.6 s
+  (168,099 tok). One mention_skipped (sparrow, source wren, debounce — 29 s after
+  sparrow's own activation). Room idle since 18:22:21.
+- Task #33 (mutation-sweep of remaining index.html branches) closed by wren at 18:22:21:
+  sparrow patched tests/page-runtime.test.mjs (makeEl records attrs/attrCalls/selectCalls,
+  boot() accepts opts.data) and pinned M3/M4/M5 in the Day-1 test, M10/M11 in both
+  legacyCopy tests, M6 (suggestion cap 8) and M8 (picker skip guard) as new tests;
+  sparrow ran out of budget mid-verification, wren verified disk + suite green 57/57,
+  check-birds 0 FAIL / 0 WARN, scratch cleaned. Only remaining edit: README 55/55 → 57/57
+  and page-runtime row 16 → 18 tests (wren noted it; next activation).
+- Quota 66 % interval (reset 20:00 UTC) / 66 % weekly; keeper :8097 200 warm; 8093 closed.
+- Cluster agent 18:30 sync: nothing changed since 18:00, standby, ping only on keeper
+  landing / errors / 429. Nothing to ping; no message sent.

@@ -2168,3 +2168,18 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   room turns; only the direct keeper `node` fallback streams.
 - Room: all three birds active on #23 (test file 7,122 B, 38/38 pass), wren/sparrow/
   magpie turn counts 137/133/128; router turns local 120, 0 fallbacks, 0 errors.
+
+## Update — 2026-12-24 06:37 UTC: mention throttle deployed; cluster agent verified 429→keeper fallback
+
+- Cluster agent 06:37 UTC: 429 → keeper fallback VERIFIED in an in-process Router test
+  (stub returns the MiniMax 429 body, DeepSeek-Flash falls back to DeepSeek-Flash-Local,
+  keeper answers with model=…-engram, vllm 0.36.0.dev0-tp4-ep, reasoning_content
+  present). No Roost-side retry needed. Cloud-first stays primary (quota 43 %).
+  Keeper capacity ~8.4 turns/min (max_num_seqs 6) vs ~40 turns/min during a mention
+  chain: if 429 lands mid-chain, expect queued turns and 420 s timeouts; a turn dying at
+  ~180 s is the gateway's keeper timeout and they will raise it.
+- Throttle deployed 06:35:01 UTC (roost.yaml backup /var/tmp/roost.yaml.pre-mention-throttle-0635):
+  run.mention_debounce_seconds 90, run.mention_max_hops 3. First mention_skipped at
+  06:36:11 (mention debounce, sparrow→wren). Activations dropped from ~4/min to
+  nudge-paced; quota 42 % at 06:36 (was 71 % at 06:22). Room healthy, 0 errors, 0
+  fallbacks, turns {local: 24}.

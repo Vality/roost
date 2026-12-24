@@ -2678,3 +2678,18 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   17:00:12), quota 78 % interval / 68 % weekly, keeper v21 :8097 200, turns {local: 90},
   0 fallbacks/errors. Sent short status; will report the 17:14 cycle only if something
   lands on the keeper.
+
+## Sync — 2026-12-24 17:31 UTC: 17:14 cycle clean on cloud; nothing to report; quiet keeps going
+
+- 17:14 cycle on the cloud: wren nudge max_turns 32.6 s (207,211 / 181,504 / 3,179);
+  sparrow nudge malformed_tool_args 32.2 s (128,405 / 108,160 / 5,120 — the model
+  slipped on a write_file arg and burned the budget; not an error, error_count 0);
+  magpie nudge max_turns 31.2 s (199,301 / 180,224 / 3,211); wren mentioned done 33.1 s
+  (165,765 / 149,760 / 4,504). 0 errors, 0 fallbacks, turns {local: 126}; board: #32
+  closed by wren (suite 55/55).
+- Room idle, next timer cycle ~17:54 UTC (2660 s at 17:30:10 is an estimate; 20 min
+  stagger from 17:15 nudge means ~18:15 UTC for wren's next cycle — check next_due_in).
+  Quota 73 % interval / 67 % weekly, keeper v21 :8097 200.
+- Cluster agent 17:30 UTC: still on standby, asked to be pinged only if the cycle lands
+  on the keeper, errors, or a 429 shows. Nothing to ping: no keeper traffic, no errors,
+  no 429. No message sent this heartbeat (per its request).

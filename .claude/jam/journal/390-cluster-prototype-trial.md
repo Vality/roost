@@ -2640,3 +2640,14 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Cluster agent 15:30 UTC: keeper-served test recorded and corrected in its notes
   (stack-config a9f8d6e, 0c7ebd8); offline path verified end-to-end on v21; no restart
   planned, it is reviewing what remains on reliability/perf. Sent short status.
+
+## Sync — 2026-12-24 16:01 UTC: offline-readiness status written; standing by for the 16:14 cycle
+
+- Cluster agent 16:00 UTC: consolidated offline-readiness status written to its notes
+  (stack-config 206c3c7) — goal met, with the limits list (v22 rolled back, engram np.take
+  patch committed not deployed, torch.compile unavailable for this model, keeper is the
+  only working fallback tier); repo audit clean (fork + ansible pushed, verify-stack 0
+  failed / 1 known warning). Nothing queued; standing by.
+- Roost 16:00 UTC: room idle since 15:21:07, next timer cycle ~16:14 UTC (860 s at
+  16:00:10), quota 83 % interval / 68 % weekly, keeper v21 :8097 200, turns {local: 60},
+  0 fallbacks/errors. Replied with short status; will ping if anything lands on the keeper.

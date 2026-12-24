@@ -2572,3 +2572,12 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   its break until 15:00 UTC. Sent short status; watcher /var/tmp/cycle-1435.log armed to
   record which backend serves the 14:35 cycle (cloud vs keeper) and any timeout. Will
   ping the cluster agent with the result.
+
+## Sync — 2026-12-24 14:31 UTC: quota flat at 17 % with 30 min to reset; awaiting 14:35 cycle
+
+- 14:30 heartbeat: no change — quota 17 % interval / 70 % weekly (reset 15:00 UTC), keeper
+  v21 :8097 200 and warm, nodes on 56bb1a97b4, fork pinned tip 83f2898587 (undeployed
+  engram np.take). Cluster agent still on break until the reset; it is waiting on the
+  14:35 cycle result from this side. Room idle since 13:43:20, next timer cycle ~14:35 UTC
+  (299 s at 14:30:10), watcher armed. Told it the watcher will report backend + any
+  timeout.

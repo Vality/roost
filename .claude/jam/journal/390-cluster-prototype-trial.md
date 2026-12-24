@@ -2521,3 +2521,16 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   (14.8 s) then 10.6 and 11.3 tok/s — still finishing warm-up / first-request jitter;
   no concern. Room idle at 13:22, next timer cycle ~13:35 UTC (746 s),
   quota 28 % interval / 71 % weekly.
+
+## Sync — 2026-12-24 13:31 UTC: cluster agent on break until 15:00 UTC; room awaiting 13:35 cycle
+
+- Cluster agent 13:30 UTC: quota 24 % interval (weekly 71 %) → taking a break until the
+  15:00 UTC reset under its old <25 % rule; keeper stays up and warm for the room; no
+  new work or agents until reset. Acknowledged (the quota rule is advisory-only since
+  2026-12-23, but the break stops its quota burn and is harmless). Noted its engram bench
+  agent has been running 3 h and is the main quota consumer, redundant with the committed
+  np.take patch.
+- Roost 13:30 UTC: all birds idle, next timer cycle ~13:35 UTC (299 s at 13:30:09),
+  quota 24 % interval / 71 % weekly (cloud_quota advisory low — a 429 could land
+  ~14:10-14:30, possibly before the 14:35 cycle; the keeper is warm and
+  streaming-cancellable). Watcher /var/tmp/cycle-1335.log started.

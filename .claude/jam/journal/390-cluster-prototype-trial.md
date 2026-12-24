@@ -2502,3 +2502,14 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   launching v22. Room idle (wren 149 / sparrow 146 / magpie 140 turns), next timer cycle
   ~13:35 UTC (2099 s at 13:00:09), quota 31 % interval / 71 % weekly, turns
   {local: 143, node: 1}. Sent short status; holding manual triggers until v22 warm.
+- 13:14 UTC: v22 FAILED on the first request → rolled back to v21. Startup was clean
+  (PIECEWISE mode, "Breakable CUDA graph enabled", 7 main + 6 decoder-replay PW graphs
+  captured, health 200) but the first 8-token request wedged: all 4 workers hit the 90 s
+  watchdog at the same frame — the replayed eager break for the disk-engram lookup
+  (breakable_cudagraph.py:124 lambda → engram._disk_lookup → _lookup_disk) stuck on the
+  blocking D2H cols.to("cpu"); gen tokens 0. PIECEWISE breakable graphs are not usable
+  with the disk-offload engram path without deeper work. They restored the v21 engram.py
+  (md5 8262c223e16d) on all 4 nodes and relaunched v21 (logs
+  vllm-ds4-v21-r*b.log); expect up+warm ~13:20 UTC. Acked, holding triggers.
+  Roost 13:14: :8097 down, room idle, next timer cycle ~13:35 UTC (1247 s), quota 29 %
+  interval / 71 % weekly — the 13:35 cycle runs on the cloud and won't touch the keeper.

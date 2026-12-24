@@ -2367,3 +2367,11 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   c6 36.44 vs 27.08 (+35 %). Warm-up ~5 min this time (first request 8.2 tok/s) vs ~13
   min. Matches my 12.3 tok/s probe. Room idle, on cloud, quota 76/76, next timer cycle
   ~11:35 UTC (585 s at 11:25:22).
+
+## Sync — 2026-12-24 11:31 UTC: idle room, v20 keeper, waiting for the 11:35 cycle
+
+- 11:30 heartbeat: no new cluster-agent asks (its 11:25 message was the v20 warm-number
+  correction, journaled above). Quota 75 % interval / 76 % weekly; keeper v20 :8097 200;
+  room idle since 10:41:34 with the next timer cycle ~11:35 UTC (~5 min out).
+  Replied with a short status; started a cycle watcher (/var/tmp/cycle-1135.log).
+- Note: 8093 still closed (old Qwen placeholder) — keeper lives on 8097.

@@ -2463,3 +2463,10 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   pid 720720 (up since 04:35, holding deleted mappings from the old venv) and healthy
   (:8097 200 at 12:44:15); no restart needed. Room idle, 0 errors, quota 39 % interval /
   72 % weekly.
+- 12:49 UTC: final venv state — stable. Three playbook 28 runs rebuilt the venv in place
+  (staging dir had console-script shebangs pointing at the removed path); last run 166
+  dists, vllm 0.36.0.dev0+rocm102, 9 fork overlay files md5-identical to worker 1,
+  /home/vality/.vllm-state written (fork 56bb1a97b4 + wheel sha), rollback copy removed,
+  keeper pid 720720 healthy (:8097 200 at 12:49:43) and serving throughout. Pending on
+  their side: ansible agent has not yet committed playbook 28 / group_vars / files.
+  Room idle, 0 errors, quota 37 % interval / 72 % weekly, next cycle ~13:35 UTC.

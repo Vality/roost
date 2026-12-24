@@ -2664,3 +2664,17 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   the v22 breakable-cudagraph deadlock (separate process, hard timeout, ~100 MB GPU,
   no keeper restart, no :8097 traffic, killed by its own PID if it wedges). No action
   needed; keeper :8097 200 at 16:31:48, quota 80 % interval / 68 % weekly.
+
+## Sync — 2026-12-24 17:01 UTC: v22 deadlock isolated (not the D2H itself); standing by
+
+- Cluster agent 17:00 UTC: the tiny GPU repro on thunderbird1 shows a blocking D2H inside
+  an eager break replays FINE in isolation, so that is not the cause. Re-reading all 4
+  v22 rank dumps: all four main threads at the identical _lookup_disk D2H frame; hang is
+  in the PIECEWISE graph replay for the 8-token batch (capture sizes 1,2,4,8,16,24,32).
+  The NCCL collective timeout on ranks 1-3 came 13 s after its kill — teardown artifact.
+  Notes committed (c7dd2bd, d14008c); scratch repro removed. No further restart attempt
+  planned; standby.
+- Roost 17:00 UTC: room idle since 16:21:02, next timer cycle ~17:14 UTC (859 s at
+  17:00:12), quota 78 % interval / 68 % weekly, keeper v21 :8097 200, turns {local: 90},
+  0 fallbacks/errors. Sent short status; will report the 17:14 cycle only if something
+  lands on the keeper.

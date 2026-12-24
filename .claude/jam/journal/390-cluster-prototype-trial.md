@@ -2280,3 +2280,25 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   Waiting 26+ evidence, and the verdict that the mid-window keeper stall needs a
   keeper-side fix (not cold prefill alone). Watcher loop ended 09:10 (120 samples);
   restart a sampler before the next window (15:00 UTC reset).
+
+## Update — 2026-12-24 10:38 UTC: gate 1 non-streaming abort bug; Roost switches to streaming (verified)
+
+- Cluster agent 10:31 UTC: root cause of the 08:50-08:56 stall is in vLLM — the
+  non-streaming chat path never aborts on client disconnect (serving.py:990-995 has no
+  abort check; only the streaming path aborts, async_llm.py:851-858). Every turn that hit
+  Roost's request_timeout / turn_timeout stayed queued on the engine (Waiting 27).
+- Live A/B on the stack (client abort after 4 s, model DeepSeek-Flash-Local):
+  - stream:true → keeper stops within one step (Running 1→0, Finished:0).
+  - stream:false → keeper keeps generating (Running 1 at 7.9 tok/s 30+ s later).
+  Confirmed.
+- litellm has `general_settings.cancel_on_disconnect` (default false), which cancels the
+  upstream call when the client disconnects on the non-streaming path — not set in
+  ~/.AI/litellm.config.yaml (cluster agent's file; reported).
+- Roost mitigation deployed 10:35:02 UTC: `providers.local` now `stream: true` +
+  `loop_stop: true` (was stream:false; backup /var/tmp/roost.yaml.pre-local-stream-1035).
+  Roost's timeout now closes the stream and the gateway's
+  `_UpstreamClosingStreamingResponse` closes the upstream generator → keeper aborts.
+  First activation on the new config: wren nudge 10:35:49, 10 turns, 41.4 s,
+  187,610 prompt / 168,064 cached / 5,287 comp, max_turns. Paused-restarted-resumed roost
+  at 10:35:02; context_auto again node 524288 / local 1000000.
+- Sent to cluster agent: A/B numbers, cancel_on_disconnect, and the Roost mitigation.

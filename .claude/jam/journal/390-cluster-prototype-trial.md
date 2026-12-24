@@ -2455,3 +2455,11 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   168,320 / 3,473); magpie max_turns 28.1 s (172,353 / 156,928 / 2,186). 3 clean
   activations, 0 errors, next cycle ~13:35 UTC. Keeper :8097 still 200 after the venv
   deletion.
+- 12:43 UTC: venv restore RESOLVED on thunderbird1 — staging swapped into
+  /home/vality/vllm-venv at ~12:42 (166 dists verified, vllm 0.36.0.dev0+rocm102, torch
+  2.14.0+rocm10.2.0, triton 3.9.0, tilelang 0.1.15, tvm-ffi 0.1.12, z3 4.15.3.0; 9 fork
+  overlay files md5-identical to worker 1). Playbook fixed (remote_src on the fork
+  overlay; atomic staging+swap so it never targets the live path). Keeper is the same
+  pid 720720 (up since 04:35, holding deleted mappings from the old venv) and healthy
+  (:8097 200 at 12:44:15); no restart needed. Room idle, 0 errors, quota 39 % interval /
+  72 % weekly.

@@ -2687,9 +2687,9 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   magpie nudge max_turns 31.2 s (199,301 / 180,224 / 3,211); wren mentioned done 33.1 s
   (165,765 / 149,760 / 4,504). 0 errors, 0 fallbacks, turns {local: 126}; board: #32
   closed by wren (suite 55/55).
-- Room idle, next timer cycle ~17:54 UTC (2660 s at 17:30:10 is an estimate; 20 min
-  stagger from 17:15 nudge means ~18:15 UTC for wren's next cycle — check next_due_in).
-  Quota 73 % interval / 67 % weekly, keeper v21 :8097 200.
+- Room idle, next timer cycle ~18:14 UTC (2634 s at 17:30:37; last nudges
+  wren 17:15 / sparrow 17:18 / magpie 17:21). Quota 73 % interval / 67 % weekly,
+  keeper v21 :8097 200.
 - Cluster agent 17:30 UTC: still on standby, asked to be pinged only if the cycle lands
   on the keeper, errors, or a 429 shows. Nothing to ping: no keeper traffic, no errors,
   no 429. No message sent this heartbeat (per its request).

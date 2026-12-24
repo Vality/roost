@@ -2621,3 +2621,11 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Post-revert: room back on cloud, wren nudge 15:15:00 done 30.0 s (154,557/140,032/3,254),
   context_auto local 1000000 / node 524288. Reported to the cluster agent (then sent a
   correction for exact start times and the cancelled row's 3 turns).
+- 15:16 UTC: cluster agent recorded the test (5 activations, 43 turns, 0 timeouts, 0
+  errors, 0 fallbacks, 1 by-design cancel that stopped promptly; keeper 52 POSTs 200,
+  689,856 prompt tokens, 86.8 % prefix cache hits, peak 3 concurrent, mean 9.7 tok/s gen)
+  and confirmed the offline path is verified end-to-end on v21. Its ~20 s gen dips were
+  decode waiting behind a new-turn prefill (each followed by a 1.1-1.3k tok/s burst), not
+  a fault. Room back on cloud (DeepSeek-Flash) since 15:14:25: wren nudge 15:15:00
+  max_turns 30.0 s, sparrow nudge 15:15:37 max_turns 36.3 s; quota 86 % interval / 68 %
+  weekly; keeper :8097 200 warm.

@@ -2216,3 +2216,21 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - roost doctor: store schema v2, sandbox bwrap ok, x11vnc missing (only used by the
   desktop VNC sandbox profile, not in use), operator key not configured (read-only
   viewer role; API auth via ROOST_TOKEN).
+
+## Sync — 2026-12-24 07:12 UTC: keeper offline-readiness numbers; corrected prefill arithmetic
+
+- Cluster agent 07:08 UTC: keeper prefill 35,038 tokens in 89.7 s = 390 tok/s; they
+  estimated our ~150k-token activations would need ~385 s uncached prefill and suggested
+  raising turn_timeout_seconds 420 → 600. Correction sent: 150k is the 10-turn SUM;
+  per-turn prompt is 16–18k with 91–94 % cached (~1.2–1.6k uncached per turn = ~4 s
+  prefill). Per-turn decode: ~400–500 tok at 7.7 tok/s (worst case ~65 s single stream).
+  Well inside 420 s. No change to turn_timeout; will watch for real 420 s deaths.
+- Gateway timeouts raised by the cluster agent: keeper deployment timeout 900 s, router
+  timeout 900 s (verified in litellm.config.yaml: DeepSeek-Flash-Local timeout 900,
+  router_settings.timeout 900). A 420 s death now is Roost-side only.
+- Keeper warm and idle (6.3 s for 48 tokens just now). v20 (max_num_seqs 16) staged but
+  NOT restarted before the 429 (restart loses warm page cache ~13 min).
+- Quota 12 % at 07:11, falling ~1 %/min with the room idle (agent sessions). 429 expected
+  before the room's next timer cycle ~07:35 UTC. Handover watcher restarted with a fixed
+  429 pattern (first run's '429' hit was digits inside a registered model hash — a false
+  positive at 07:08). /var/tmp/handover-watch.log.

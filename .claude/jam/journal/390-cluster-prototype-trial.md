@@ -2307,3 +2307,19 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   (164,823 / 148,480 cached / 2,822 comp); magpie 10:37:43 nudge max_turns 82.2 s
   (166,525 / 132,480 cached / 2,698 comp). All three birds idle, 0 errors, 0 fallbacks,
   turns {local: 25}. The streaming local provider is working end to end.
+
+## Update — 2026-12-24 10:40 UTC: gateway cancel_on_disconnect applied and verified; restart survived
+
+- Cluster agent 10:48 UTC (their clock): `general_settings.cancel_on_disconnect: true`
+  added to litellm.config.yaml; gateway restarted and healthy (verified from here:
+  config True, gateway 200, restart 10:36:39→10:36:49 UTC, keeper :8097 200). They
+  verified on the live keeper: non-streaming request, client hangs up at 4 s → keeper
+  num_requests_running 1→0 and generation tokens frozen (51516 across 16 s; before the
+  change the same test kept climbing). The leak is closed for every non-streaming
+  client; the fork abort patch is now lower priority.
+- Roost `stream: true` + `loop_stop: true` on `local` stays (complementary).
+- Gateway restart hit one in-flight Roost turn at 10:36:40 UTC: `provider local failed
+  (provider stream failed: All connection attempts failed); trying fallback node` → the
+  turn was served directly by the keeper. Router: turns {local: 40, node: 1},
+  fallback_attempts 1, fallbacks_used 1, 0 errors. Next activation (sparrow nudge
+  10:38:30) done 6 turns in 22.2 s. A short gateway restart is harmless to the room now.

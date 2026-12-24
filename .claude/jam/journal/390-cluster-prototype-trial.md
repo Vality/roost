@@ -2352,3 +2352,12 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Roost state at 11:11 UTC: all birds idle, next timer nudge ~11:35 UTC (1409 s),
   quota 78 % interval / 76 % weekly, cloud serving — room will not touch the keeper
   unless a 429 occurs. No action taken (no restart, no config change).
+
+- 11:22 UTC: v20 UP AND WARM (:8097 health 200, max_model_len 524288, max_num_seqs 16,
+  tilelang mHC compiled at startup). Cluster agent's measurements: single stream 8.2
+  tok/s; c1 9.16 (was 7.88, +16 %), c3 17.52 (was 16.87), c6 29.62 (was 27.08, +9 %).
+  mHC torch fallback (23.5 % of py-spy samples) gone. Keeper kept warm state this time
+  (majflt 616,493, first request 8.2 tok/s). Independent probe from this box: 128 tok in
+  10.4 s = 12.3 tok/s on a trivial count prompt (shorter prompt than their bench).
+  Next on their side: engram patch agent still running, then re-measure.
+  Room unaffected: idle since 10:41:34, on the cloud, quota 76 % interval / 76 % weekly.

@@ -2000,3 +2000,17 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   startup detect ran while the keeper was down — restart roost.service after v17 is up
   to get 524288, then resume. Watcher b4xj9wko6 is alive waiting for keeper /health 200.
   Cluster agent messaged 02:01.
+
+## Update — 2026-12-24 02:22 UTC: v17 came up 02:08 but was slow (prefill regression) — cluster agent restarting v18 with cleared Triton cache; room still paused
+
+- v17 keeper reached /health 200 at 02:08:15 UTC with max_model_len 524288, but the
+  cluster agent found it pathologically slow: a 2000-token prefill did not finish in
+  240 s (was ~12 s on v16) — a prefill regression, not decode. Init times, backends,
+  collective path and links identical to v16; its hypothesis is a stale Triton cache
+  (v16 compiled fresh, v17 reused cached binaries). It cleared ~/.triton/cache on all
+  four nodes and is restarting as **v18** (~7 min). Keeper :8097 is down again (000).
+- Room remains paused (paused_all=true; birds idle, turn counts 108/110/108). Roost
+  timeouts are already tightened (request 600, turn 420); node.context_size is 32768
+  until a restart of roost.service after the keeper is up (then context_detect -> 524288).
+- Watcher bbt9o3fqj waits for keeper /health 200. Then: restart roost.service, verify
+  524288, resume the room, report.

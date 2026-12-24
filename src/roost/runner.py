@@ -616,8 +616,14 @@ class AgentRunner:
                          for m in posts_this_activation)
         if not posted_any and res.outcome in ("timeout", "max_turns", "max_turns_exhausted",
                                               "malformed_tool_args"):
+            # a bird whose turn ended in reasoning and tool calls but no visible text has
+            # res.text == "" — the notice then read "Last intent: (none)" (seen 06:18 UTC
+            # on the reasoning model). Fall back to the last reasoning line so the room
+            # still learns what the activation was about.
+            intent = res.text or (last_reasoning or "").strip()
+            intent = " ".join(intent.split())
             budget_note = (f"[{bcfg.display_name() if bcfg else bird_id} ran out of its activation budget "
-                           f"without posting. Last intent: {(res.text or '(none)')[:200]}]")
+                           f"without posting. Last intent: {(intent or '(none)')[:200]}]")
             sys_msg = await self._post_system(channel, budget_note)
             if sys_msg is not None:
                 res.messages.append(sys_msg)

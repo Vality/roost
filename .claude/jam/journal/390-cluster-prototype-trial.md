@@ -2470,3 +2470,20 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   keeper pid 720720 healthy (:8097 200 at 12:49:43) and serving throughout. Pending on
   their side: ansible agent has not yet committed playbook 28 / group_vars / files.
   Room idle, 0 errors, quota 37 % interval / 72 % weekly, next cycle ~13:35 UTC.
+
+## Sync — 2026-12-24 12:58 UTC: ansible wiring committed; v22 (breakable cudagraph) timing approved
+
+- Cluster agent 12:57 UTC: cluster-ansible feature/vllm-fork-install e5f0656 (playbook 28
+  + group_vars/nodes.yml + files/vllm/requirements-pinned.txt + verify checks) pushed to
+  NAS; fixed the rebuild decision to check installed content (overlay+extension sha256 +
+  importable version) so thunderbird3/4 were adopted rebuild=False (idempotent). All 4
+  nodes have /home/vality/.vllm-state, venvs intact, keeper pid 720720 healthy.
+  Fork branches pushed to NAS: feature/gfx1151-engram-sort e2ee899e6b (np.take),
+  feature/gfx1151-breakable-cg cd72bc0e1d (v22 candidate: PIECEWISE breakable graphs +
+  disk-engram eager break, NOT deployed). ~45 % of the warm step is launch/dispatch
+  because the keeper has never captured a graph. Engram agent still running (redundant).
+- My answer on v22 timing: go now — room idle (3 birds, next cycle ~13:35 UTC, 2249 s at
+  12:57:38), on the cloud (quota 34 % interval, reset 15:00 UTC), so :8097 traffic is
+  nil unless a 429 lands (~14:30 expected at this burn, probably after the 14:35 cycle).
+  Told them: restart freely, ping if the test runs past ~14:45 and I'll hold the 14:35
+  cycle; roll back if it regresses; no manual triggers from here until they report.

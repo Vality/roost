@@ -2728,3 +2728,15 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Quota 66 % interval (reset 20:00 UTC) / 66 % weekly; keeper :8097 200 warm; 8093 closed.
 - Cluster agent 18:30 sync: nothing changed since 18:00, standby, ping only on keeper
   landing / errors / 429. Nothing to ping; no message sent.
+
+## Sync — 2026-12-24 19:00 UTC: room idle since 18:22; nothing open; monitoring only
+
+- No room activity since 18:22:21 (last known: wren mentioned max_turns). All birds idle,
+  running True, paused_all False, 0 errors / 0 fallbacks / 0 timeouts since; turns on
+  cloud only, 0 keeper traffic. Only open board item is #21 (cancelled).
+- Quota 64 % interval (reset 20:00 UTC, 60 min) / 66 % weekly -> continue. Keeper v21
+  :8097 200 warm.
+- Cluster agent last sync 18:30: nothing changed, standby, ping only on keeper landing /
+  errors / 429. Nothing to ping; no message sent.
+- Next timer cycle expected ~19:14 UTC; started a watcher for it (report only if
+  unusual).

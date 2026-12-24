@@ -2151,3 +2151,20 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   to cloud). Roost stays on provider local / model DeepSeek-Flash, unchanged. Quota at
   06:25 UTC: interval 61 %, weekly 84 %, cloud_quota ok. Rate of burn this hour was
   high while the mention chain was active (4 activations/min, ~600k prompt tokens/min).
+
+## Update — 2026-12-24 06:35 UTC: mention-guard knobs wired; quota burn watch
+
+- Commit aad8fca: `_mention_guard`'s docstring named `max_mention_hops` and
+  `mention_debounce_seconds` but both were hard-coded (4 / 8.0 s). Now
+  `run.mention_max_hops` / `run.mention_debounce_seconds`, documented in docs/user.md,
+  CHANGELOG entry; test `test_mention_guard_respects_configured_debounce_and_max_hops`
+  fails on the old code. 428 non-live tests pass, ruff clean.
+- Quota watch: the 06:18–06:29 mention chain burned the MiniMax interval window
+  71% → 53% (~1 %/min). A second chain started 06:32 (wren/magpie/sparrow closing
+  #23); 47% at 06:33:48. At that rate a 429 is expected ~07:05–07:30 UTC (resets
+  10:00). Cluster agent is verifying that a cloud 429 falls back to the keeper
+  (DeepSeek-Flash-Local); also flagged to them that Roost's PRIMARY (gateway `local`)
+  provider has stream: false — so the litellm deployment `timeout: 180` does apply to
+  room turns; only the direct keeper `node` fallback streams.
+- Room: all three birds active on #23 (test file 7,122 B, 38/38 pass), wren/sparrow/
+  magpie turn counts 137/133/128; router turns local 120, 0 fallbacks, 0 errors.

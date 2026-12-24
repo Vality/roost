@@ -2846,3 +2846,41 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   Dispatched voltagent-lang:python-pro to fix both (deadline-aware ProviderRouter.turn +
   empty-stream → ProviderError) with old-code-failing tests; will review, commit, deploy and
   re-run a controlled keeper-served cycle.
+
+## Fix + validation — 2026-12-24 23:55 UTC: deadline-aware fallback + empty-stream error; keeper-served cycle clean at long context
+
+- Landed commit 17afd89 (source by voltagent-lang:python-pro, reviewed; I added the
+  retry-path deadline and the CHANGELOG/docs):
+  1. `ProviderRouter.turn(req, *, deadline=None)` — each attempt is bounded by the time
+     left, split across the attempts remaining; `deadline=None` is byte-identical to the
+     old path. Runner passes `deadline=monotonic()+turn_timeout` on the first attempt and
+     on the retry. Fixes: provider request_timeout (600 s) outlived the 420 s turn cap,
+     so a hung gateway primary never reached the `node` fallback.
+  2. `OpenAIProvider._turn_stream` — an SSE stream that closes with no content/reasoning/
+     tool_calls/finish_reason/usage raises `ProviderError("provider stream ended without
+     a response")` (one 0.5 s retry, then the router falls back) instead of being a
+     silent empty `yielded` turn. A real empty completion (finish/usage present) still
+     returns a turn.
+  Tests: 4 new in tests/test_foundation.py (all fail on old code — TypeError for the
+  deadline kwarg, DID NOT RAISE, assert '' == 'fallback answer'); suite 432 passed /
+  12 deselected, ruff clean.
+- Live tuning: `providers.local.request_timeout` 600 -> 300 s (backup
+  /var/tmp/roost.yaml.pre-deadline-split-2355); with the 420 s turn cap the gateway gets
+  300 s and the direct `node` keeper gets the remaining ~120 s if the gateway stalls.
+  Roost restarted 23:53:56 UTC, context_auto node 524288 / local 1000000, cloud primary.
+- Controlled keeper-served cycle (23:37-23:48 UTC, primary = DeepSeek-Flash-Local via
+  gateway, backup /var/tmp/roost.yaml.pre-keeper-test-2337, reverted 23:50):
+  sparrow nudge 23:44:55 max_turns 294.6 s (178,336 / 1,537); wren nudge 23:47:10
+  max_turns 609.4 s (174,042 / 4,091); magpie nudge 23:47:34 max_turns 273.0 s
+  (178,805 / 1,662). Router turns {local: 30}, fallbacks 0, errors 0, timeouts 0, no
+  empty-stream/yield, gateway 30 POSTs all 200. wren posted a #40 partial, magpie #40
+  progress, sparrow hit the budget-exhausted notice (thinking off on the keeper leaves no
+  reasoning to quote).
+- Gateway long-context streaming probe (litellm, DeepSeek-Flash-Local, stream:true):
+  ~5k prompt TTFT 13.1 s; ~45k prompt TTFT 101.8 s, 200 OK — litellm's streaming path
+  and 900 s timeout hold at 45k.
+- Cluster agent confirmed keeper-side: peak running 3, waiting max 1 (15 s sample), back
+  to run 0/wait 0, prefix-cache hit 89.5 % over 531,183 prompt tokens, gen 12-19 tok/s,
+  0 errors/aborts/dumps; recorded 6ba5239. Verdict on record: offline/keeper path
+  reliable at long context end to end on v21. Room back on cloud (5 clean activations
+  23:49-23:52).

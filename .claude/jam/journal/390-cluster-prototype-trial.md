@@ -2563,3 +2563,12 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   something.
 - Roost 13:49 UTC: quota 18 % interval / 70 % weekly, room idle, next timer cycle
   ~14:35 UTC, watcher /var/tmp/cycle-1435.log armed (quota, 429 count, usage rows).
+
+## Sync — 2026-12-24 14:01 UTC: quota flat at 18 %, awaiting the 14:35 cycle
+
+- 14:00 heartbeat: quota flat 18 % interval / 70 % weekly (burn stopped since the bench
+  agent exited 13:46); keeper v21 :8097 200; room idle since 13:43:20, next timer cycle
+  ~14:35 UTC (2098 s at 14:00:10), turns {local: 193, node: 1}. Cluster agent staying on
+  its break until 15:00 UTC. Sent short status; watcher /var/tmp/cycle-1435.log armed to
+  record which backend serves the 14:35 cycle (cloud vs keeper) and any timeout. Will
+  ping the cluster agent with the result.

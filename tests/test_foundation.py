@@ -529,6 +529,32 @@ def test_openai_strips_yield_tags_and_control_tokens_from_content():
     assert t2.text == "Reported the finding to the room."
 
 
+def test_provider_transport_error_message_is_never_blank():
+    """httpx timeout exceptions stringify to "" — a read timeout used to surface as
+    `provider request failed: ` with an empty reason, hiding a 180 s timeout behind an
+    unexplained failure. The error must name the exception class instead."""
+    import httpx
+
+    def handler(request):
+        raise httpx.ReadTimeout("")
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    prov = OpenAIProvider(ProviderConfig(kind="openai", base_url="http://x", api_key="k"), client)
+    req = ModelRequest(model="m", system="", messages=[ChatMessage(role="user", content="hi")], max_tokens=8)
+    import roost.providers as P
+    orig = P._post_with_retry
+    async def fast_retry(client_, url, headers, payload, attempts=4, base_delay=2.0):
+        return await orig(client_, url, headers, payload, attempts=attempts, base_delay=0.0)
+    P._post_with_retry = fast_retry
+    try:
+        with pytest.raises(ProviderError) as ei:
+            asyncio.run(prov.turn(req))
+    finally:
+        P._post_with_retry = orig
+    assert "ReadTimeout" in str(ei.value), f"blank transport detail: {ei.value!r}"
+    asyncio.run(client.aclose())
+
+
 def test_provider_transport_errors_fail_fast_for_fallback():
     """A refused connection must not sit through the full retry backoff — the router
     needs the ProviderError quickly so it can fall back."""

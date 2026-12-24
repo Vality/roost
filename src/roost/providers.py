@@ -371,6 +371,16 @@ class BaseProvider:
         return h
 
 
+def _exc_detail(exc: BaseException) -> str:
+    """A description of a transport exception that is never empty.
+
+    httpx timeout exceptions (ReadTimeout / ConnectTimeout) stringify to "" — an
+    earlier fallback log read "provider request failed: " with no reason at all, so
+    a 180 s read timeout looked like an unexplained failure. Fall back to the class
+    name when the message is empty."""
+    return str(exc) or type(exc).__name__
+
+
 async def _post_with_retry(client: httpx.AsyncClient, url: str, headers: dict[str, str],
                            payload: dict[str, Any], *, attempts: int = 4,
                            base_delay: float = 2.0,
@@ -393,11 +403,11 @@ async def _post_with_retry(client: httpx.AsyncClient, url: str, headers: dict[st
         if resp is not None and resp.status_code not in RETRYABLE_STATUS:
             return resp
         if resp is None and transport_failures >= max(1, transport_attempts):
-            raise ProviderError(f"provider request failed: {last_exc}") from last_exc
+            raise ProviderError(f"provider request failed: {_exc_detail(last_exc)}") from last_exc
         if i == attempts - 1:
             if resp is not None:
                 return resp
-            raise ProviderError(f"provider request failed: {last_exc}") from last_exc
+            raise ProviderError(f"provider request failed: {_exc_detail(last_exc)}") from last_exc
         # respect Retry-After when the server sends it, else exponential backoff
         delay = base_delay * (2 ** i)
         if resp is not None:
@@ -412,7 +422,8 @@ async def _post_with_retry(client: httpx.AsyncClient, url: str, headers: dict[st
         else:
             # a dead endpoint: brief pause only, then the router can fall back
             delay = min(delay, 0.5)
-            log.warning("provider transport error (%s); retrying in %.1fs", last_exc, delay)
+            log.warning("provider transport error (%s); retrying in %.1fs", _exc_detail(last_exc),
+                        delay)
         await _asyncio.sleep(delay)
     raise ProviderError("provider retries exhausted")
 

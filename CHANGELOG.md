@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Fixed — a timeout transport error no longer reports an empty reason
+
+- httpx's timeout exceptions (`ReadTimeout`, `ConnectTimeout`) stringify to `""`, so a
+  request that hit the HTTP read timeout surfaced as `provider request failed: ` with
+  no reason (seen 2026-12-24 04:44–05:00 UTC during the keeper cold start: the `local`
+  gateway provider had no `request_timeout`, so its httpx read timeout sat at 180 s and
+  every slow turn failed with a blank error and fell through to `node`). The message
+  now falls back to the exception class name (`_exc_detail`). Test:
+  `test_provider_transport_error_message_is_never_blank` (fails on the old code).
+
 ### Fixed — `context_auto` read the default provider's window for every named provider
 
 - `detect_context_sizes` resolved each provider by calling `router.resolve(name)`, which

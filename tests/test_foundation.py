@@ -509,6 +509,69 @@ def test_hung_primary_times_out_and_falls_back():
     assert "timed out" in (snap["last_error"] or "")
 
 
+def test_router_fallback_runs_when_primary_timeout_exceeds_deadline():
+    """A primary whose own `request_timeout` (30 s) outlives the turn deadline
+    (0.3 s) must not swallow the whole budget: the router cuts the attempt short
+    so the fallback provider still gets to serve the turn."""
+    import time
+
+    from roost.providers import FakeProvider, ProviderRouter
+
+    class Hung(FakeProvider):
+        async def turn(self, req):
+            await asyncio.sleep(30)
+            return ModelTurn(text="too late")
+
+    class Fast(FakeProvider):
+        async def turn(self, req):
+            return ModelTurn(text="fallback answer")
+
+    cfg = _fallback_cfg()
+    cfg.providers["node"] = cfg.providers["node"].model_copy(update={"request_timeout": 30})
+    r = ProviderRouter(cfg)
+    r._instances["node"] = Hung()
+    r._instances["cloud"] = Fast()
+
+    t0 = time.monotonic()
+    turn = asyncio.run(r.turn(ModelRequest(model="primary", system="", messages=[]),
+                              deadline=time.monotonic() + 0.3))
+    elapsed = time.monotonic() - t0
+    assert turn.text == "fallback answer"
+    assert elapsed < 2.0, f"the fallback took {elapsed:.2f}s"
+    snap = r.stats_snapshot()
+    assert snap["fallback_attempts"] == 1 and snap["fallbacks_used"] == 1
+    assert "timed out" in (snap["last_error"] or "")
+
+
+def test_router_turn_without_a_deadline_keeps_the_provider_timeout():
+    """Without a deadline the router behaves exactly as before: the provider's own
+    `request_timeout` bounds the attempt."""
+    import time
+
+    from roost.providers import FakeProvider, ProviderRouter
+
+    class Hung(FakeProvider):
+        async def turn(self, req):
+            await asyncio.sleep(30)
+            return ModelTurn(text="too late")
+
+    class Fast(FakeProvider):
+        async def turn(self, req):
+            return ModelTurn(text="fallback answer")
+
+    cfg = _fallback_cfg()
+    cfg.providers["node"] = cfg.providers["node"].model_copy(update={"request_timeout": 0.05})
+    r = ProviderRouter(cfg)
+    r._instances["node"] = Hung()
+    r._instances["cloud"] = Fast()
+    t0 = time.monotonic()
+    turn = asyncio.run(r.turn(ModelRequest(model="primary", system="", messages=[])))
+    assert turn.text == "fallback answer"
+    assert time.monotonic() - t0 < 2.0
+    assert r.stats_snapshot()["fallbacks_used"] == 1
+
+
+
 def test_provider_extra_body_is_merged_into_the_openai_payload():
     prov = OpenAIProvider(ProviderConfig(
         kind="openai", base_url="http://x", api_key="k",
@@ -935,6 +998,66 @@ def test_streaming_reassembles_sse_chunks_and_stops_a_loop_early():
     assert turn2.raw.get("loop_stopped"), turn2.raw
     assert len(turn2.text) < len(loop_body) // 2
     assert turn2.usage.completion_tokens > 0
+
+
+def test_stream_ending_without_a_response_raises_and_falls_back():
+    """A stream that closes without a single chunk (the gateway dropped the
+    connection during a long prefill) is a transport failure, not an empty answer:
+    the provider raises, so the router can fall back to another provider."""
+    import httpx
+
+    req = ModelRequest(model="m", system="", messages=[ChatMessage(role="user", content="hi")],
+                       max_tokens=64)
+    for body in (b"", b"data: [DONE]\n\n"):
+        client = httpx.AsyncClient(transport=httpx.MockTransport(
+            lambda r, _b=body: httpx.Response(200, content=_b,
+                                              headers={"content-type": "text/event-stream"})))
+        prov = OpenAIProvider(ProviderConfig(kind="openai", base_url="http://x", api_key="k",
+                                             stream=True), client)
+        with pytest.raises(ProviderError) as ei:
+            asyncio.run(prov.turn(req))
+        assert "without a response" in str(ei.value), str(ei.value)
+        asyncio.run(client.aclose())
+
+    # a genuinely empty completion (a finish_reason, no content) is still a turn
+    empty_body = b'data: {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}\n\n'
+    client2 = httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda r: httpx.Response(200, content=empty_body,
+                                 headers={"content-type": "text/event-stream"})))
+    prov2 = OpenAIProvider(ProviderConfig(kind="openai", base_url="http://x", api_key="k",
+                                          stream=True), client2)
+    turn = asyncio.run(prov2.turn(req))
+    asyncio.run(client2.aclose())
+    assert turn.text == "" and turn.stop_reason == "end_turn"
+
+
+def test_router_falls_back_when_the_primary_stream_ends_without_a_response():
+    """Router-level variant: a primary whose stream dies empty hands over to a fast
+    secondary instead of ending the turn as a silent empty answer."""
+    import httpx
+
+    from roost.providers import FakeProvider, ProviderRouter
+
+    class Fast(FakeProvider):
+        async def turn(self, req):
+            return ModelTurn(text="fallback answer")
+
+    cfg = _fallback_cfg()
+    empty_body = b""
+    client = httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda r: httpx.Response(200, content=empty_body,
+                                 headers={"content-type": "text/event-stream"})))
+    cfg.providers["node"] = cfg.providers["node"].model_copy(update={"stream": True})
+    r = ProviderRouter(cfg, client=client)
+    r._instances["node"] = OpenAIProvider(cfg.providers["node"], client)
+    r._instances["cloud"] = Fast()
+
+    turn = asyncio.run(r.turn(ModelRequest(model="primary", system="", messages=[])))
+    asyncio.run(client.aclose())
+    assert turn.text == "fallback answer"
+    snap = r.stats_snapshot()
+    assert snap["fallback_attempts"] == 1 and snap["fallbacks_used"] == 1
+    assert "without a response" in (snap["last_error"] or "")
 
 
 def test_openai_recovers_text_from_a_self_closing_say_tag():

@@ -216,6 +216,8 @@ run:
   cooldown_seconds: 300
   degenerate_threshold: 0.8
   degenerate_window: 4
+  mention_max_hops: 4            # cap on a bird-to-bird @mention chain depth
+  mention_debounce_seconds: 8.0  # min seconds between mention-triggers of one bird
 
 mcp_servers:
   - name: demo
@@ -498,6 +500,14 @@ would fire at once: the first due bird is nudged immediately and each further on
 `n` × the stagger later. A single local endpoint serialises concurrent long prefills,
 so three birds firing cold ~60k-token prompts on the same tick could push the first
 turn past `turn_timeout_seconds`; set it to e.g. 45–90 s on a local keeper.
+
+`mention_max_hops` (default 4) and `mention_debounce_seconds` (default 8.0) bound
+bird-to-bird `@mention` cascades: a chain deeper than the cap is skipped, and a bird
+is not re-triggered by a mention within the debounce window. A skipped trigger is
+not lost — the message stays in the feed for the bird's next nudge. On a metered
+cloud backend a mention chain is the main burst spender (06:18–06:29 UTC: 4
+activations/min, ~1 % of the interval quota per minute), so raise the debounce (or
+lower the hop cap) when the cloud window is tight.
 
 `!pause` / `paused_all` stops the scheduler from nudging anyone; a bird's own
 `paused` flag stops that bird. An explicit `@mention` or `!trigger` overrides a

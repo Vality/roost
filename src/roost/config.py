@@ -269,6 +269,14 @@ class RunConfig(BaseModel):
     cooldown_seconds: int = 300
     degenerate_threshold: float = 0.8
     degenerate_window: int = 4
+    # anti-ping-pong guard for bird-to-bird @mention triggers. A chain deeper than
+    # `mention_max_hops` is skipped, and a bird is not mention-triggered twice within
+    # `mention_debounce_seconds` (the message still lands in the feed for its next
+    # nudge). The defaults are the values that were hard-coded; raise them to allow
+    # longer debates, lower them when the backend budget is tight (a 06:18-06:29 UTC
+    # mention chain on the cloud model ran at 4 activations/min, ~1%/min quota).
+    mention_max_hops: int = 4
+    mention_debounce_seconds: float = 8.0
 
 
 class AuthConfig(BaseModel):

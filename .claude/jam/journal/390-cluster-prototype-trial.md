@@ -2513,3 +2513,11 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   vllm-ds4-v21-r*b.log); expect up+warm ~13:20 UTC. Acked, holding triggers.
   Roost 13:14: :8097 down, room idle, next timer cycle ~13:35 UTC (1247 s), quota 29 %
   interval / 71 % weekly — the 13:35 cycle runs on the cloud and won't touch the keeper.
+- 13:21:38 UTC: v21 UP AND WARM, trigger hold released. :8097 health 200, cudagraph_mode
+  NONE, rollback verified (v21 engram.py md5 8262c223e16d on all 4 nodes, fork pinned
+  branch reset to 56bb1a97b4 on NAS; v22 kept on feature/gfx1151-breakable-cg cd72bc0e1d
+  unmerged; ansible pins match). Total keeper downtime ~22 min (13:00-13:21 UTC).
+  Their probe 128 tok in 10.4 s = 12.3 tok/s. My probes right after: first 8.6 tok/s
+  (14.8 s) then 10.6 and 11.3 tok/s — still finishing warm-up / first-request jitter;
+  no concern. Room idle at 13:22, next timer cycle ~13:35 UTC (746 s),
+  quota 28 % interval / 71 % weekly.

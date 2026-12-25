@@ -3076,3 +3076,38 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   table, scoped §2a, corrected §2c/§5/§6, drill convergence on readiness 503×3, selftest;
   force-added the drill log). It is preparing a branch patch for the 29 header (wedged vs
   down guidance) for my review.
+
+## Lead workstream — 2026-12-25 06:32 UTC: 29 wedged/down patch merged (+ check-mode fix); keeper-served cycle clean under systemd; spare-port cloud-down measurement approved
+
+- Cluster agent's stack-config follow-ups: curve + probe JSONs folded in
+  (4f83692/dbb2baa), curve correction: my probe-1's 10-min clock had started before the
+  stop so only 5 post-recovery samples; its follow-up probe shows the full ramp on
+  MARGINAL decode: +0.2..1.9 min 9.29-10.14 tok/s, +2.8 11.02, +3.4 11.55, +4.1 12.17,
+  +5.1 12.98 -> plateau 12.85 sd 0.11 (25 samples), majflt 0 throughout. Warm ~5.1 min
+  after the API answers (~13 min after start); first ~3 min 20-25 % slower. INFERRED
+  clock/DPM power-state ramp (sclk snapshot 600 MHz). No extra pre-warm beyond the 3
+  tiny requests in 29.
+- Playbook 29 patch (branch docs/29-wedged-vs-down, 05b685b) reviewed and merged to
+  main: header WEDGED vs DOWN block, verify probes /health_generate and prints
+  api=/readiness= with "UP BUT WEDGED — keeper_action=restart" / "DOWN — start",
+  is-failed=yes/no, start warns when the head is already up. Found + fixed while
+  testing (3a8260e): `start --check` HUNG because in check mode the wait-for-:8097 curl
+  was skipped and `until` retried for the full 900 s; verify --check showed blank
+  api/readiness. Fix: check_mode: false on the read-only curl probes. Verified:
+  verify real run api=200 readiness=200 is-failed=no; start --check completes <1 min
+  with the warning; verify --check reports api=200 readiness=200.
+- Keeper-served verification cycle (room primary DeepSeek-Flash-Local via gateway,
+  06:06-06:29 UTC; the keeper was restarted twice since the last cycle — cutover + drill
+  recovery): 4 activations, router turns {local: 52}, fallbacks 0, errors 0, timeouts 0,
+  0 empty-stream. wren nudge 06:11:12 319.9 s (227,475/1,891); sparrow nudge 06:14:10
+  318.1 s (199,024/1,383) yielded; magpie nudge 06:16:04 292.0 s (179,411/1,452); wren
+  mentioned 06:21:26 482.1 s (215,698/4,187) max_turns. Paused 06:29:33, restored cloud
+  primary, restarted, resumed 06:29:37; wren nudge 06:30:10 yielded 32.0 s on cloud;
+  keeper running 0 / waiting 0.
+- Cluster agent (preferred next item, approved): spare-port (4010) gateway-side
+  cloud-down measurement — fake cloud base_url, real warm keeper, three cloud failure
+  modes (connection refused / hang / 503), measure TTFB, fallback headers, and whether
+  cancel_on_disconnect leaves the keeper at running 0. It expects the hang case to cost
+  ~210 s per turn today (Roost's deadline split 420/2) and will send a per-deployment
+  cloud timeout config diff on a branch. Mid-step worker-death and head-death drills
+  parked (they need a keeper stop).

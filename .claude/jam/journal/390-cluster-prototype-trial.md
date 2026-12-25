@@ -2884,3 +2884,46 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   0 errors/aborts/dumps; recorded 6ba5239. Verdict on record: offline/keeper path
   reliable at long context end to end on v21. Room back on cloud (5 clean activations
   23:49-23:52).
+
+## Lead workstream — 2026-12-25 03:20 UTC: owner away skiing, Roost agent is lead; keeper durability (playbook 29, v21 contract in git, main fast-forwarded)
+
+- Owner (23:05 UTC 2026-12-24 / 03:05 UTC): "we can now run the 500k context sessions
+  locally or on the cloud so we have an offline fallback? Also, I'm skiing the next few
+  days so could I ask you with the other agents to continue the cluster work the next
+  few days, follow your own curiosity along with the high level objectives I talked
+  about and make sure you keep the cluster working so you can switch to it if cloud goes
+  down, I'll consider you lead agent, coordinate everyone and brainstorm, make sure you
+  document and save configs. The lan is yours for the next few days. Don't forget to
+  check the road map docs and create ansible configs so we can reimage stuff etc. …
+  leave me any messages."
+- Answer to the 500k question: YES for the window/serving — the keeper runs
+  `--max-model-len 524288` (v16+) and the gateway's `DeepSeek-Flash-Local` declares
+  max_input_tokens 524288; measured prefill linear ~430 tok/s to 95,404 tokens (TTFT
+  228.8 s, still inside the 420 s turn cap for the 60k budget cap), 95k request 200 OK.
+  The room's own prompt budget is capped at 60k (`budget.max_prompt_tokens`), so the
+  room never sends 500k; standalone long-context callers can. Cloud is 1M.
+- Cluster agent answered the launch facts (verified on nodes): keeper is started by
+  hand per node, `setsid nohup /var/tmp/vllm-ds4-v21-r<N>.sh > …log 2>&1 < /dev/null`,
+  rank 0 first then r1-3 ~2 s apart; no unit, no enable; only VLLM_HOST_IP /
+  --node-rank / --headless differ per node; the exported env is the whole env; weights
+  ~6.5 min load + ~5 min engram re-warm; the `-mxfp4-engram` dir is 5 real files + 61
+  symlinks to the 468 G base dir; stage script /var/tmp/stage-mxfp4-local.sh not in git;
+  NAS holds both (base 468 G, engram 98 G); /mnt/nas/models is a transient mount.
+- Durability gap closed (playbook 29, commit 9612143 on cluster-ansible main):
+  `group_vars/nodes.yml` `keeper:` now holds the v21 launch contract (argv list, env,
+  ports, master addr, restart policy=no, startup timeout 900) with its version history
+  (v16→v21, v22 deadlock warning). `playbooks/29-node-keeper.yml` renders it into
+  /usr/local/lib/cluster-keeper/run-keeper.sh (exact argv per rank) + vllm-keeper.service
+  per node, enables it, and starts nothing by default. stop/start/restart are coordinated
+  all-four-node actions (rank 0, wait :8097 200, then workers). Verified: rendered argv
+  is an exact multiset match with the live v21 scripts on all 4 ranks; check-mode clean;
+  installed on tb1-4 (enabled, inactive); re-run changed=0; live hand-started keeper still
+  200/pid 800035 untouched. README + RECOVERY (node re-image section) updated.
+- Found and fixed: playbook 28 (vLLM install) sat only on feature/vllm-fork-install —
+  the NAS bare repo's HEAD/main (what ansible-pull serves) did not have it. Fast-forwarded
+  main on the NAS to 9612143 (28 + 29) and switched the desktop clone to main.
+- Delegated to cluster agent (option a): playbooks/30-node-models.yml — restore
+  /home/vality/models (base rsync + mxfp4-engram staging with checksum) and a persistent
+  /mnt/nas/models mount; files may live in files/. I own 29, group_vars, README, RECOVERY.
+- Pending: quiet-window systemd cutover test (stop legacy v21 → systemctl start, 4 nodes),
+  team-copy of standard model locations, owner message with the 500k answer + plan.

@@ -2951,3 +2951,40 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   ~430 tok/s ⇒ full 500k ≈ 20 min prefill caveat; room capped at 60k; what I did and
   the plan). Cluster agent has playbook 30 (model restore + persistent NAS mount) and was
   told it can resume node work.
+
+## Lead workstream — 2026-12-25 04:20 UTC: playbook 30 verified; roadmap reconciled; backup timer; stack-config mirrored to NAS
+
+- Playbook 30 (cluster agent, commit 183895d) verified from my side: fstab line present
+  on all 4 nodes, find -L shows 0 broken symlinks in the engram dir, .models-state present,
+  full `--check` run changed=0 on tb1-4 (ok=25, skipped=6). README + RECOVERY updated
+  (2612c83: 30 before 29 start; 3 docs dirs now resolve) and pushed. Tracked LiteLLM config
+  matches live (verify-stack: drift.litellm.config=identical; one unrelated warning).
+  Cluster agent disclosed a caught incident: it tried a synthetic fresh-node fixture with
+  -e overrides, which also overrode the root play's nas_mount and wrote a stray fstab line
+  + NFS mount into /var/tmp on tb1 and started copying; it killed it ~3 min in and cleaned
+  up. I independently re-verified tb1: 1 fstab line, one nfs4 mount, 66/66 model entries,
+  disk 48 %, keeper active, :8097 200. Clean. Lesson recorded: playbook 30 is for real
+  paths only, no -e overrides.
+- Keeper after the systemd cutover: warm probe at 04:09 UTC — TTFT 0.3 s, 120 tokens in
+  9.6 s = 12.7 tok/s, matching the pre-cutover warm number. vllm-keeper.service active +
+  enabled on all 4 nodes.
+- Cluster agent picked (a) keeper cold→warm engram page-cache curve as its next item (it is
+  investigating whether a bounded pre-warm is safe; 104 G of shards will not coexist with
+  the weights in 119 G unified memory, so no full warm). v22 parked until a deadlock
+  hypothesis exists.
+- Roadmap reconciliation: ROADMAP.md still had Sprint 1 (19 boxes) + Sprint 2 (5 boxes)
+  unchecked although SPRINT-LOG.md records both sprints done (v0.3.0, v0.4.0) and the code
+  evidence exists (auth.py ROOST_BOOTSTRAP_SECRET / max_login_attempts / SO_PEERCRED,
+  sandbox.py user/desktop profiles, cli.py install-service, ssh.py 0o700 temp dir,
+  admin/operator command split). All 24 boxes ticked (ae4927c); no unchecked boxes remain.
+- Durability: the room's SQLite store had NEVER been backed up (no backups dir). Took a
+  manual snapshot (4.8 MB), then added a daily systemd user timer: roost-backup.service
+  (runs `roost --config ... backup`, prunes snapshots older than 14 days) + .timer (03:30
+  local, 10 min jitter, Persistent=true), enabled and first run verified (two snapshots in
+  ~/.local/share/roost/backups). Units tracked in deploy/, documented in docs/deploy.md,
+  CHANGELOG note added (c5f3db3). Tests: test_docs_deploy 6 passed, ruff clean.
+- Durability: ~/AI/stack-config (the "source of truth" for the local AI stack: registry,
+  tracked unit/LiteLLM copies, plan, 143 commits / 12 branches) had NO git remote at all.
+  Added `stack-config` to playbook 16's NAS bare-repo list (4936ad4), ran 16 to create
+  /srv/git/stack-config.git, added remote `nas` on the desktop and pushed all branches
+  (HEAD d13ad18 present on the NAS). Verified via git --git-dir on the NAS.

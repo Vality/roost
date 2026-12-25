@@ -3020,3 +3020,40 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
 - Answered the cluster agent with the next options: reliability drill of the "cluster down"
   direction (what happens if one node dies mid-generation; does the gateway fail over cleanly;
   a read-only health probe) suggested as the next item.
+
+## Lead workstream — 2026-12-25 05:40 UTC: failure-modes review; worker-death drill DONE (deviation: wedge, not crash); keeper recovery + cold→warm curve
+
+- Cluster agent's deliverables (stack-config a5d3958 + 3af94d0): keeper-failure-modes-review.md,
+  scripts/keeper-health.sh (read-only desktop probe: gateway liveliness, keeper /v1/models,
+  keeper /health_generate?timeout_s=20 — the only endpoint that exercises the engine;
+  transition log), scripts/keeper-drill.sh (status / guarded break-worker). Verified the
+  probe live: gateway/keeper_liveness/keeper_readiness 200; status: 4 units active,
+  api 200, readiness 200. Installed a desktop 5-min user timer keeper-health.timer
+  (runs --once; SuccessExitStatus=1 so a degraded report is not a unit failure) —
+  it logged the drill transition automatically at 05:17:24.
+- Playbook 29 improvements (ebfae52): verify report now includes is-failed per node
+  (is-active cannot tell failed from a clean stop), and stop/restart now also stops a
+  failed unit (state=stopped clears it) so recovery after a failure works.
+- WORKER-DEATH DRILL (approved for the quiet window: room on cloud primary, quota 95 %,
+  idle; tb4 worker killed 05:16:04 UTC; 18-min watch ended 05:34):
+  - tb4 unit exited cleanly ~5 s after its worker died ("Deactivated successfully",
+    Result success).
+  - The HEAD DID NOT CRASH at the 600 s mark. At 05:26:44 (elapsed 640 s) EngineCore
+    logged `check_health_generate failed … TimeoutError: RPC call to probe_forward timed
+    out` (shm_broadcast "No available shared memory broadcast block found in 60 seconds")
+    and then SURVIVED: EngineCore pid 826036 alive, vllm-keeper active/running/success,
+    /v1/models 200 throughout, /health_generate 503 probe_timeout.
+  - So the executed failure shape for a dead worker while idle is UP-BUT-WEDGED
+    (api 200, readiness 503), not "EngineCore fatal → exits → down". The 600 s timeout
+    fired on the utility probe_forward path and was caught; no real request was in flight
+    to hit a model RPC timeout (untested). "Keeper down" via connection-refused never
+    happened; health_generate 503 is the only detector (logged at 05:17:24, 80 s after
+    the kill, on the first 5-min tick). The drill's all-four-down convergence condition
+    never fired — that shape does not occur.
+  - Reported to the cluster agent for the review (§2/§2b) and asked it to add a
+    "readiness 503 for N samples" convergence condition to the drill script.
+- RECOVERY (my run): started keeper-warmup-probe.py on tb1 (waiting for /v1/models 200,
+  samples every 15 s for 10 min → /var/tmp/keeper-warmup-*.json — the cold→warm curve),
+  stopped all four units 05:35:53 (the wedged head stopped cleanly; all processes gone),
+  ran 29 -e keeper_action=start at 05:36 (rank 0, ranks 1-3, wait up to 900 s for :8097,
+  then the 3-request warm-up). Load started ~05:36; :8097 still refused at 05:38:15.

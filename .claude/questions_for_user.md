@@ -405,3 +405,19 @@ with a turn deadline (fixed 17afd89).
    the offline fallback exercised (a periodic keeper-served cycle in a quiet window).
 4. Leave the owner a short evening message here / in the journal with the 500k answer and
    what changed.
+
+## 2026-12-25 06:45 UTC — live gateway change (lead decision): stream_timeout: 90 on cloud DeepSeek-Flash
+
+Applied while the room was idle, in AFK mode (logged per the AFK rule). A spare-port
+measurement of the cloud-down path (stack-config cloud-down-failover-measured.md) showed:
+cloud connection refused → keeper in ~3 s; cloud 503 → keeper in ~2.5 s; cloud 429 →
+keeper ~1.5 s. But a cloud endpoint that ACCEPTS AND NEVER ANSWERS was bounded only by
+the 900 s router timeout; for a Roost turn the deadline split cut it at ~210 s, so a cloud
+hang cost the room ~210 s per turn before the keeper was tried. Fix: `stream_timeout: 90`
+on the cloud `DeepSeek-Flash` deployment (bounds the streaming hang only; tested on a spare
+gateway — hang falls back at 15.32 s with a 15 s value; healthy slow stream and non-stream
+answers complete on cloud; `timeout:` was rejected because it cut a healthy non-stream
+answer). Backup /var/tmp/litellm.config.yaml.pre-stream-timeout-0642; litellm restarted
+06:42:02 UTC with the room idle; liveliness 200 at 06:42:10; cloud and keeper smoke tests
+passed; tracked copy synced (stack-config c88f445, drift identical). Revert = restore the
+backup and restart litellm.service.

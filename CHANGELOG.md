@@ -977,3 +977,13 @@ chat room.
   reply path and the `say` tool), rendered collapsed/expandable on the status page and
   in the Paseo plugin, and always recorded in full in the event log (`thought` events).
   With thinking off no think block is attached.
+
+### Note — a daily backup timer ships in `deploy/` (`roost-backup.service` + `.timer`)
+
+- `roost backup` existed but nothing took periodic snapshots: the live room's
+  SQLite store had never been backed up until a manual run on 2026-12-25. The
+  two example user units in `deploy/` run `roost --config ... backup` daily at
+  03:30 local with a 10-minute jitter (`Persistent=true`) and prune snapshots
+  older than 14 days. Installed and enabled on the host (`systemctl --user
+  enable --now roost-backup.timer`; first snapshot verified 04:15 UTC).
+  `docs/deploy.md` now documents the install.

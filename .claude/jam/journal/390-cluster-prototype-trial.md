@@ -2988,3 +2988,35 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   Added `stack-config` to playbook 16's NAS bare-repo list (4936ad4), ran 16 to create
   /srv/git/stack-config.git, added remote `nas` on the desktop and pushed all branches
   (HEAD d13ad18 present on the NAS). Verified via git --git-dir on the NAS.
+
+## Lead workstream — 2026-12-25 04:50 UTC: warm-up reality (no page-cache lever); post-start JIT warm-up in 29; deployed config tracked; archive config sync made daily
+
+- Cluster agent's warm-up analysis (stack-config 9da5f33, cluster-notes + keeper-warmup-probe.py):
+  the 03:23-04:09 cutover log has no cold curve (only 2 smoke POSTs before the 04:09 warm
+  probe). Measured on the warm keeper: 12.4-12.8 tok/s same prompt, TTFT 0.2-0.4 s; fresh
+  ~9k prompt TTFT 20.2 s (~445 tok/s) then 0.62 s repeat; **engram shards only 0.80 %
+  resident (0.39 of 48.71 GiB) at warm steady state** with 0 major faults. So there is no
+  page-cache warm-up lever on v21 (104 GiB cannot coexist with the weights in 119 GiB
+  unified; pages do not stay anyway) — the only first-request cold cost is first-in-process
+  Triton JIT (~seconds; on-disk cache is a hit). v22 parked until a deadlock hypothesis.
+- Added the post-start warm-up to playbook 29 (d3a6b7f): after :8097 answers 200 the start
+  action sends 3 tiny streaming requests (max_tokens 16, thinking off) to absorb the JIT;
+  non-fatal; verified the exact curl on the live keeper (200 200 200, running 0) and
+  check-mode clean on all 4 nodes; header comment records the no-page-cache finding.
+  keeper-warmup-probe.py will be run at the next warranted restart (candidate: the engram
+  np.take fork commit 83f2898587, not yet deployed; would need the fork pin + overlay
+  hashes + playbook 28 updated).
+- "Save configs": the deployed room config (~/.config/roost/roost.yaml) was tracked
+  nowhere in git. Committed as examples/roost.deployed.yaml (83791f8) with a header
+  explaining the routing and noting no secrets (sk-local is the keeper's dummy key;
+  ROOST_API_KEY/ROOST_TOKEN live in the untracked env file).
+- Archive snapshot: the NAS /srv/archive/nas-backup/configs/cluster-ansible copy was
+  STALE (2026-12-20, commit 88fdfa8 — predates playbooks 28-30) because the nightly
+  nas-os-backup.timer only runs the OS backup script and the config sync is a separate
+  playbook-11 task (tags: configs). Refreshed it by hand (now d3a6b7f, playbooks 28-30
+  present) and added a daily desktop user timer `nas-archive-configs.timer`
+  (03:20 local + jitter, Persistent) running `cluster-playbook 11-nas-os-backup.yml
+  --tags configs`; first run verified (ok=3, changed=0 after the manual sync, 4m27s).
+- Answered the cluster agent with the next options: reliability drill of the "cluster down"
+  direction (what happens if one node dies mid-generation; does the gateway fail over cleanly;
+  a read-only health probe) suggested as the next item.

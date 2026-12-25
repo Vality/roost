@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily Roost store backup (sqlite online backup API)
+Documentation=file:///home/vality/code/roost/docs/deploy.md
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/vality/code/roost
+ExecStart=/home/vality/code/roost/.venv/bin/roost --config /home/vality/.config/roost/roost.yaml backup
+# keep the 14 newest snapshots (the CLI has no retention flag; prune by mtime here)
+ExecStartPost=/usr/bin/find /home/vality/.local/share/roost/backups -maxdepth 1 -name 'roost-*.db' -type f -mtime +14 -delete

@@ -126,6 +126,20 @@ replaces the live store's contents in place (the server can keep running; it pic
 up the restored data on the next query). On shutdown the roost checkpoints the WAL
 (`PRAGMA wal_checkpoint(TRUNCATE)`) so the main database file is self-contained.
 
+`roost backup` is a manual command — nothing in the server takes periodic
+snapshots. On a long-running room, schedule it with a user timer: the example
+units in `deploy/roost-backup.service` + `deploy/roost-backup.timer` run
+`roost --config ... backup` daily (03:30 local, 10 min jitter, `Persistent=true`)
+and prune snapshots older than 14 days:
+
+```bash
+install -Dm644 deploy/roost-backup.service deploy/roost-backup.timer ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now roost-backup.timer
+systemctl --user start roost-backup.service    # one snapshot now
+```
+
+Adjust the `ExecStart` paths (`WorkingDirectory`, `--config`) to the install.
+
 ## Upgrades and schema migrations
 
 The store schema is versioned (`kv schema_version`, currently 2). Opening a

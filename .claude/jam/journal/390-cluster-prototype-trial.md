@@ -2927,3 +2927,27 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   /mnt/nas/models mount; files may live in files/. I own 29, group_vars, README, RECOVERY.
 - Pending: quiet-window systemd cutover test (stop legacy v21 → systemctl start, 4 nodes),
   team-copy of standard model locations, owner message with the 500k answer + plan.
+
+## Lead workstream — 2026-12-25 03:40 UTC: systemd keeper cutover verified; owner message left; playbook 30 delegated
+
+- Cutover (03:23-03:36 UTC, room on cloud, keeper idle): `cluster-playbook 29-node-keeper.yml
+  -e keeper_action=stop` stopped the legacy hand-started v21 on tb1-4 (old tb1 pid 800035
+  gone); `=start` started rank 0, then (after the fix below) ranks 1-3. :8097 answered 200
+  at 03:35:42 UTC (~8 min after start: weights prefetch 03:28-03:35). Smoke: direct
+  /v1/chat/completions -> content "keeper-ok"; gateway DeepSeek-Flash-Local streaming ->
+  "ok". vllm-keeper.service active + enabled on all 4 nodes; running 0 / waiting 0.
+  Warm-up period (~5 min cold engram page cache) starts now.
+- BUG found + fixed in 29 during the cutover: the first start play waited for :8097 200
+  on the head BEFORE starting the workers; a 4-rank distributed job cannot finish
+  startup (port bind / "Application startup complete") until all ranks join, so that
+  deadlocked (I started tb2-4 manually at ~03:28). Playbook now: start rank 0, start
+  ranks 1-3 with 2 s pauses, THEN wait up to startup_timeout_seconds for :8097 200.
+  Commit 0a3dfb5 pushed to main.
+- Branch hygiene: the desktop clone was on feature/vllm-fork-install, and the NAS bare
+  repo's main (served by the git daemon for ansible-pull) was at 76de62c — playbook 28
+  wasn't on main. Fast-forwarded origin/main to 9612143 (28 + 29), switched the clone to
+  main. A rebuilt node pulling local.yml NOW gets both 28 and 29.
+- Owner message written to .claude/questions_for_user.md (500k answer YES with the
+  ~430 tok/s ⇒ full 500k ≈ 20 min prefill caveat; room capped at 60k; what I did and
+  the plan). Cluster agent has playbook 30 (model restore + persistent NAS mount) and was
+  told it can resume node work.

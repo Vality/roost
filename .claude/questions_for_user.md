@@ -349,3 +349,59 @@ requirements" at 0.9.
   quota-bound) and its scheduler keeps running. Cluster agent paused too.
 - If you want agent work to continue through the weekly floor (as the 03:57 override did
   for interval), say so and it resumes immediately; otherwise we break to the reset.
+
+## 2026-12-25 03:40 UTC — owner away (skiing) → Roost agent is lead for the cluster workstream
+
+Owner brief (2026-12-24 23:05 UTC): "we can now run the 500k context sessions locally or
+on the cloud so we have an offline fallback? … I'm skiing the next few days so could I ask
+you with the other agents to continue the cluster work the next few days, follow your own
+curiosity along with the high level objectives I talked about and make sure you keep the
+cluster working so you can switch to it if cloud goes down, I'll consider you lead agent,
+coordinate everyone and brainstorm, make sure you document and save configs. The lan is
+yours for the next few days. Don't forget to check the road map docs and create ansible
+configs so we can reimage stuff etc. … leave me any messages." — AFK mode, decisions logged
+here.
+
+**Answer to the 500k question — YES for serving, with one caveat.** The keeper runs
+`--max-model-len 524288` (since v16) and the gateway's `DeepSeek-Flash-Local` declares a
+524,288 input window; measured prefill is linear ~430 tok/s up to 95,404 prompt tokens
+(TTFT 228.8 s, 200 OK), so a long-context session works locally (compute time: a full
+500k prompt would take ~20 min of prefill on this hardware — the headroom exists, the
+speed does not), and on the cloud the 1M DeepSeek-Flash window works end to end (11/11
+needle hits up to 940k). The **Roost room** itself is capped at a 60k prompt budget
+(`budget.max_prompt_tokens`) — it never sends 500k; standalone callers (agents, scripts)
+can. Offline fallback path: Roost gateway `DeepSeek-Flash` → `DeepSeek-Flash-Local` on a
+cloud 429/timeout, and Roost's own route primary `local` → direct `node` keeper fallback
+with a turn deadline (fixed 17afd89).
+
+**What I did first (durability — the reimage gap):**
+- `~/AI/cluster-ansible` playbook **29-node-keeper.yml** + the `keeper:` launch contract in
+  `group_vars/nodes.yml`: the v21 keeper (4-node DeepSeek-V4.1-Flash TP=4+EP, 524288 ctx,
+  max-num-seqs 16, `cudagraph_mode: NONE`, mxfp4-engram disk offload) now lives in git as
+  a systemd unit (`vllm-keeper.service`, enabled on all four nodes) instead of only in
+  `/var/tmp/vllm-ds4-v21-r*.sh` on the nodes (which a re-image wipes). Default run installs
+  + enables and starts nothing; stop/start/restart are coordinated all-four-node actions.
+- **Cutover executed and verified** (03:23-03:36 UTC, room on cloud): legacy hand-started
+  processes stopped by anchored pattern, systemd started all four ranks, `:8097` answered
+  200 at 03:35:42, smoke `keeper-ok`, gateway `DeepSeek-Flash-Local` streaming `ok`.
+- Found and fixed: playbook 28 (vLLM wheel/overlay install) was only on a feature branch —
+  the git daemon's `main` (what `ansible-pull` on a rebuilt node reads) did not have it.
+  Fast-forwarded `main` on the NAS to include 28 + 29 (+ the start-ordering fix 0a3dfb5).
+- README + RECOVERY.md got a "Re-imaging a cluster node" section (seed → ansible-pull →
+  playbook 30 models → playbook 29 keeper → verify).
+- Delegated to the cluster agent (still active): **playbook 30-node-models.yml** — restore
+  `/home/vality/models` (468 G base rsync + mxfp4-engram staging with checksum pins) and a
+  persistent `/mnt/nas/models` mount (today it is a transient mount). They hold the sha256
+  pins for the engram real files.
+
+**Next (days ahead, autonomous):**
+1. Finish + review playbook 30; verify a full reimage dry-run (check mode) across the
+   playbooks 20-30 chain; add a `check ` ordering/index if missing.
+2. Roadmap sweep: re-read `ROADMAP.md` buffer items + `cluster-collab-objective.md` and
+   pick the next cluster/Roost items (candidates: per-workspace secrets, remote-host
+   workspaces, keeper perf; cluster: v22 deadlock 2-rank repro only if cheap, engram page
+   cache warm-up).
+3. Keep the collab sync heartbeat + room supervision running; keep the keeper warm and
+   the offline fallback exercised (a periodic keeper-served cycle in a quiet window).
+4. Leave the owner a short evening message here / in the journal with the 500k answer and
+   what changed.

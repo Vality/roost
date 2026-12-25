@@ -3111,3 +3111,29 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   ~210 s per turn today (Roost's deadline split 420/2) and will send a per-deployment
   cloud timeout config diff on a branch. Mid-step worker-death and head-death drills
   parked (they need a keeper stop).
+
+## Lead workstream — 2026-12-25 06:45 UTC: cloud-down failover measured; stream_timeout: 90 APPLIED live to the gateway
+
+- Cluster agent spare-port (4010) cloud-down measurement (stack-config a17c73a notes +
+  clouddown-drill.py + raw JSONs; live gateway/keeper/Roost untouched): cloud connection
+  refused -> keeper in 3.15 s (fallbacks 1); HTTP 503 -> keeper in 2.46 s (the OpenAI SDK
+  retried once inside the attempt, 2 POSTs on the fake cloud, router retries 0); cloud
+  ACCEPT-AND-HANG -> no fallback within 100 s (aborted) — the only bound today is
+  router_settings.timeout 900 s, and a Roost turn's deadline split cuts the cloud attempt
+  at ~210 s (420 s turn cap / 2 attempts), so a cloud hang cost the room ~210 s per turn.
+  Keeper returned to num_requests_running 0 after every mode.
+- Candidate fix (branch fix/litellm-cloud-timeout, 15e3bd4): `stream_timeout: 90` on the
+  cloud DeepSeek-Flash deployment. Tested at 15 s on the spare gateway: hang ->
+  fallback at 15.32 s; healthy 20 s stream and healthy 20 s NON-stream complete on cloud;
+  `timeout:` 15 would cut a healthy non-stream answer (unsafe) — stream_timeout only.
+- APPLIED by me (lead decision, room idle, backup
+  /var/tmp/litellm.config.yaml.pre-stream-timeout-0642): live /home/vality/AI/litellm.config.yaml
+  gained stream_timeout: 90; litellm.service restarted 06:42:02 (liveliness 200 at 06:42:10);
+  smoke: cloud DeepSeek-Flash streaming ok, keeper DeepSeek-Flash-Local streaming ok, no
+  errors in the litellm log. Tracked copy synced to live + committed (stack-config
+  c88f445 on fix/litellm-cloud-timeout, pushed to nas; verify-stack
+  drift.litellm.config=identical, verify.failed=0). 90 s is far above the measured cloud
+  TTFT (940k prompt ~20 s) so a false fallback is unlikely; the 210 s hang worst case per
+  turn becomes 90 s. Non-streaming requests keep the 900 s router bound (Roost streams).
+- Room: 7 clean activations 06:30-06:36 on cloud right before the gateway restart; idle
+  after. Parked: mid-step worker-death and head-death drills (need a keeper stop).

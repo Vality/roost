@@ -3057,3 +3057,22 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   stopped all four units 05:35:53 (the wedged head stopped cleanly; all processes gone),
   ran 29 -e keeper_action=start at 05:36 (rank 0, ranks 1-3, wait up to 900 s for :8097,
   then the 3-request warm-up). Load started ~05:36; :8097 still refused at 05:38:15.
+
+### Recovery result + cold→warm curve — 2026-12-25 05:50 UTC
+
+- Recovery: stop 05:35:53 (all four units inactive, all processes gone), `29 -e
+  keeper_action=start` 05:36:09 → API 200 + health_generate 200 at 05:43:44 (7m35s load);
+  warm-up 200/200/200; all four units active+enabled; room untouched (idle on cloud,
+  fallbacks 0).
+- Cold→warm curve (keeper-warmup-probe.py on tb1, /var/tmp/keeper-warmup-20261225T053521Z.json,
+  37 samples; 29 connection-refused while loading; t_up_wait_s 503): first samples after
+  API up: 05:43:52 8.16 tok/s (ttft 1.08 s, 64 tok, majflt 0), 05:44:15 8.08, 05:44:38
+  8.78, 05:45:00 8.71, 05:45:22 8.66 (probe's 10-min mark ended it). My manual 128-token
+  sample at 05:49:12: 12.9 tok/s, ttft 0.21 s. So the keeper reaches the warm 12.9 tok/s
+  ~5.5 min after :8097 answers; the first ~1.5 min measured is 8.1-8.9 tok/s with ZERO
+  major faults (not the v19 page-fault storm — a cold-start/clock effect; sclk read
+  600 MHz during the slow samples).
+- Cluster agent updated the review (stack-config dd431a3: DRILL RESULT section, timeline
+  table, scoped §2a, corrected §2c/§5/§6, drill convergence on readiness 503×3, selftest;
+  force-added the drill log). It is preparing a branch patch for the 29 header (wedged vs
+  down guidance) for my review.

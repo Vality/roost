@@ -3137,3 +3137,30 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   turn becomes 90 s. Non-streaming requests keep the 900 s router bound (Roost streams).
 - Room: 7 clean activations 06:30-06:36 on cloud right before the gateway restart; idle
   after. Parked: mid-step worker-death and head-death drills (need a keeper stop).
+
+## Lead workstream — 2026-12-25 07:00 UTC: keeper auto-recovery watchdog installed (keeper-recover.timer); cluster-notes sync
+
+- keeper-recover.sh (cluster agent, stack-config d90b4fc; review §5.6): guarded desktop-side
+  recovery — probes /health_generate?timeout_s=20 (200 healthy; 503 wedged; 000 dead), starts
+  a bad clock, and after --require-bad-seconds 900 (3 × 5-min samples) runs
+  `cluster-playbook 29-node-keeper.yml -e keeper_action=restart` (the measured recovery
+  path). Rails: all 4 nodes ssh-reachable; no unit activating or started < 900 s
+  (start-grace); 1800 s hands-off after any restart; flock; 3 consecutive failed restarts
+  → HALT. Evidence snapshot before the restart; state/log in ~/AI/observability/
+  keeper-recover.{state,log}. --dry-run writes nothing.
+- Verified: --selftest 10 cases ok; --dry-run on the live healthy keeper → "healthy …
+  nothing to do" (no files created); fake-playbook pass against a dead URL → bad clock →
+  restart → restart-done, state/log correct, dry-run would-restart printed without writing.
+- Installed desktop user units: keeper-recover.timer at :2/5 (so it reads the fresh
+  keeper-health sample from :0/5), AccuracySec 30 s, Persistent=false;
+  keeper-recover.service Type=oneshot, SuccessExitStatus=1, TimeoutStartSec=2400
+  (default 90 s would kill the ~8-min restart mid-load). First pass: healthy, rc=0.
+- Room-on-keeper question (cluster agent asked whether to gate on room idle): NO room-idle
+  gate — a wedged keeper cannot finish the turn waiting on it, the turn is already lost to
+  the 420 s cap or the fallback, and the next retry/activation lands on a healthy keeper.
+- Also live: stream_timeout: 90 on cloud DeepSeek-Flash (c88f445, applied 06:42 UTC; backup
+  /var/tmp/litellm.config.yaml.pre-stream-timeout-0642; tracked copy synced, drift identical;
+  cloud+keeper smoke tests ok; room ran 7 clean activations on cloud 06:30-06:36 before the
+  restart, idle after). Cluster agent folded the APPLIED status into the notes (e7a15c6).
+- Next: keep the sync heartbeat + room supervision going; ping only on notable events.
+  Mid-step worker-death and head-death drills remain parked (need a keeper stop).

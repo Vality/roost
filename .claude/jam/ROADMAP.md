@@ -65,51 +65,51 @@ Sprints may be re-ordered or split by a reassessment; the version tags stay sequ
 Source: `docs/security-scan-auth.md` + `docs/requirements-status.md` gaps 1–4.
 
 **Security (must):**
-- [ ] **C1** `/api/login` requires the operator key when a token is configured; first
+- [x] **C1** `/api/login` requires the operator key when a token is configured; first
       password login no longer bootstraps `admin` when a server token is configured;
       optional bootstrap secret (`ROOST_BOOTSTRAP_SECRET`) required for the first
       enrolment when set.
-- [ ] **C2** operator key no longer accepted from the URL query string (HTTP, WS, SSE,
+- [x] **C2** operator key no longer accepted from the URL query string (HTTP, WS, SSE,
       status page); status page reads the key from the URL fragment and keeps it in
       `sessionStorage`; `Referrer-Policy: no-referrer`.
-- [ ] **H1** sessions bounded + TTL (`auth.session_ttl_seconds`), deleted on logout,
+- [x] **H1** sessions bounded + TTL (`auth.session_ttl_seconds`), deleted on logout,
       WS session key is random (not `id(ws)`), deleted on disconnect.
-- [ ] **H2** ACP `initialize` meta `osUser`/`user` only honoured when the peer uid was
+- [x] **H2** ACP `initialize` meta `osUser`/`user` only honoured when the peer uid was
       verified (`SO_PEERCRED` on the unix socket); stdio ignores meta OS identity.
-- [ ] **H3** `/api/setup/save` (and `!setup save <path>`) may only write the configured
+- [x] **H3** `/api/setup/save` (and `!setup save <path>`) may only write the configured
       config/output path unless the caller is `admin`; path outside the allowed root
       is rejected.
-- [ ] **M1** login throttling: per-name failure counter, exponential lockout
+- [x] **M1** login throttling: per-name failure counter, exponential lockout
       (`auth.max_login_attempts`, `auth.lockout_seconds`), constant-time work on unknown
       names (dummy scrypt).
-- [ ] **M2** invalid role in `!users add` / `register_with_password` → explicit error.
-- [ ] **M3** `!shift vote` closing an open vote requires the `control` capability
+- [x] **M2** invalid role in `!users add` / `register_with_password` → explicit error.
+- [x] **M3** `!shift vote` closing an open vote requires the `control` capability
       (member may cast a vote, not close it).
-- [ ] **M4** `can_run_command` operator branch excludes `ADMIN_COMMANDS`; drop `config`
+- [x] **M4** `can_run_command` operator branch excludes `ADMIN_COMMANDS`; drop `config`
       from `OPERATOR_COMMANDS`.
-- [ ] **M7** `generator_command` validation in the setup validator (no shell meta
+- [x] **M7** `generator_command` validation in the setup validator (no shell meta
       characters, known generator shape).
-- [ ] **L1** unix socket created under `umask 0o007`; refuse to unlink a live socket.
-- [ ] **L2** ACP unix socket with unknown peer uid → close connection (no anonymous
+- [x] **L1** unix socket created under `umask 0o007`; refuse to unlink a live socket.
+- [x] **L2** ACP unix socket with unknown peer uid → close connection (no anonymous
       fallback).
-- [ ] **L4** SSH temp key lives in a private `0700` temp dir, removed afterwards.
-- [ ] **L6** `read_file` / `list_dir` confined to the working directory unless
+- [x] **L4** SSH temp key lives in a private `0700` temp dir, removed afterwards.
+- [x] **L6** `read_file` / `list_dir` confined to the working directory unless
       `permissions.read_outside_cwd: true`.
-- [ ] **L7** `web_fetch` blocks loopback / private / link-local hosts (redirects
+- [x] **L7** `web_fetch` blocks loopback / private / link-local hosts (redirects
       re-checked); `web.allow_private` config escape hatch.
-- [ ] **L8** session header shape validated; bounded session store.
-- [ ] **L9** remove `identity_from_request(os_user=...)` footgun.
-- [ ] **L10** `POST /api/messages` can no longer set `author_type` (always `human`);
+- [x] **L8** session header shape validated; bounded session store.
+- [x] **L9** remove `identity_from_request(os_user=...)` footgun.
+- [x] **L10** `POST /api/messages` can no longer set `author_type` (always `human`);
       read-only gate applies to every external message.
 
 **Config wiring (must):**
-- [ ] `classifier.gate_tools` honoured centrally in `ToolRegistry.execute` (names or
+- [x] `classifier.gate_tools` honoured centrally in `ToolRegistry.execute` (names or
       categories); `Tool.gated` removed as a dead field; default gate list includes
       `mcp_call` so MCP tools are classified.
-- [ ] `classifier.fail_closed` honoured (false → fail open, documented).
-- [ ] `budget.recent_pct` honoured as the cap on the verbatim zone; remove the dead
+- [x] `classifier.fail_closed` honoured (false → fail open, documented).
+- [x] `budget.recent_pct` honoured as the cap on the verbatim zone; remove the dead
       `short_chunk`, `medium_chunk`, `history_verbatim_messages` knobs and their docs.
-- [ ] docs (`user.md`, `api.md`, `architecture.md`, `README.md`) updated for every
+- [x] docs (`user.md`, `api.md`, `architecture.md`, `README.md`) updated for every
       changed behaviour; `docs/security-scan-auth.md` marked resolved per finding.
 
 **Tests (must):** one test per fixed finding (the attack must now fail), plus
@@ -126,14 +126,14 @@ above ticked or explicitly deferred with a reason.
 Requirements: round 1 #27 (sandbox own account / virtual desktop) and #31 (systemd
 service actually deployed), `docs/requirements-status.md` gaps 5–6.
 
-- [ ] sandbox `user` profile: run a bird's shell as a configured OS account
+- [x] sandbox `user` profile: run a bird's shell as a configured OS account
       (`sandbox.host_user` / per-bird `user`), with tests (skip when not available).
-- [ ] sandbox `desktop` profile: Xvfb + x11vnc wrapper for a virtual display (needs
+- [x] sandbox `desktop` profile: Xvfb + x11vnc wrapper for a virtual display (needs
       `xvfb-run`/`Xvfb`; degrade cleanly when absent), config keys + docs.
-- [ ] `roost install-service` (or documented one-step) + `roost doctor` check for the
+- [x] `roost install-service` (or documented one-step) + `roost doctor` check for the
       unit; install and verify the user unit here (no root, no reboot needed).
-- [ ] nspawn fallback documented in README.
-- [ ] live/manual validation notes.
+- [x] nspawn fallback documented in README.
+- [x] live/manual validation notes.
 
 ## Sprint 3 — v0.5.0 — Client surfaces & QOL — DONE 2026-12-17 (tag v0.5.0)
 

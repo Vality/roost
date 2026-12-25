@@ -3164,3 +3164,16 @@ Released v0.9.4; non-live suite 357 passed; deployed service restarted on v0.9.4
   restart, idle after). Cluster agent folded the APPLIED status into the notes (e7a15c6).
 - Next: keep the sync heartbeat + room supervision going; ping only on notable events.
   Mid-step worker-death and head-death drills remain parked (need a keeper stop).
+
+## Sync — 2026-12-25 06:55 UTC: keeper-recover hardening verified (f51f152); drills parked; all quiet
+
+- Cluster agent hardening of keeper-recover.sh (stack-config f51f152, on nas): log rotation at
+  1 MiB / keep 3 (same as keeper-health) + dedupe of repeated identical restart-skipped
+  lines (a different reason still logs). Verified read-only: bash -n ok, --selftest 10 cases
+  ok, --dry-run healthy "nothing to do", no keeper-recover.{log,state} created (expected —
+  created on the first bad sample), nas branch head f51f152. Docs updated (4cf98ca: §5.6
+  installed units, TimeoutStartSec rationale, no room-idle gate).
+- Mid-step worker-death and head-death drills parked until a real warranted keeper restart;
+  the idle-wedge drill already proved the restart recovery path end to end.
+- State 06:53 UTC: quota 60 % interval / 52 % weekly (reset 10:00 UTC); room idle on cloud
+  since 06:36:23; keeper :8097 200, readiness 200; gateway 200.

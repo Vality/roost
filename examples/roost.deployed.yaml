@@ -1,0 +1,166 @@
+# Snapshot of the DEPLOYED Roost room config (2026-12-25, ~/.config/roost/roost.yaml).
+# Kept in git so a rebuilt host can reproduce the live room: cloud-first via the
+# LiteLLM gateway `local` provider (DeepSeek-Flash), direct-keeper `node` fallback
+# (192.168.0.67:8097), 60k prompt cap, 180 s nudge stagger, 90 s mention debounce,
+# 3-hop mention cap. No secrets here: `api_key: sk-local` is the keeper's dummy
+# key and `api_key_env: ROOST_API_KEY` reads the gateway key from the env file
+# (~/.config/roost/env, which holds ROOST_TOKEN and is NOT tracked).
+name: roost
+mission: A persistent, self-directed team of birds.
+default_provider: node
+default_model: primary
+providers:
+  node:
+    kind: openai
+    base_url: http://192.168.0.67:8097
+    api_key: sk-local
+    context_size: 32768
+    max_output_tokens: 1024
+    request_timeout: 600
+    extra_body:
+      chat_template_kwargs:
+        enable_thinking: false
+      temperature: 0.8
+      top_p: 0.95
+      repetition_penalty: 1.05
+      top_k: 20
+    context_auto: true
+    stream: true
+    loop_stop: true
+  local:
+    kind: openai
+    base_url: http://127.0.0.1:4000
+    api_key_env: ROOST_API_KEY
+    context_size: 524288
+    max_output_tokens: 1024
+    request_timeout: 300
+    context_auto: true
+    stream: true
+    loop_stop: true
+channels:
+- id: general
+  name: General
+  description: The main roost channel
+birds:
+- id: wren
+  name: Wren
+  role: builder
+  prompt: You are Wren, the builder of the roost. You turn discussions into working
+    artefacts.
+  channel: general
+  nudge:
+    interval: 3600
+  tools:
+  - say
+  - note
+  - notes_list
+  - remember
+  - recall
+  - summary
+  - search_log
+  - feed_read
+  - web_search
+  - web_fetch
+  - list_dir
+  - read_file
+  - write_file
+  - shell
+  - task_list
+  - task_show
+  - task_add
+  - task_update
+  - task_note
+  - yield
+  - set_intent
+  - skills_list
+  - skill_load
+- id: sparrow
+  name: Sparrow
+  role: scout
+  prompt: You are Sparrow, the scout of the roost. You search and report what you
+    learn.
+  channel: general
+  nudge:
+    interval: 3600
+  tools:
+  - say
+  - note
+  - notes_list
+  - remember
+  - recall
+  - summary
+  - search_log
+  - feed_read
+  - web_search
+  - web_fetch
+  - list_dir
+  - read_file
+  - write_file
+  - shell
+  - task_list
+  - task_show
+  - task_add
+  - task_update
+  - task_note
+  - yield
+  - set_intent
+  - skills_list
+  - skill_load
+- id: magpie
+  name: Magpie
+  role: critic
+  prompt: You are Magpie, the critic of the roost. You review and point out flaws.
+  channel: general
+  nudge:
+    interval: 3600
+  tools:
+  - say
+  - note
+  - notes_list
+  - remember
+  - recall
+  - summary
+  - search_log
+  - feed_read
+  - web_search
+  - web_fetch
+  - list_dir
+  - read_file
+  - write_file
+  - shell
+  - task_list
+  - task_show
+  - task_add
+  - task_update
+  - task_note
+  - yield
+  - set_intent
+  - skills_list
+  - skill_load
+sandbox:
+  profile: bwrap
+  workdir_root: /var/tmp/roost-sandbox
+classifier:
+  enabled: false
+run:
+  mode: timer
+  default_interval_seconds: 3600
+  activation_seconds: 900
+  turn_timeout_seconds: 420
+  max_turns_per_activation: 10
+  nudge_stagger_seconds: 180
+  mention_debounce_seconds: 90
+  mention_max_hops: 3
+server:
+  host: 127.0.0.1
+  port: 8788
+store_path: /home/vality/.local/share/roost/roost.db
+model_routes:
+  primary:
+    provider: local
+    model: DeepSeek-Flash
+    fallbacks:
+    - node//home/vality/models/DeepSeek-V4.1-Flash-1214-Uncensored-W4A16-mxfp4-engram
+budget:
+  prompt_budget_pct: 0.7
+  max_prompt_tokens: 60000

@@ -10,7 +10,7 @@ verify tests, respond to review; update this file's status column and add a date
 
 | # | Patch | Repo / target | Status |
 |---|-------|---------------|--------|
-| 1 | inverse-RoPE decode fix (`fuse_inv_rope = not on_gfx1250() and not on_rdna()` + `rocm_sparse_attn_decode` return guard) | vLLM (`vllm-project/vllm`), fork `/home/vality/src/vllm-fork` (on 192.168.0.67) | **not started** — next |
+| 1 | inverse-RoPE decode fix (`fuse_inv_rope = not on_gfx1250() and not on_rdna()` + `rocm_sparse_attn_decode` return guard) | vLLM (`vllm-project/vllm`), fork `/home/vality/src/vllm-fork` (on 192.168.0.67) | **SUBMITTED 2026-12-29**: PR #78650 (fork `Vality/vllm`, branch `fix/deepseek-v41-rocm-decode-inv-rope`, tip 5a3b5dde, base d3ae03f). DCO/Meta/Mergeable pass; no AMD CI yet. Comment posted linking overlap with older open PR #62197 (same return-value bug + V4 workaround) — may get folded into it. **Waiting: review / CI / decision.** Follow up on DCO, reviewer comments, or a maintainer asking to fold into #62197. |
 | 2 | sparse-attn indexer gating, generalised `on_gfx1151()` → capability predicate | vLLM | blocked by #1 |
 | 3 | MQA logits Triton kernels (SHUFFLE paged decode + dense prefill) | vLLM | blocked by #2 |
 | 4 | engram disk-offload — start as an issue/RFC referencing `Qwen4ExpPLEDiskOffloadEmbedding` | vLLM | blocked by #3 |

@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { roostTasksRpc } from "../shared/rpc";
-import { Btn, ErrorLine, Field, pill, Row, type RoostColors, type RoostStyles } from "./ui";
+import { Btn, Chip, ErrorLine, Field, Row, type RoostColors, type RoostStyles } from "./ui";
 
 const TASKS_KEY = ["roost", "tasks"] as const;
 
@@ -110,7 +110,12 @@ export function TasksTab(props: { c: RoostColors; styles: RoostStyles }) {
           <View key={t.id} style={styles.card}>
             <Row styles={styles}>
               <Text style={[styles.text, { fontWeight: "600" }]}>#{t.id} {t.title}</Text>
-              <Text style={[styles.muted, pill(statusColor(t.status, c))]}>{t.status}</Text>
+              <Chip
+                label={String(t.status)}
+                color={statusColor(t.status, c)}
+                ink={t.status === "todo" ? c.foregroundMuted : undefined}
+                styles={styles}
+              />
               {t.priority !== undefined ? <Text style={styles.muted}>p{t.priority}</Text> : null}
               {t.assignee ? <Text style={styles.muted}>@{t.assignee}</Text> : null}
             </Row>

@@ -17,8 +17,9 @@ It is a thin client over the Roost HTTP API — start `roost serve` first.
 | `shared/rpc.ts` | the RPC contracts (`roost.status`, `roost.feed`, `roost.say`, `roost.trigger`, `roost.control`, `roost.tasks`, `roost.shifts`, `roost.ssh`, `roost.blog`, `roost.setup`) |
 | `shared/settings.ts` | host settings schema |
 | `index.client.tsx` | registers the workspace panel and a Command Center entry |
-| `client/RoostPanel.tsx` | the panel shell (tabs) and the Room tab |
-| `client/ui.tsx` | shared styles, buttons, inputs and pills |
+| `client/RoostPanel.tsx` | the panel shell (Paseo-style segmented tabs) and the Room tab (chat-style feed + composer) |
+| `client/ui.tsx` | Paseo-matched tokens and controls: segmented tabs, buttons, labelled fields, chips, cards |
+| `client/WorkspacesTab.tsx` | workspaces list + the workspace setup assistant (Add / Edit / Remove) |
 | `client/TasksTab.tsx`, `ShiftsTab.tsx`, `SshTab.tsx`, `BlogTab.tsx`, `SetupTab.tsx` | the Round-2 tabs |
 
 ## Install
@@ -55,9 +56,10 @@ Roost error string (`Roost METHOD path -> HTTP status: body`) is surfaced in the
 
 ## Tabs
 
-- **Room** — birds, health, intent, live feed, composer, pause/resume/trigger (polled).
+- **Room** — birds, health, intent, live feed styled like Paseo's chat stream, Paseo-style composer, pause/resume/trigger (polled).
 - **Tasks** — task list with status pills, add-task row, status cycle (`todo -> in_progress -> done -> todo`), delete, per-task notes.
-- **Shifts** — current shift, shift list with Set, Next shift, vote panel (open, cast, close, tally).
+- **Workspaces** — workspace cards plus a setup assistant (Add / Edit / Remove) that writes the `workspaces:` entry to roost.yaml, prefilled from the Paseo workspace the panel is open on.
+- **Shifts** — current shift, guided "set the next shift" form (pick → confirm), Next shift, vote panel (open, cast, close, tally).
 - **SSH** — pending borrowing requests with Approve (one-off), Approve 1h, Deny; open windows; host list.
 - **Blog** — counts, pending entries with Approve / Reject / Add note, and a draft form.
 - **Setup** — setup steward status, Start interview, Say + reply, Save, Cancel.

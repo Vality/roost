@@ -2,7 +2,7 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Text, View } from "react-native";
 import { roostSshRpc } from "../shared/rpc";
-import { Btn, ErrorLine, pill, Row, type RoostColors, type RoostStyles } from "./ui";
+import { Btn, Chip, ErrorLine, Row, type RoostColors, type RoostStyles } from "./ui";
 
 const SSH_KEY = ["roost", "ssh"] as const;
 
@@ -60,9 +60,10 @@ export function SshTab(props: { c: RoostColors; styles: RoostStyles }) {
         <Text style={styles.sub}>SSH borrowing {s.enabled === false ? "(disabled)" : ""}</Text>
         {windows.length > 0 ? (
           windows.map(([host, secs]) => (
-            <Text key={host} style={styles.text}>
-              <Text style={[styles.muted, pill(c.statusSuccess)]}>{host}</Text> window open · {secs}s left
-            </Text>
+            <Row key={host} styles={styles}>
+              <Chip label={host} color={c.statusSuccess} styles={styles} />
+              <Text style={styles.text}>window open · {secs}s left</Text>
+            </Row>
           ))
         ) : (
           <Text style={styles.muted}>No open approval windows.</Text>
@@ -75,7 +76,7 @@ export function SshTab(props: { c: RoostColors; styles: RoostStyles }) {
         <View key={r.id} style={styles.card}>
           <Row styles={styles}>
             <Text style={[styles.text, { fontWeight: "600" }]}>#{r.id} {r.bird_id ?? "?"} → {r.host ?? "?"}</Text>
-            <Text style={[styles.muted, pill(c.statusWarning)]}>{r.status ?? "pending"}</Text>
+            <Chip label={String(r.status ?? "pending")} color={c.statusWarning} styles={styles} />
           </Row>
           <Text style={styles.text}>{r.command ?? ""}</Text>
           {r.reason ? <Text style={styles.muted}>reason: {r.reason}</Text> : null}
@@ -94,9 +95,12 @@ export function SshTab(props: { c: RoostColors; styles: RoostStyles }) {
         <View key={h.name ?? h.host ?? i} style={styles.card}>
           <Row styles={styles}>
             <Text style={[styles.text, { fontWeight: "600" }]}>{h.name ?? h.host ?? "(unnamed)"}</Text>
-            <Text style={[styles.muted, pill(h.has_key ? c.statusSuccess : c.surface2)]}>
-              {h.has_key ? "key" : "no key"}
-            </Text>
+            <Chip
+              label={h.has_key ? "key" : "no key"}
+              color={h.has_key ? c.statusSuccess : c.surface2}
+              ink={h.has_key ? undefined : c.foregroundMuted}
+              styles={styles}
+            />
           </Row>
           <Text style={styles.muted}>
             {h.user ? `${h.user}@` : ""}{h.host ?? "?"}{h.port ? `:${h.port}` : ""}

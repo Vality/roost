@@ -133,11 +133,29 @@ export const roostShiftsRpc = defineRpc({
   output: AnyResult,
 });
 
+/** One entry of the `workspaces:` list in roost.yaml (the fields the setup assistant edits). */
+export const WorkspaceEntrySchema = z.object({
+  id: z.string().regex(/^[A-Za-z0-9_-]+$/, "workspace id must be alphanumeric with - or _"),
+  root: z.string().min(1),
+  name: z.string().optional(),
+  description: z.string().optional(),
+  tools: z.array(z.string()).nullable().optional(),
+  permissions: z.record(z.string(), z.union([z.boolean(), z.string(), z.number()])).optional(),
+  sandbox_profile: z.string().nullable().optional(),
+  model: z.string().nullable().optional(),
+});
+export type WorkspaceEntry = z.infer<typeof WorkspaceEntrySchema>;
+
 export const roostWorkspacesRpc = defineRpc({
   name: "roost.workspaces",
   input: z.discriminatedUnion("action", [
     z.object({ action: z.literal("list") }),
     z.object({ action: z.literal("show"), id: z.string() }),
+    /** Add a workspace to roost.yaml (`workspaces:`), validating before writing. */
+    z.object({ action: z.literal("add"), workspace: WorkspaceEntrySchema }),
+    /** Replace the fields of an existing workspace in roost.yaml. */
+    z.object({ action: z.literal("update"), id: z.string(), workspace: WorkspaceEntrySchema }),
+    z.object({ action: z.literal("remove"), id: z.string() }),
   ]),
   output: AnyResult,
 });

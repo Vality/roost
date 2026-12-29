@@ -101,6 +101,9 @@ export default function contribute(server: PluginServerContext) {
   server.handle(roostWorkspacesRpc, async (input) => {
     const cfg = await config();
     if (input.action === "list") return { result: await roostApi.workspaces(cfg) };
+    if (input.action === "add") return { result: await roostApi.addWorkspace(cfg, input.workspace) };
+    if (input.action === "update") return { result: await roostApi.updateWorkspace(cfg, input.id, input.workspace) };
+    if (input.action === "remove") return { result: await roostApi.removeWorkspace(cfg, input.id) };
     return { result: await roostApi.workspace(cfg, input.id) };
   });
 

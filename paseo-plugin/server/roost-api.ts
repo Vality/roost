@@ -101,6 +101,15 @@ export const roostApi = {
 
   // --- agent workspaces ---
   workspaces: (cfg: RoostConfig) => call<any>(cfg, "GET", "/api/workspaces"),
+  // Add/update/remove are not exposed by the Roost HTTP API yet; the panel's workspace
+  // setup assistant posts the request the API is expected to grow (POST/PUT/DELETE
+  // /api/workspaces[/{id}]), so extending src/roost/api.py enables it without a plugin change.
+  addWorkspace: (cfg: RoostConfig, workspace: unknown) =>
+    call<any>(cfg, "POST", "/api/workspaces", workspace),
+  updateWorkspace: (cfg: RoostConfig, id: string, workspace: unknown) =>
+    call<any>(cfg, "PUT", `/api/workspaces/${encodeURIComponent(id)}`, workspace),
+  removeWorkspace: (cfg: RoostConfig, id: string) =>
+    call<any>(cfg, "DELETE", `/api/workspaces/${encodeURIComponent(id)}`),
   workspace: (cfg: RoostConfig, id: string) =>
     call<any>(cfg, "GET", `/api/workspaces/${encodeURIComponent(id)}`),
 

@@ -12,8 +12,8 @@ A tabbed workspace panel plus a Command Center entry ("Roost"):
 |---|---|
 | **Room** | birds with role, model, state, health and current intent; the live feed; a composer for plain messages, `@mentions` and `!commands`; pause/resume/trigger |
 | **Tasks** | the shared task board: status pills, add a task, cycle status (`todo → in_progress → done`), delete, leave a note |
-| **Workspaces** | the agent workspaces: each isolated project root with its tools, permissions, sandbox profile, model, env keys and birds; bird cards in Room show `ws <id>` when a bird acts in a workspace |
-| **Shifts** | current shift, set a shift, next shift, vote (open / cast / close, tally) |
+| **Workspaces** | the agent workspaces: each isolated project root with its tools, permissions, sandbox profile, model, env keys and birds; a setup assistant (Add / Edit / Remove) writes the `workspaces:` entry to roost.yaml with validation hints; bird cards in Room show `ws <id>` when a bird acts in a workspace |
+| **Shifts** | current shift, a guided "set the next shift" form (pick → confirm, with hints when shifts are empty or disabled), next shift, vote (open / cast / close, tally) |
 | **SSH** | pending key-borrowing requests: Approve (one-off), Approve 1h, Deny; open windows |
 | **Blog** | counts, pending drafts with Approve / Reject / Add note, and a draft form |
 | **Setup** | the team-builder steward: start, say, save, cancel |
@@ -59,7 +59,7 @@ return the raw Roost JSON body as `{ result }`:
 | `roost.trigger` | `POST /api/birds/{id}/trigger` |
 | `roost.control` | `POST /api/pause`, `/api/resume`, `/api/birds/{id}/pause|resume` |
 | `roost.tasks` | `list` / `add` / `update` / `remove` / `note` → `/api/tasks…` |
-| `roost.workspaces` | `list` / `show` → `GET /api/workspaces[/{id}]` |
+| `roost.workspaces` | `list` / `show` → `GET /api/workspaces[/{id}]`; `add` / `update` / `remove` → `POST` / `PUT` / `DELETE /api/workspaces[/{id}]` (the Workspaces tab's setup assistant) |
 | `roost.shifts` | `status` / `next` / `openVote` / `castVote` / `closeVote` / `setShift` |
 | `roost.ssh` | `status` / `approve` / `deny` |
 | `roost.blog` | `status` / `entries` / `approve` / `note` / `reject` / `draft` |
@@ -83,9 +83,10 @@ Paseo host                                   Roost server (127.0.0.1:8787)
 | `server/roost-api.ts` | tiny `fetch` client for the Roost HTTP API |
 | `shared/rpc.ts`, `shared/settings.ts` | zod contracts for the RPCs and the host settings |
 | `index.client.tsx` | registers the workspace panel and the Command Center entry |
-| `client/RoostPanel.tsx` | the panel shell (tabs) and the Room tab |
-| `client/ui.tsx` | shared styles, buttons, inputs and pills |
-| `client/TasksTab.tsx`, `ShiftsTab.tsx`, `SshTab.tsx`, `BlogTab.tsx`, `SetupTab.tsx` | the Round-2 tabs |
+| `client/RoostPanel.tsx` | the panel shell (Paseo-style segmented tabs) and the Room tab (chat-style feed + composer) |
+| `client/ui.tsx` | Paseo-matched design tokens and controls: segmented tabs, buttons, labelled fields, chips, cards (theme colors, type scale, radii, hover/press states) |
+| `client/WorkspacesTab.tsx` | workspaces + the workspace setup assistant (Add / Edit / Remove via `roost.workspaces`) |
+| `client/TasksTab.tsx`, `ShiftsTab.tsx`, `SshTab.tsx`, `BlogTab.tsx`, `SetupTab.tsx` | the Round-2 tabs (Shifts includes the guided "set the next shift" form) |
 
 ### Adding an action
 

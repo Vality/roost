@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { roostBlogRpc } from "../shared/rpc";
-import { Btn, ErrorLine, Field, pill, Row, type RoostColors, type RoostStyles } from "./ui";
+import { Btn, Chip, ErrorLine, Field, Row, type RoostColors, type RoostStyles } from "./ui";
 
 const BLOG_KEY = ["roost", "blog"] as const;
 const ENTRIES_KEY = ["roost", "blog", "entries"] as const;
@@ -90,7 +90,7 @@ export function BlogTab(props: { c: RoostColors; styles: RoostStyles }) {
         <Text style={styles.sub}>Blog {s.enabled === false ? "(disabled)" : ""}</Text>
         <Row styles={styles}>
           {Object.entries(counts).map(([k, n]) => (
-            <Text key={k} style={[styles.muted, pill(c.surface2)]}>{k} {n}</Text>
+            <Chip key={k} label={`${k} ${n}`} color={c.surface2} ink={c.foregroundMuted} styles={styles} />
           ))}
         </Row>
         <Text style={styles.muted}>
@@ -107,7 +107,7 @@ export function BlogTab(props: { c: RoostColors; styles: RoostStyles }) {
           <View key={e.id} style={styles.card}>
             <Row styles={styles}>
               <Text style={[styles.text, { fontWeight: "600" }]}>{e.title}</Text>
-              {e.status ? <Text style={[styles.muted, pill(c.statusWarning)]}>{e.status}</Text> : null}
+              {e.status ? <Chip label={String(e.status)} color={c.statusWarning} styles={styles} /> : null}
             </Row>
             <Text style={styles.muted}>
               by {e.author_id ?? "?"}{e.created_at ? ` · ${e.created_at}` : ""}

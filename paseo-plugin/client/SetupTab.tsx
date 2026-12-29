@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { roostSetupRpc } from "../shared/rpc";
-import { Btn, ErrorLine, Field, pill, Row, type RoostColors, type RoostStyles } from "./ui";
+import { Btn, Chip, ErrorLine, Field, Row, type RoostColors, type RoostStyles } from "./ui";
 
 const SETUP_KEY = ["roost", "setup"] as const;
 
@@ -55,10 +55,13 @@ export function SetupTab(props: { c: RoostColors; styles: RoostStyles }) {
       <View style={styles.card}>
         <Row styles={styles}>
           <Text style={styles.sub}>Setup steward</Text>
-          <Text style={[styles.muted, pill(s.active ? c.statusSuccess : c.surface2)]}>
-            {s.active ? "interview active" : "idle"}
-          </Text>
-          {s.enabled === false ? <Text style={[styles.muted, pill(c.statusDanger)]}>disabled</Text> : null}
+          <Chip
+            label={s.active ? "interview active" : "idle"}
+            color={s.active ? c.statusSuccess : c.surface2}
+            ink={s.active ? undefined : c.foregroundMuted}
+            styles={styles}
+          />
+          {s.enabled === false ? <Chip label="disabled" color={c.statusDanger} styles={styles} /> : null}
         </Row>
         <Text style={styles.text}>{s.summary ?? "…"}</Text>
         <Row styles={styles}>

@@ -15,8 +15,8 @@ function RoostSidebarItem({ currentScreen, openScreen }: PluginSidebarItemProps)
   );
 }
 
-function RoostScreen({ theme }: PluginScreenProps) {
-  return <RoostPanel theme={theme} />;
+function RoostScreen({ theme, params }: PluginScreenProps) {
+  return <RoostPanel theme={theme} params={params} />;
 }
 
 export default function contribute(client: PluginClientContext) {

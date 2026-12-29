@@ -19,6 +19,7 @@ It is a thin client over the Roost HTTP API — start `roost serve` first.
 | `index.client.tsx` | registers the workspace panel and a Command Center entry |
 | `client/RoostPanel.tsx` | the panel shell (Paseo-style segmented tabs) and the Room tab (chat-style feed + composer) |
 | `client/ui.tsx` | Paseo-matched tokens and controls: segmented tabs, buttons, labelled fields, chips, cards |
+| `client/drafts.ts` | persisted input drafts (memory + guarded localStorage) |
 | `client/WorkspacesTab.tsx` | workspaces list + the workspace setup assistant (Add / Edit / Remove) |
 | `client/TasksTab.tsx`, `ShiftsTab.tsx`, `SshTab.tsx`, `BlogTab.tsx`, `SetupTab.tsx` | the Round-2 tabs |
 
@@ -56,8 +57,8 @@ Roost error string (`Roost METHOD path -> HTTP status: body`) is surfaced in the
 
 ## Tabs
 
-- **Room** — birds, health, intent, live feed styled like Paseo's chat stream, Paseo-style composer, pause/resume/trigger (polled).
-- **Tasks** — task list with status pills, add-task row, status cycle (`todo -> in_progress -> done -> todo`), delete, per-task notes.
+- **Room** — birds, health, intent, live feed (oldest → newest) styled like Paseo's chat stream, Paseo-style composer pinned at the bottom with a persisted draft, pause/resume/trigger (polled).
+- **Tasks** — open tasks by default with a "Show done (N)" toggle (done/cancelled sorted newest first), a search box over all tasks (title, description, notes), status pills, add-task row (persisted draft), status cycle (`todo -> in_progress -> done -> todo`), delete, per-task notes (persisted drafts).
 - **Workspaces** — workspace cards plus a setup assistant (Add / Edit / Remove) that writes the `workspaces:` entry to roost.yaml, prefilled from the Paseo workspace the panel is open on.
 - **Shifts** — current shift, guided "set the next shift" form (pick → confirm), Next shift, vote panel (open, cast, close, tally).
 - **SSH** — pending borrowing requests with Approve (one-off), Approve 1h, Deny; open windows; host list.

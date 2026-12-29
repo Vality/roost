@@ -226,6 +226,28 @@ export function useRoostStyles(c: RoostColors) {
         lineHeight: TYPE.contentLine,
       },
       composerToolbar: { flexDirection: "row" as const, alignItems: "center" as const, justifyContent: "space-between" as const, gap: SPACE[2] },
+      /** The pinned composer bar under the Room's scrolling feed: hairline top, surface0, 16px gutter. */
+      composerDock: {
+        paddingHorizontal: SPACE[4],
+        paddingTop: SPACE[2],
+        paddingBottom: SPACE[3],
+        gap: SPACE[1],
+        borderTopWidth: 1,
+        borderTopColor: c.border,
+        backgroundColor: c.surface0,
+      },
+      /** The Room's scrolling body: same gutter as `body`, a smaller bottom inset (the dock sits below). */
+      roomBody: { paddingHorizontal: SPACE[4], paddingTop: SPACE[3], paddingBottom: SPACE[4], gap: SPACE[3] },
+      /** A small section heading over a group of cards ("Done & cancelled · N"). */
+      sectionLabel: { color: c.foregroundMuted, fontSize: TYPE.small, lineHeight: 17 },
+      /** A horizontal control row that keeps its trailing button on the right. */
+      summaryRow: {
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        flexWrap: "wrap" as const,
+        gap: SPACE[2],
+        minHeight: 28,
+      },
       /** Settings-style row: label + control on one line, hint/error below (host SettingsRow pattern). */
       field: { gap: SPACE[1] },
       fieldLabel: { color: c.foreground, fontSize: TYPE.body, fontWeight: "500" as const },

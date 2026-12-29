@@ -10,8 +10,8 @@ A tabbed workspace panel plus a Command Center entry ("Roost"):
 
 | Tab | What you can do |
 |---|---|
-| **Room** | birds with role, model, state, health and current intent; the live feed; a composer for plain messages, `@mentions` and `!commands`; pause/resume/trigger |
-| **Tasks** | the shared task board: status pills, add a task, cycle status (`todo → in_progress → done`), delete, leave a note |
+| **Room** | birds with role, model, state, health and current intent; the live feed oldest → newest; a composer pinned at the bottom for plain messages, `@mentions` and `!commands` (the half-typed draft survives tab switches and plugin reloads); pause/resume/trigger |
+| **Tasks** | the shared task board: open tasks by default with a "Show done (N)" toggle for done/cancelled ones, a search box across all tasks (title, description, notes), status pills, add a task (title kept as a draft), cycle status (`todo → in_progress → done`), delete, leave a note |
 | **Workspaces** | the agent workspaces: each isolated project root with its tools, permissions, sandbox profile, model, env keys and birds; a setup assistant (Add / Edit / Remove) writes the `workspaces:` entry to roost.yaml with validation hints; bird cards in Room show `ws <id>` when a bird acts in a workspace |
 | **Shifts** | current shift, a guided "set the next shift" form (pick → confirm, with hints when shifts are empty or disabled), next shift, vote (open / cast / close, tally) |
 | **SSH** | pending key-borrowing requests: Approve (one-off), Approve 1h, Deny; open windows |
@@ -85,6 +85,7 @@ Paseo host                                   Roost server (127.0.0.1:8787)
 | `index.client.tsx` | registers the workspace panel and the Command Center entry |
 | `client/RoostPanel.tsx` | the panel shell (Paseo-style segmented tabs) and the Room tab (chat-style feed + composer) |
 | `client/ui.tsx` | Paseo-matched design tokens and controls: segmented tabs, buttons, labelled fields, chips, cards (theme colors, type scale, radii, hover/press states) |
+| `client/drafts.ts` | persisted input drafts (memory + guarded localStorage) so tab switches and plugin reloads keep what was typed |
 | `client/WorkspacesTab.tsx` | workspaces + the workspace setup assistant (Add / Edit / Remove via `roost.workspaces`) |
 | `client/TasksTab.tsx`, `ShiftsTab.tsx`, `SshTab.tsx`, `BlogTab.tsx`, `SetupTab.tsx` | the Round-2 tabs (Shifts includes the guided "set the next shift" form) |
 

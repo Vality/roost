@@ -206,6 +206,46 @@ async def test_workspace_command_and_api(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_workspace_api_add_update_remove(tmp_path):
+    """POST/PUT/DELETE /api/workspaces edit roost.yaml (validated), apply live, and refuse duplicates."""
+    from roost.api import create_app
+    cfg_path = tmp_path / "roost.yaml"
+    cfg_path.write_text("name: roost\nstore_path: ':memory:'\nchannels:\n  - id: general\n")
+    r = make_roost()
+    r.cfg.server.token = "k"
+    r.setup.config_path = str(cfg_path)
+    app = create_app(r, manage_lifecycle=False)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                 base_url="http://t") as c:
+        h = {"Authorization": "Bearer k"}
+        root = str(tmp_path / "proj")
+        body = {"id": "proj", "root": root, "tools": ["read_file"], "permissions": {"write_outside_cwd": False}}
+        out = await c.post("/api/workspaces", json=body, headers=h)
+        assert out.status_code == 200, out.text
+        assert [w["id"] for w in out.json()["workspaces"]] == ["proj"]
+        # live config and the YAML file agree
+        assert r.cfg.workspace("proj") is not None
+        import yaml
+        ws = yaml.safe_load(cfg_path.read_text())["workspaces"]
+        assert ws[0]["root"] == root and ws[0]["permissions"] == {"write_outside_cwd": False}
+        # duplicate id -> 409, bad id -> 422
+        dup = await c.post("/api/workspaces", json=body, headers=h)
+        assert dup.status_code == 409
+        bad = await c.post("/api/workspaces", json={"id": "bad id!", "root": root}, headers=h)
+        assert bad.status_code == 422
+        # update replaces the entry in place
+        upd = await c.put("/api/workspaces/proj", json={**body, "name": "Project", "model": "local/small"}, headers=h)
+        assert upd.status_code == 200, upd.text
+        assert r.cfg.workspace("proj").name == "Project" and r.cfg.workspace("proj").model == "local/small"
+        assert (await c.put("/api/workspaces/ghost", json=body, headers=h)).status_code == 404
+        # remove
+        gone = await c.delete("/api/workspaces/proj", headers=h)
+        assert gone.status_code == 200 and gone.json()["workspaces"] == []
+        assert r.cfg.workspaces == []
+        assert (await c.delete("/api/workspaces/proj", headers=h)).status_code == 404
+
+
+@pytest.mark.asyncio
 async def test_workspace_cli_add_list_remove(tmp_path):
     from roost.cli import main as cli_main
     cfg_path = tmp_path / "roost.yaml"

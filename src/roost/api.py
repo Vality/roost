@@ -6,6 +6,7 @@ import asyncio
 import html as _html
 import json
 import logging
+from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
@@ -98,6 +99,20 @@ class CommandIn(BaseModel):
 class TriggerIn(BaseModel):
     text: str | None = None
     reason: str = "command"
+
+
+class WorkspaceIn(BaseModel):
+    """One `workspaces:` entry, as accepted by POST/PUT /api/workspaces (mirrors `roost workspace add`)."""
+
+    id: str
+    root: str
+    name: str | None = None
+    description: str = ""
+    tools: list[str] | None = None
+    permissions: dict[str, Any] = {}
+    sandbox_profile: str | None = None
+    env: dict[str, str] = {}
+    model: str | None = None
 
 
 class MissionIn(BaseModel):
@@ -808,6 +823,90 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
         if not info:
             raise HTTPException(404, f"no workspace {workspace_id!r}")
         return info
+
+    def _workspace_entry(body: WorkspaceIn) -> dict[str, Any]:
+        """The YAML form of one workspace: optional keys omitted so defaults stay visible in roost.yaml."""
+        entry: dict[str, Any] = {"id": body.id, "root": body.root}
+        if body.name:
+            entry["name"] = body.name
+        if body.description:
+            entry["description"] = body.description
+        if body.tools is not None:
+            entry["tools"] = list(body.tools)
+        if body.permissions:
+            entry["permissions"] = dict(body.permissions)
+        if body.sandbox_profile:
+            entry["sandbox_profile"] = body.sandbox_profile
+        if body.env:
+            entry["env"] = dict(body.env)
+        if body.model:
+            entry["model"] = body.model
+        return entry
+
+    def _write_workspaces(mutate: Any) -> dict[str, Any]:
+        """Edit the `workspaces:` list in roost.yaml, validate before writing, apply live.
+
+        `mutate(entries)` returns the new list (or raises HTTPException). The file is backed
+        up by save_config_dict; the in-memory config gets the same validated entries so the
+        change applies without a restart.
+        """
+        import yaml
+
+        from .config import config_from_dict
+        from .setup import save_config_dict
+
+        cfg_path = Path(getattr(roost.setup, "config_path", "roost.yaml") or "roost.yaml").expanduser()
+        if not cfg_path.exists():
+            raise HTTPException(409, f"config file not found: {cfg_path}")
+        try:
+            data = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
+        except Exception as exc:
+            raise HTTPException(500, f"cannot read {cfg_path}: {exc}") from exc
+        entries = mutate(list(data.get("workspaces") or []))
+        if entries is None:
+            return {"ok": True, "workspaces": roost.list_workspaces()}
+        data["workspaces"] = entries
+        try:
+            new_cfg = config_from_dict(data, base_dir=cfg_path.parent)
+        except Exception as exc:
+            raise HTTPException(422, f"invalid workspace config: {exc}") from exc
+        save_config_dict(data, cfg_path)
+        roost.cfg.workspaces = new_cfg.workspaces
+        return {"ok": True, "workspaces": roost.list_workspaces()}
+
+    @app.post("/api/workspaces", dependencies=[Depends(need("control"))])
+    async def add_workspace(body: WorkspaceIn) -> dict[str, Any]:
+        entry = _workspace_entry(body)
+
+        def _add(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            if any(str(w.get("id")) == body.id for w in entries):
+                raise HTTPException(409, f"workspace {body.id!r} already exists")
+            return entries + [entry]
+
+        return _write_workspaces(_add)
+
+    @app.put("/api/workspaces/{workspace_id}", dependencies=[Depends(need("control"))])
+    async def update_workspace(workspace_id: str, body: WorkspaceIn) -> dict[str, Any]:
+        entry = _workspace_entry(WorkspaceIn(**{**body.model_dump(), "id": workspace_id}))
+
+        def _replace(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            for i, w in enumerate(entries):
+                if str(w.get("id")) == workspace_id:
+                    entries[i] = entry
+                    return entries
+            raise HTTPException(404, f"no workspace {workspace_id!r}")
+
+        return _write_workspaces(_replace)
+
+    @app.delete("/api/workspaces/{workspace_id}", dependencies=[Depends(need("control"))])
+    async def remove_workspace(workspace_id: str) -> dict[str, Any]:
+        def _drop(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            kept = [w for w in entries if str(w.get("id")) != workspace_id]
+            if len(kept) == len(entries):
+                raise HTTPException(404, f"no workspace {workspace_id!r}")
+            return kept
+
+        return _write_workspaces(_drop)
 
     # --- summaries ---------------------------------------------------------------------
 

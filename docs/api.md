@@ -95,6 +95,9 @@ mcp, tools`.
 | GET | `/api/channels` | branches (id, name, cwd, description, workspace) |
 | GET | `/api/workspaces` | `{"workspaces": [workspace info]}` — id, name, root, description, tools, permissions, sandbox_profile, model, env (key names only), birds |
 | GET | `/api/workspaces/{id}` | one workspace; 404 if unknown |
+| POST | `/api/workspaces` | add one (operator+): body `{"id", "root", "name"?, "description"?, "tools"?, "permissions"?, "sandbox_profile"?, "env"?, "model"?}` — validated, written to `workspaces:` in roost.yaml, applied live; 409 on a duplicate id, 422 on an invalid entry |
+| PUT | `/api/workspaces/{id}` | replace that workspace's entry (same body; 404 if unknown) |
+| DELETE | `/api/workspaces/{id}` | remove the workspace from roost.yaml (404 if unknown) |
 | POST | `/api/pause` / `/api/resume` | pause / resume all birds |
 
 ## Summaries, memory, classifier

@@ -18,8 +18,8 @@ const FEED_KEY = ["roost", "feed"] as const;
 const TABS = ["Room", "Tasks", "Workspaces", "Shifts", "SSH", "Blog", "Setup"] as const;
 type Tab = (typeof TABS)[number];
 
-/** The Roost workspace panel: a shell around the Room, Tasks, Shifts, SSH, Blog and Setup tabs. */
-export function RoostPanel({ theme }: PluginWorkspacePanelProps) {
+/** The Roost panel: a shell around the Room, Tasks, Shifts, SSH, Blog and Setup tabs. */
+export function RoostPanel({ theme }: Pick<PluginWorkspacePanelProps, "theme">) {
   const c = theme.colors;
   const styles = useRoostStyles(c);
   const [tab, setTab] = useState<Tab>("Room");

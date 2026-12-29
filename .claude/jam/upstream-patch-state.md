@@ -1,0 +1,29 @@
+# Upstream patch submission state
+
+Heartbeat `upstream-patch-submission` (id 5f2b9c4a, every 3h at :00) drives this.
+
+Rule: submit ONE patch at a time; wait for it to be accepted (or closed/rejected — then
+record why and move on) before submitting the next. Each step: prepare the PR, submit,
+verify tests, respond to review; update this file's status column and add a dated line.
+
+## Queue (order fixed by the upstream assessment)
+
+| # | Patch | Repo / target | Status |
+|---|-------|---------------|--------|
+| 1 | inverse-RoPE decode fix (`fuse_inv_rope = not on_gfx1250() and not on_rdna()` + `rocm_sparse_attn_decode` return guard) | vLLM (`vllm-project/vllm`), fork `/home/vality/src/vllm-fork` (on 192.168.0.67) | **not started** — next |
+| 2 | sparse-attn indexer gating, generalised `on_gfx1151()` → capability predicate | vLLM | blocked by #1 |
+| 3 | MQA logits Triton kernels (SHUFFLE paged decode + dense prefill) | vLLM | blocked by #2 |
+| 4 | engram disk-offload — start as an issue/RFC referencing `Qwen4ExpPLEDiskOffloadEmbedding` | vLLM | blocked by #3 |
+| 5 | IB device naming (`tbv_link_identity`) — split from `path.c` edit, drop scratch files | `hellas-ai/thunderbolt-ibverbs` | parallel (different repo, no coupling) |
+| — | Inkling2 gfx1151 gate / shared-expert replication | vLLM | issue-only, low priority |
+
+## Notes for the next run
+
+- vLLM fork commit series: `/home/vality/src/vllm-fork` branch `feature/gfx1151-cluster`
+  on top of upstream `d3ae03f` (PR #71766); the fixes are already commits there —
+  clean/split them, do not write fresh patches. Node access: `ssh 192.168.0.67`.
+- One PR per fix, branched from `d3ae03f`; drop `Co-Authored-By: Claude Code` / local
+  patch comments; stack order invrope → indexer → logits; run the repo's pr-checklist.
+- gh is authenticated (account Vality). Fork the target repo under Vality if needed.
+- #5 lives in `/var/tmp/thunderbolt-ibverbs` on .67 (`kernel/ibdev.c`, base 96e0725).
+- Track PR URL, review state, CI state here so a fresh session can pick up.

@@ -1,8 +1,11 @@
 # Credits
 
-Roost is MIT-licensed (see `LICENSE`). It is written from scratch, but it
-**stands on the conventions, protocols and libraries of the open-source agent
-ecosystem**, and it credits them here.
+Roost is licensed under the **GNU Affero General Public License v3.0 or later**
+(AGPL-3.0-or-later, see `LICENSE`, © 2026 Vality). It is written from scratch and
+puts the source of any modified version served over a network at the disposal of
+its users (AGPL §13). It stands on the conventions, protocols and libraries of
+the open-source agent ecosystem, and it credits them here. All dependencies are
+AGPL-3.0-compatible (see the table below).
 
 ## Protocols and conventions followed
 

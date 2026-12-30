@@ -7,7 +7,7 @@ explaining that choice. This is that note.
 
 ## Decision
 
-**Roost is written from scratch** (MIT), reusing protocols, conventions and
+**Roost is written from scratch** (AGPL-3.0-or-later), reusing protocols, conventions and
 libraries rather than vendoring or forking a harness body. No source code from
 opencode or another harness is copied in; the patterns that are shared are the
 common ones of the agent ecosystem (a tool-call loop, a system-prompt layout,
@@ -48,7 +48,7 @@ memory-decay and tiered-compression designs.
 3. **License and maintenance.** opencode is MIT, so it was permitted; but a fork
    would tie Roost to a fast-moving upstream, and the divergence would be large
    enough that upstream fixes would rarely apply. A clean implementation with an
-   explicit credits file keeps the licence story simple (MIT across the tree,
+   explicit credits file keeps the licence story simple (AGPL-3.0 across the tree,
    plus the clearly attributed Apache-2.0/MIT SDKs).
 4. **Conventions matter more than body.** The brief's real intent — "respect
    skills and other common conventions of those ecosystems where reasonable" — is

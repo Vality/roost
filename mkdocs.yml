@@ -19,7 +19,7 @@ site_url: https://vality.github.io/roost/
 repo_url: https://github.com/Vality/roost
 repo_name: Vality/roost
 edit_uri: edit/main/docs/
-copyright: MIT licensed · <a href="https://github.com/Vality/roost/blob/main/CREDITS.md">credits</a>
+copyright: AGPL-3.0 licensed · <a href="https://github.com/Vality/roost/blob/main/CREDITS.md">credits</a>
 
 theme:
   name: material

@@ -107,4 +107,4 @@ for 1.0.
 
 ## Licence
 
-MIT. See [Credits & licence](credits.md) and the repository's `LICENSE`.
+**GNU AGPL-3.0** (or later). See [Credits & licence](credits.md) and the repository's `LICENSE`.

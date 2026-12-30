@@ -66,7 +66,7 @@ done / 4 partial / 1 missing; v0.3.0 closed the hardening partials, v0.4.0 sandb
 | 38 | Local context second part; tiered compression buckets aging out | DONE | verbatim/short/medium/long/ancient buckets; `test_e002.py:147,158,187` |
 | 39 | Multiple channels; per-channel cwd; skills per-agent or all | DONE | `ChannelConfigModel.cwd`; `ToolContext.cwd`; per-bird skills allowlist |
 | 40 | Docs: user + technical | DONE | `docs/user.md`, `architecture.md`, `api.md`, `acp.md`, `deploy.md`, `live-validation.md` |
-| 41 | Reuse/credit properly | DONE | `CREDITS.md`, `LICENSE` MIT; credit test |
+| 41 | Reuse/credit properly | DONE | `CREDITS.md`, `LICENSE` AGPL-3.0; credit test |
 | 42 | Per-agent capabilities + permissions in config | DONE | `tools`/`skills`/`mcp`/`permissions` in `BirdConfigModel`; enforced |
 | 43 | Anti-degeneration | DONE | `health.py` score + cooldown; tested |
 | 44 | Per-agent permissions per tool category | DONE (v0.3.0) | `permissions` is now honoured per `Tool.category` centrally in `ToolRegistry.execute` (`tools.py`), plus legacy `shell`/`write` keys; `classifier.gate_tools` is wired and `mcp_call` gated; `Tool.gated` removed |

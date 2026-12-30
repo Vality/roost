@@ -1,0 +1,215 @@
+"""Task-board projects: store migration, core, tools, API endpoints and the status page filter."""
+
+from __future__ import annotations
+
+import httpx
+import pytest
+
+from roost.api import STATUS_PAGE, create_app
+from roost.config import ClassifierConfig, default_config
+from roost.core import Roost
+from roost.models import ModelTurn, Task
+from roost.providers import FakeProvider
+from roost.store import Store
+from roost.tools import ToolContext
+
+
+def make_roost():
+    cfg = default_config()
+    cfg.store_path = ":memory:"
+    cfg.classifier = ClassifierConfig(enabled=False)
+    cfg.run.default_interval_seconds = 3600
+    for b in cfg.birds:
+        b.nudge = {}
+    fake = FakeProvider(default=lambda req: ModelTurn(text="ok"))
+    return Roost(cfg, fake=fake)
+
+
+# --- store -------------------------------------------------------------------------------
+
+
+def test_store_project_crud_and_task_membership():
+    s = Store()
+    # default project is implicit and always present
+    assert [p.id for p in s.list_projects()] == ["general"]
+    t_default = s.add_task(Task(title="no project given"))
+    assert t_default.project == "general"
+    s.add_project(__import__("roost.models", fromlist=["Project"]).Project(id="roost", name="Roost"))
+    t = s.add_task(Task(title="Roost task", project="roost"))
+    assert s.get_task(t.id).project == "roost"
+    assert [x.id for x in s.list_tasks(project="roost")] == [t.id]
+    assert [x.id for x in s.list_tasks(project="general")] == [t_default.id]
+    assert len(s.list_tasks(project="all")) == 2
+    assert s.task_counts_by_project()["roost"] == {"tasks": 1, "open": 1}
+    # moving a task between projects works and the counts follow
+    s.update_task(t.id, project="general")
+    assert s.get_task(t.id).project == "general"
+    assert s.task_counts_by_project().get("roost", {"tasks": 0})["tasks"] == 0
+    # deleting a project returns its tasks to the default project
+    s.update_task(t.id, project="roost")
+    assert s.delete_project("roost") is True
+    assert s.get_task(t.id).project == "general"
+    assert s.get_project("roost") is None
+    assert s.delete_project("roost") is False
+    s.close()
+
+
+def test_old_store_is_migrated_with_default_project(tmp_path):
+    """A schema-2 database (tasks without a project column) upgrades to v3, old tasks → general."""
+    import sqlite3
+
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        """
+        CREATE TABLE tasks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'todo',
+            priority INTEGER NOT NULL DEFAULT 2, channel TEXT NOT NULL DEFAULT 'general',
+            assignee TEXT, created_by TEXT NOT NULL DEFAULT 'operator',
+            created_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '',
+            done_at TEXT, due_at TEXT, labels TEXT NOT NULL DEFAULT '[]');
+        INSERT INTO tasks(title, created_at, updated_at) VALUES('legacy task', '2026-01-01', '2026-01-01');
+        CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT);
+        INSERT INTO kv(key, value) VALUES('schema_version', '2');
+        """
+    )
+    conn.commit()
+    conn.close()
+    s = Store(path)
+    assert s.schema_version() == 3
+    assert "tasks.project" in s.migrated_columns
+    old = s.list_tasks()[0]
+    assert old.title == "legacy task" and old.project == "general"
+    assert [p.id for p in s.list_projects()] == ["general"]
+    s.close()
+
+
+# --- core + tools ------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_core_projects_and_task_tools():
+    r = make_roost()
+    # add a project (name is used as the id when no id is given); ids are slugified
+    p = await r.add_project("Roost Dev", name="Roost dev", description="the web app")
+    assert p.id == "roost-dev"
+    assert "roost-dev" in [x["id"] for x in r.list_projects()]
+    assert r.project_info("roost-dev")["tasks"] == 0
+    with pytest.raises(ValueError):
+        await r.add_project("roost-dev")  # duplicate
+    with pytest.raises(ValueError):
+        await r.add_project("x", status="bogus")
+
+    # tools: a bird adds a task into a project by id or by display name
+    ctx = ToolContext(store=r.store, cfg=r.cfg, bird_id="wren", channel="general", roost=r)
+    res = await r.tools.execute("task_add", {"title": "Build the web app", "project": "Roost dev"}, ctx)
+    assert res.ok
+    t1 = r.store.get_task(res.data["task_id"])
+    assert t1.project == "roost-dev"
+    res = await r.tools.execute("task_add", {"title": "Unfiled"}, ctx)
+    t2 = r.store.get_task(res.data["task_id"])
+    assert t2.project == "general"
+    # unknown project names fall back to the default project rather than failing
+    res = await r.tools.execute("task_add", {"title": "Mystery", "project": "no-such-project"}, ctx)
+    assert r.store.get_task(res.data["task_id"]).project == "general"
+
+    # task_list filters by project and reports it
+    res = await r.tools.execute("task_list", {"project": "roost-dev"}, ctx)
+    assert res.ok and "Build the web app" in res.content and "Unfiled" not in res.content
+    assert res.data["tasks"][0]["project"] == "roost-dev"
+    res = await r.tools.execute("task_list", {"project": "general"}, ctx)
+    assert "Unfiled" in res.content and "Build the web app" not in res.content
+    # task_show exposes the project
+    res = await r.tools.execute("task_show", {"id": t1.id}, ctx)
+    assert res.ok and res.data["task"]["project"] == "roost-dev"
+    # task_update can move a task to another project
+    res = await r.tools.execute("task_update", {"id": t1.id, "project": "general"}, ctx)
+    assert res.ok and r.store.get_task(t1.id).project == "general"
+
+    # project counts reflect the board
+    infos = {x["id"]: x for x in r.list_projects()}
+    assert infos["roost-dev"]["tasks"] == 0 and infos["general"]["tasks"] == 3
+    # updating a project and deleting it are async/evented
+    up = await r.update_project("roost-dev", name="Roost Dev 2", status="paused")
+    assert up is not None and up.name == "Roost Dev 2" and up.status == "paused"
+    assert await r.delete_project("roost-dev") is True
+    assert await r.delete_project("roost-dev") is False
+
+
+# --- HTTP --------------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_http_projects_endpoints_and_task_filter():
+    r = make_roost()
+    r.cfg.server.token = "proj-key"
+    app = create_app(r, manage_lifecycle=False)
+    headers = {"Authorization": "Bearer proj-key"}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://roost",
+                                 headers=headers) as c:
+        # the default project is always listed
+        ps = (await c.get("/api/projects")).json()["projects"]
+        assert [p["id"] for p in ps] == ["general"]
+        assert (await c.get("/api/projects/general")).json()["project"]["id"] == "general"
+        assert (await c.get("/api/projects/nope")).status_code == 404
+        # create a project
+        out = await c.post("/api/projects", json={"id": "website", "name": "Website",
+                                                   "description": "docs + web ui"})
+        assert out.status_code == 200
+        assert out.json()["project"]["id"] == "website"
+        assert (await c.post("/api/projects", json={"": ""})).status_code in (400, 422)
+        assert (await c.post("/api/projects", json={"id": "website"})).status_code == 400
+        assert (await c.post("/api/projects", json={"id": "x", "status": "bogus"})).status_code == 400
+        # add tasks, one into the project one unfiled
+        t_a = (await c.post("/api/tasks", json={"title": "Landing page", "project": "website"})).json()["task"]
+        t_b = (await c.post("/api/tasks", json={"title": "Random chore"})).json()["task"]
+        assert t_a["project"] == "website" and t_b["project"] == "general"
+        # filter by project
+        only = (await c.get("/api/tasks", params={"project": "website"})).json()["tasks"]
+        assert [x["id"] for x in only] == [t_a["id"]]
+        gen = (await c.get("/api/tasks", params={"project": "general"})).json()["tasks"]
+        assert [x["id"] for x in gen] == [t_b["id"]]
+        assert len((await c.get("/api/tasks")).json()["tasks"]) == 2
+        # project counts via the projects list
+        infos = {p["id"]: p for p in (await c.get("/api/projects")).json()["projects"]}
+        assert infos["website"]["tasks"] == 1 and infos["website"]["open"] == 1
+        # move a task to another project through PATCH
+        moved = (await c.patch(f"/api/tasks/{t_b['id']}", json={"project": "website"})).json()["task"]
+        assert moved["project"] == "website"
+        assert len((await c.get("/api/tasks", params={"project": "website"})).json()["tasks"]) == 2
+        # update a project
+        upd = (await c.patch("/api/projects/website", json={"status": "paused", "name": "Web"})).json()["project"]
+        assert upd["status"] == "paused" and upd["name"] == "Web"
+        # the default project cannot be deleted
+        assert (await c.delete("/api/projects/general")).status_code == 400
+        # delete the project: its tasks return to the default project
+        assert (await c.delete("/api/projects/website")).json()["ok"] is True
+        assert (await c.delete("/api/projects/website")).status_code == 404
+        gen = (await c.get("/api/tasks", params={"project": "general"})).json()["tasks"]
+        assert len(gen) == 2
+
+
+def test_status_page_has_project_filter():
+    """The embedded status page offers a project filter wired to /api/tasks?project=…."""
+    assert 'id="projsel"' in STATUS_PAGE
+    assert "onchange=\"tasks()\"" in STATUS_PAGE
+    assert "/api/tasks"+"" and "project=" in STATUS_PAGE
+    assert "/api/projects" in STATUS_PAGE
+
+
+# --- events ------------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_project_events_are_published():
+    r = make_roost()
+    got = []
+    r.subscribe(lambda ev: got.append(ev))
+    await r.add_project("events-proj", name="Events")
+    await r.update_project("events-proj", name="Events 2")
+    await r.delete_project("events-proj")
+    kinds = [(e.get("kind"), e.get("action") or e.get("project_id")) for e in got]
+    assert ("project", "added") in kinds
+    assert ("project", "updated") in kinds
+    assert ("project", "deleted") in kinds

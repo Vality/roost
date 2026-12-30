@@ -61,7 +61,7 @@ def _old_store(path) -> None:
 def test_fresh_store_schema_version_and_no_migrations():
     s = Store(":memory:")
     try:
-        assert SCHEMA_VERSION == 2
+        assert SCHEMA_VERSION == 3
         assert s.schema_version() == SCHEMA_VERSION
         assert s.migrated_columns == []
         # the kv entry backing schema_version is written on init

@@ -62,6 +62,7 @@ export default function contribute(server: PluginServerContext) {
           description: input.description,
           priority: input.priority,
           assignee: input.assignee,
+          project: input.project,
         }),
       };
     }

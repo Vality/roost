@@ -241,6 +241,24 @@ class Note:
 
 
 @dataclass
+class Project:
+    """A project on the roost's task board that tasks belong to."""
+
+    id: str = ""  # slug: lowercase letters, digits, - and _, unique
+    name: str = ""
+    description: str = ""
+    status: str = "active"  # active | paused | archived
+    root: str | None = None  # optional working directory the birds may work in
+    created_by: str = "operator"
+    created_at: str = field(default_factory=utcnow)
+    updated_at: str = field(default_factory=utcnow)
+
+
+DEFAULT_PROJECT = "general"
+PROJECT_STATUSES = ("active", "paused", "archived")
+
+
+@dataclass
 class Task:
     """A task on the roost's shared board."""
 
@@ -257,6 +275,7 @@ class Task:
     done_at: str | None = None
     due_at: str | None = None  # ISO timestamp, optional (v0.6.0)
     labels: list[str] = field(default_factory=list)  # free-form labels (v0.6.0)
+    project: str = "general"  # project id; tasks without one belong to the default project
     notes: list[dict[str, Any]] = field(default_factory=list)
 
 

@@ -44,15 +44,16 @@ export const roostApi = {
   resumeAll: (cfg: RoostConfig) => call<{ ok: boolean }>(cfg, "POST", "/api/resume"),
 
   // --- tasks ---
-  tasks: (cfg: RoostConfig, q: { status?: string; assignee?: string; channel?: string } = {}) => {
+  tasks: (cfg: RoostConfig, q: { status?: string; assignee?: string; channel?: string; project?: string } = {}) => {
     const params = new URLSearchParams();
     if (q.status) params.set("status", q.status);
     if (q.assignee) params.set("assignee", q.assignee);
     if (q.channel) params.set("channel", q.channel);
+    if (q.project) params.set("project", q.project);
     const qs = params.toString();
     return call<any>(cfg, "GET", `/api/tasks${qs ? `?${qs}` : ""}`);
   },
-  addTask: (cfg: RoostConfig, body: { title: string; description?: string; priority?: number; assignee?: string | null }) =>
+  addTask: (cfg: RoostConfig, body: { title: string; description?: string; priority?: number; assignee?: string | null; project?: string }) =>
     call<any>(cfg, "POST", "/api/tasks", body),
   updateTask: (
     cfg: RoostConfig,

@@ -95,6 +95,7 @@ export const TasksRpcInput = z.discriminatedUnion("action", [
     status: z.string().optional(),
     assignee: z.string().optional(),
     channel: z.string().optional(),
+    project: z.string().optional(),
   }),
   z.object({
     action: z.literal("add"),
@@ -102,6 +103,7 @@ export const TasksRpcInput = z.discriminatedUnion("action", [
     description: z.string().optional(),
     priority: z.number().int().optional(),
     assignee: z.string().nullable().optional(),
+    project: z.string().optional(),
   }),
   z.object({
     action: z.literal("update"),

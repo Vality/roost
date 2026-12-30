@@ -137,6 +137,7 @@ class TaskIn(BaseModel):
     assignee: str | None = None
     due_at: str | None = None
     labels: list[str] | str | None = None
+    project: str | None = None
     author: str | None = None
 
 
@@ -148,6 +149,24 @@ class TaskUpdateIn(BaseModel):
     assignee: str | None = None
     due_at: str | None = None
     labels: list[str] | str | None = None
+    project: str | None = None
+    author: str | None = None
+
+
+class ProjectIn(BaseModel):
+    id: str | None = None
+    name: str = ""
+    description: str = ""
+    status: str = "active"
+    root: str | None = None
+    author: str | None = None
+
+
+class ProjectUpdateIn(BaseModel):
+    name: str | None = None
+    description: str | None = None
+    status: str | None = None
+    root: str | None = None
     author: str | None = None
 
 
@@ -251,7 +270,7 @@ input.pw{background:#141a21;color:#d8e0e8;border:1px solid #243040;border-radius
 <div class="right"><span id="me" class="muted">not signed in</span>
 <span id="authbox"></span></div></header>
 <main><section id="birds"></section><section id="feed"></section></main>
-<aside id="tasks"><h2>Task board</h2><div id="tasklist"></div>
+<aside id="tasks"><h2>Task board</h2><div id="projfilter"><select id="projsel" onchange="tasks()"><option value="">All projects</option></select></div><div id="tasklist"></div>
 <h2>Shifts</h2><div id="shiftbox" class="muted"></div>
 <h2>SSH requests</h2><div id="sshbox" class="muted"></div>
 <h2>Blog</h2><div id="blogbox" class="muted"></div></aside>
@@ -326,13 +345,13 @@ async function login(){
     const d = await jsend("POST","/api/login",{name, password:pw});
     SESSION = d.session; try{sessionStorage.setItem("roost_session", SESSION);}catch(e){}
     document.getElementById("pw").value = "";
-    await refreshMe(); refresh(); tasks(); extras();
+    await refreshMe(); refresh(); projects(); tasks(); extras();
   }catch(e){ alert("Sign in failed: "+e.message); }
 }
 async function logout(){
   try{ await jsend("POST","/api/logout"); }catch(e){}
   SESSION = ""; try{sessionStorage.removeItem("roost_session");}catch(e){}
-  await refreshMe(); refresh(); tasks(); extras();
+  await refreshMe(); refresh(); projects(); tasks(); extras();
 }
 // one-time cleanup of an old key stored where it should not be
 try{ if(sessionStorage.getItem("roost_key") && !TOKEN) sessionStorage.removeItem("roost_key"); }catch(e){}
@@ -374,13 +393,29 @@ document.getElementById("form").addEventListener("submit", async (ev)=>{
   }catch(e){ toast("Could not post: "+e.message); }
   setTimeout(()=>{feed();refresh();},200);
 });
+let projectCache=null;
+async function projects(){
+  try{
+    const data=await jget("/api/projects");
+    projectCache=data.projects||[];
+    const sel=document.getElementById("projsel");
+    if(!sel) return;
+    const cur=sel.value;
+    sel.innerHTML=`<option value="">All projects (${(projectCache.reduce((a,p)=>a+(p.tasks||0),0))})</option>`+
+      projectCache.map(p=>`<option value="${esc(p.id)}">${esc(p.name||p.id)} (${p.open||0}/${p.tasks||0})</option>`).join("");
+    if(cur) sel.value=cur;
+  }catch(e){}
+}
 async function tasks(){
   try{
-    const data=await jget("/api/tasks");
+    const sel=document.getElementById("projsel");
+    const q=(sel&&sel.value)?"?project="+encodeURIComponent(sel.value):"";
+    const data=await jget("/api/tasks"+q);
     const el=document.getElementById("tasklist");
     if(!data.tasks.length){el.innerHTML='<span class="muted">(no tasks)</span>';return;}
     el.innerHTML=data.tasks.map(t=>`<div class="task"><b>#${t.id}</b> ${esc(t.title)}`+
       `<span class="st st-${esc(t.status)}">${esc(t.status)}</span>`+
+      (t.project&&t.project!=="general"?`<span class="pill">${esc(t.project)}</span>`:"")+
       `\n<div class="muted">${t.assignee?"@"+esc(t.assignee)+" · ":""}p${t.priority}`+
       `${t.notes.length?" · "+t.notes.length+" notes":""}</div>`+
       (t.description?`<div class="muted">${esc(t.description.slice(0,120))}</div>`:"")+
@@ -440,7 +475,7 @@ async function extras(){
       : "disabled";
   }catch(e){}
 }
-refreshMe(); refresh(); feed(); tasks(); extras();
+refreshMe(); refresh(); feed(); projects(); tasks(); extras();
 setInterval(refresh,2000); setInterval(feed,800); setInterval(tasks,2500); setInterval(extras,4000); setInterval(refreshMe,15000);
 </script></body></html>"""
 
@@ -939,12 +974,60 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
         notes = roost.store.list_notes(bird_id)
         return {"notes": [{"id": n.id, "ts": n.ts, "text": n.text, "tags": n.tags} for n in notes]}
 
+    # --- projects -----------------------------------------------------------------------
+
+    @app.get("/api/projects", dependencies=[Depends(check_token)])
+    async def list_projects() -> dict[str, Any]:
+        return {"projects": roost.list_projects()}
+
+    @app.post("/api/projects", dependencies=[Depends(need("control"))])
+    async def add_project(body: ProjectIn) -> dict[str, Any]:
+        pid = body.id or body.name
+        if not pid or not str(pid).strip():
+            raise HTTPException(400, "project id or name is required")
+        try:
+            proj = await roost.add_project(pid, name=body.name, description=body.description,
+                                           status=body.status, root=body.root,
+                                           author_id=body.author or "operator")
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"ok": True, "project": roost.project_info(proj.id)}
+
+    @app.get("/api/projects/{project_id}", dependencies=[Depends(check_token)])
+    async def get_project(project_id: str) -> dict[str, Any]:
+        info = roost.project_info(project_id)
+        if info is None:
+            raise HTTPException(404, "no such project")
+        return {"project": info}
+
+    @app.patch("/api/projects/{project_id}", dependencies=[Depends(need("control"))])
+    async def update_project(project_id: str, body: ProjectUpdateIn) -> dict[str, Any]:
+        fields = {k: v for k, v in body.model_dump().items() if k != "author" and v is not None}
+        try:
+            proj = await roost.update_project(project_id, author_id=body.author or "operator", **fields)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if proj is None:
+            raise HTTPException(404, "no such project")
+        return {"ok": True, "project": roost.project_info(proj.id)}
+
+    @app.delete("/api/projects/{project_id}", dependencies=[Depends(need("control"))])
+    async def delete_project_endpoint(project_id: str, author: str | None = None) -> dict[str, Any]:
+        if project_id == "general":
+            raise HTTPException(400, "the default project cannot be deleted")
+        ok = await roost.delete_project(project_id, author_id=author or "operator")
+        if not ok:
+            raise HTTPException(404, "no such project")
+        return {"ok": True}
+
     # --- task board ---------------------------------------------------------------------
 
     @app.get("/api/tasks", dependencies=[Depends(check_token)])
     async def list_tasks(status: str | None = None, channel: str | None = None,
-                         assignee: str | None = None, label: str | None = None) -> dict[str, Any]:
-        tasks = roost.list_tasks(status=status, channel=channel, assignee=assignee, label=label)
+                         assignee: str | None = None, label: str | None = None,
+                         project: str | None = None) -> dict[str, Any]:
+        tasks = roost.list_tasks(status=status, channel=channel, assignee=assignee, label=label,
+                                 project=project)
         return {"tasks": [roost._task_dict(x) for x in tasks]}
 
     @app.post("/api/tasks", dependencies=[Depends(need("post"))])
@@ -955,7 +1038,7 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
             task = await roost.add_task(body.title, description=body.description, channel=body.channel,
                                         priority=body.priority, assignee=body.assignee,
                                         author_id=body.author or "operator",
-                                        due_at=body.due_at, labels=body.labels)
+                                        due_at=body.due_at, labels=body.labels, project=body.project)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
         return {"ok": True, "task": roost._task_dict(task)}

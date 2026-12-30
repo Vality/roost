@@ -813,18 +813,20 @@ async def _tool_done(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
 
 def _task_line(task) -> str:
     who = f" @{task.assignee}" if task.assignee else ""
+    proj = f" [{getattr(task, 'project', 'general')}]"
     desc = f" — {task.description}" if task.description else ""
-    return f"#{task.id} [{task.status}|p{task.priority}] {task.title}{who}{desc}"
+    return f"#{task.id} {proj}[{task.status}|p{task.priority}] {task.title}{who}{desc}"
 
 
 async def _tool_task_list(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     label = args.get("label")
+    project = args.get("project")
     if ctx.roost is not None:
         tasks = ctx.roost.list_tasks(status=args.get("status"), channel=args.get("channel"),
-                                     assignee=args.get("assignee"), label=label)
+                                     assignee=args.get("assignee"), label=label, project=project)
     else:
         tasks = ctx.store.list_tasks(status=args.get("status"), channel=args.get("channel"),
-                                     assignee=args.get("assignee"), label=label)
+                                     assignee=args.get("assignee"), label=label, project=project)
     if not tasks:
         return ToolResult(ok=True, content="(no tasks on the board)", data={"tasks": []})
     lines = [_task_line(x) for x in tasks]
@@ -833,7 +835,7 @@ async def _tool_task_list(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
                       data={"tasks": [{"id": x.id, "title": x.title, "status": x.status,
                                        "priority": x.priority, "assignee": x.assignee,
                                        "description": x.description, "due_at": x.due_at,
-                                       "labels": list(x.labels or []),
+                                       "labels": list(x.labels or []), "project": x.project,
                                        "notes": [n["text"] for n in x.notes]} for x in tasks]})
 
 
@@ -856,6 +858,7 @@ async def _tool_task_show(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     return ToolResult(ok=True, content="\n".join(lines),
                       data={"task": {"id": task.id, "title": task.title, "status": task.status,
                                      "priority": task.priority, "assignee": task.assignee,
+                                     "project": task.project,
                                      "description": task.description, "notes": task.notes}})
 
 
@@ -871,12 +874,13 @@ async def _tool_task_add(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     channel = str(args.get("channel") or ctx.channel)
     due_at = args.get("due_at")
     labels = args.get("labels")
+    project = args.get("project")
     if ctx.roost is not None:
         try:
             task = await ctx.roost.add_task(title, description=desc, channel=channel, priority=priority,
                                             assignee=(str(assignee) if assignee else None),
                                             author_id=ctx.bird_id, author_name=name,
-                                            due_at=due_at, labels=labels)
+                                            due_at=due_at, labels=labels, project=project)
         except ValueError as exc:
             return ToolResult(ok=False, error=str(exc))
     else:
@@ -899,7 +903,7 @@ async def _tool_task_update(ctx: ToolContext, args: dict[str, Any]) -> ToolResul
     if tid is None:
         return ToolResult(ok=False, error="task_update needs `id`")
     fields: dict[str, Any] = {}
-    for k in ("title", "description", "status", "priority", "assignee", "due_at", "labels"):
+    for k in ("title", "description", "status", "priority", "assignee", "due_at", "labels", "project"):
         if k in args and args[k] is not None:
             fields[k] = args[k]
     if "status" in fields:
@@ -910,7 +914,7 @@ async def _tool_task_update(ctx: ToolContext, args: dict[str, Any]) -> ToolResul
         fields["status"] = st
     if not fields:
         return ToolResult(ok=False, error="task_update needs at least one of: title, description, "
-                                          "status, priority, assignee, due_at, labels")
+                                          "status, priority, assignee, due_at, labels, project")
     if ctx.roost is not None:
         try:
             task = await ctx.roost.update_task(tid, author_id=ctx.bird_id, **fields)
@@ -1202,7 +1206,8 @@ def default_tools() -> ToolRegistry:
     r.register(Tool("task_list", "List the roost's shared task board. Optional filters: status "
                   "(todo/in_progress/blocked/done/cancelled/all), channel, assignee, label.",
                   _obj({"status": {"type": "string"}, "channel": {"type": "string"},
-                        "assignee": {"type": "string"}, "label": {"type": "string"}}),
+                        "assignee": {"type": "string"}, "label": {"type": "string"},
+                        "project": {"type": "string"}}),
                   _tool_task_list, category="tasks"))
     r.register(Tool("task_show", "Show one task in full, including its description and all notes left "
                   "by anyone.",
@@ -1213,6 +1218,7 @@ def default_tools() -> ToolRegistry:
                   _obj({"title": {"type": "string"}, "description": {"type": "string"},
                         "priority": {"type": "integer"}, "assignee": {"type": "string"},
                         "channel": {"type": "string"}, "due_at": {"type": "string"},
+                        "project": {"type": "string"},
                         "labels": {"type": "array", "items": {"type": "string"}}}, ["title"]),
                   _tool_task_add, category="tasks"))
     r.register(Tool("task_update", "Update a task: change its status (todo/in_progress/blocked/done/"
@@ -1221,7 +1227,7 @@ def default_tools() -> ToolRegistry:
                   _obj({"id": {"type": "integer"}, "status": {"type": "string"},
                         "title": {"type": "string"}, "description": {"type": "string"},
                         "priority": {"type": "integer"}, "assignee": {"type": "string"},
-                        "due_at": {"type": "string"},
+                        "due_at": {"type": "string"}, "project": {"type": "string"},
                         "labels": {"type": "array", "items": {"type": "string"}}}, ["id"]),
                   _tool_task_update, category="tasks"))
     r.register(Tool("task_note", "Leave a note on a task — findings, blockers, questions, a decision. "

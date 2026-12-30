@@ -16,6 +16,7 @@ from .models import (
     Memory,
     Message,
     Note,
+    Project,
     Summary,
     Task,
     utcnow,
@@ -151,10 +152,23 @@ CREATE TABLE IF NOT EXISTS tasks (
     updated_at TEXT NOT NULL,
     done_at TEXT,
     due_at TEXT,
-    labels TEXT NOT NULL DEFAULT '[]'
+    labels TEXT NOT NULL DEFAULT '[]',
+    project TEXT NOT NULL DEFAULT 'general'
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
 CREATE INDEX IF NOT EXISTS idx_tasks_channel ON tasks(channel);
+CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project);
+
+CREATE TABLE IF NOT EXISTS projects (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'active',
+    root TEXT,
+    created_by TEXT NOT NULL DEFAULT 'operator',
+    created_at TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT ''
+);
 
 CREATE TABLE IF NOT EXISTS task_notes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -183,8 +197,9 @@ CREATE INDEX IF NOT EXISTS idx_usage_bird ON usage(bird_id);
 """
 
 # Current schema version, recorded in the `kv` table as `schema_version`.
-# v1: pre-versioning (0.1.x..0.7.x); v2: adds the `usage` table and the full column set.
-SCHEMA_VERSION = 2
+# v1: pre-versioning (0.1.x..0.7.x); v2: adds the `usage` table and the full column set;
+# v3: adds the `projects` table and `tasks.project` (default 'general').
+SCHEMA_VERSION = 3
 
 # Every non-primary-key column declared in SCHEMA, written out by hand so that
 # `_migrate_locked` can add any column an older database is missing.
@@ -283,6 +298,7 @@ _COLUMNS: dict[str, list[tuple[str, str]]] = {
         ("done_at", "TEXT"),
         ("due_at", "TEXT"),
         ("labels", "TEXT NOT NULL DEFAULT '[]'"),
+        ("project", "TEXT NOT NULL DEFAULT 'general'"),
     ],
     "task_notes": [
         ("task_id", "INTEGER NOT NULL DEFAULT 0"),
@@ -360,6 +376,8 @@ class Store:
         if self._query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='usage'"):
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_usage_ts ON usage(ts)")
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_usage_bird ON usage(bird_id)")
+        if self._query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='tasks'"):
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project)")
 
     def schema_version(self) -> int:
         """The schema version recorded in the store (0 if never versioned)."""
@@ -737,13 +755,75 @@ class Store:
 
     # --- tasks (shared board) ----------------------------------------------------------------
 
+    # --- projects -----------------------------------------------------------------------
+
+    def add_project(self, proj: Project) -> Project:
+        """Insert a project; raises sqlite3.IntegrityError if the id already exists."""
+        self._exec(
+            "INSERT INTO projects(id,name,description,status,root,created_by,created_at,updated_at) "
+            "VALUES(?,?,?,?,?,?,?,?)",
+            (proj.id, proj.name or proj.id, proj.description or "", proj.status or "active",
+             proj.root, proj.created_by or "operator", proj.created_at, proj.updated_at),
+        )
+        return proj
+
+    def _row_to_project(self, r: sqlite3.Row) -> Project:
+        return Project(id=r["id"], name=r["name"], description=r["description"], status=r["status"],
+                       root=r["root"], created_by=r["created_by"], created_at=r["created_at"],
+                       updated_at=r["updated_at"])
+
+    def get_project(self, project_id: str) -> Project | None:
+        rows = self._query("SELECT * FROM projects WHERE id=?", (project_id,))
+        return self._row_to_project(rows[0]) if rows else None
+
+    def list_projects(self) -> list[Project]:
+        rows = self._query("SELECT * FROM projects ORDER BY CASE status WHEN 'active' THEN 0 "
+                           "WHEN 'paused' THEN 1 ELSE 2 END, name COLLATE NOCASE, id")
+        out = [self._row_to_project(r) for r in rows]
+        # the implicit default project always exists for tasks that have no explicit project
+        if not any(p.id == "general" for p in out):
+            out.insert(0, Project(id="general", name="General",
+                                  description="Default project for tasks without a specific project."))
+        return out
+
+    def update_project(self, project_id: str, **fields: Any) -> Project | None:
+        allowed = {"name", "description", "status", "root", "updated_at"}
+        sets, vals = [], []
+        for k, v in fields.items():
+            if k not in allowed:
+                raise ValueError(f"unknown project field {k}")
+            sets.append(f"{k}=?")
+            vals.append(v)
+        if not sets:
+            return self.get_project(project_id)
+        sets.append("updated_at=?")
+        vals.append(utcnow())
+        vals.append(project_id)
+        self._exec(f"UPDATE projects SET {', '.join(sets)} WHERE id=?", vals)
+        return self.get_project(project_id)
+
+    def delete_project(self, project_id: str) -> bool:
+        """Delete a project; its tasks fall back to the default project."""
+        self._exec("UPDATE tasks SET project='general' WHERE project=?", (project_id,))
+        cur = self._exec("DELETE FROM projects WHERE id=?", (project_id,))
+        return bool(cur.rowcount)
+
+    def task_counts_by_project(self) -> dict[str, dict[str, int]]:
+        """Per-project counts of total and open tasks (for the project list / UI)."""
+        out: dict[str, dict[str, int]] = {}
+        for r in self._query("SELECT project, COUNT(*) AS n, "
+                             "SUM(CASE WHEN status NOT IN ('done','cancelled') THEN 1 ELSE 0 END) AS open "
+                             "FROM tasks GROUP BY project"):
+            out[r["project"] or "general"] = {"tasks": int(r["n"]), "open": int(r["open"] or 0)}
+        return out
+
     def add_task(self, task: Task) -> Task:
         cur = self._exec(
             "INSERT INTO tasks(title,description,status,priority,channel,assignee,created_by,"
-            "created_at,updated_at,done_at,due_at,labels) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+            "created_at,updated_at,done_at,due_at,labels,project) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (task.title, task.description, task.status, task.priority, task.channel, task.assignee,
              task.created_by, task.created_at, task.updated_at, task.done_at,
-             task.due_at, json.dumps(list(task.labels or []))),
+             task.due_at, json.dumps(list(task.labels or [])), task.project or "general"),
         )
         task.id = cur.lastrowid
         return task
@@ -758,14 +838,16 @@ class Store:
         return _Task(id=r["id"], title=r["title"], description=r["description"], status=r["status"],
                      priority=r["priority"], channel=r["channel"], assignee=r["assignee"],
                      created_by=r["created_by"], created_at=r["created_at"], updated_at=r["updated_at"],
-                     done_at=r["done_at"], due_at=r["due_at"], labels=labels, notes=notes)
+                     done_at=r["done_at"], due_at=r["due_at"], labels=labels,
+                     project=(r["project"] or "general"), notes=notes)
 
     def get_task(self, task_id: int) -> Task | None:
         rows = self._query("SELECT * FROM tasks WHERE id=?", (task_id,))
         return self._row_to_task(rows[0]) if rows else None
 
     def list_tasks(self, status: str | None = None, channel: str | None = None,
-                   assignee: str | None = None, label: str | None = None) -> list[Task]:
+                   assignee: str | None = None, label: str | None = None,
+                   project: str | None = None) -> list[Task]:
         sql = "SELECT * FROM tasks WHERE 1=1"
         params: list[Any] = []
         if status and status != "all":
@@ -777,6 +859,9 @@ class Store:
         if assignee:
             sql += " AND assignee=?"
             params.append(assignee)
+        if project and project != "all":
+            sql += " AND project=?"
+            params.append(project)
         # open work first, by priority, then nearest due date (no due date last), then id
         sql += (" ORDER BY CASE status WHEN 'in_progress' THEN 0 WHEN 'todo' THEN 1 "
                 "WHEN 'blocked' THEN 2 WHEN 'done' THEN 3 ELSE 4 END, priority ASC, "
@@ -789,7 +874,7 @@ class Store:
 
     def update_task(self, task_id: int, **fields: Any) -> Task | None:
         allowed = {"title", "description", "status", "priority", "channel", "assignee",
-                   "updated_at", "done_at", "due_at", "labels"}
+                   "updated_at", "done_at", "due_at", "labels", "project"}
         sets, vals = [], []
         for k, v in fields.items():
             if k not in allowed:

@@ -23,11 +23,13 @@ from .health import DegeneracyDetector, HealthReport
 from .mcp import McpManager
 from .memory import MemoryManager, make_embedder
 from .models import (
+    PROJECT_STATUSES,
     TASK_STATUSES,
     ActivationResult,
     ContentBlock,
     Memory,
     Message,
+    Project,
     Summary,
     Task,
     parse_ts,
@@ -984,13 +986,15 @@ class Roost:
                 "assignee": task.assignee, "created_by": task.created_by,
                 "created_at": task.created_at, "updated_at": task.updated_at,
                 "done_at": task.done_at, "due_at": task.due_at,
-                "labels": list(task.labels or []),
+                "labels": list(task.labels or []), "project": task.project or "general",
                 "notes": [{"id": n["id"], "ts": n["ts"], "author_id": n["author_id"],
                            "author_name": n["author_name"], "text": n["text"]} for n in task.notes]}
 
     def list_tasks(self, status: str | None = None, channel: str | None = None,
-                   assignee: str | None = None, label: str | None = None) -> list[Task]:
-        return self.store.list_tasks(status=status, channel=channel, assignee=assignee, label=label)
+                   assignee: str | None = None, label: str | None = None,
+                   project: str | None = None) -> list[Task]:
+        return self.store.list_tasks(status=status, channel=channel, assignee=assignee, label=label,
+                                     project=project)
 
     def get_task(self, task_id: int) -> Task | None:
         return self.store.get_task(task_id)
@@ -1028,11 +1032,114 @@ class Roost:
                 out.append(t)
         return out[:8]
 
+    # --- projects ---------------------------------------------------------------------------
+
+    @staticmethod
+    def _normalize_project_id(value: Any) -> str:
+        """Project ids are slugs: lowercase, letters/digits/-/_ (a display name is slugified)."""
+        raw = str(value or "").strip().lower()
+        slug = re.sub(r"[^a-z0-9_-]+", "-", raw).strip("-")
+        return slug[:40] or "general"
+
+    def _ensure_project(self, project: str | None) -> str:
+        """Resolve a task's project id. Unknown ids are recorded as the default project unless
+        the project exists; an explicit known id is returned unchanged."""
+        pid = self._normalize_project_id(project) if project else "general"
+        if pid == "general":
+            return "general"
+        return pid
+
+    def list_projects(self) -> list[dict[str, Any]]:
+        """Every project with its task counts (open/total)."""
+        counts = self.store.task_counts_by_project()
+        out: list[dict[str, Any]] = []
+        for p in self.store.list_projects():
+            d = self._project_dict(p)
+            d.update(counts.get(p.id, {"tasks": 0, "open": 0}))
+            out.append(d)
+        return out
+
+    @staticmethod
+    def _project_dict(p: Project) -> dict[str, Any]:
+        return {"id": p.id, "name": p.name, "description": p.description, "status": p.status,
+                "root": p.root, "created_by": p.created_by, "created_at": p.created_at,
+                "updated_at": p.updated_at}
+
+    def project_info(self, project_id: str) -> dict[str, Any] | None:
+        p = self.store.get_project(project_id)
+        if p is None:
+            if project_id == "general":
+                p = Project(id="general", name="General",
+                            description="Default project for tasks without a specific project.")
+            else:
+                return None
+        d = self._project_dict(p)
+        counts = self.store.task_counts_by_project().get(project_id, {"tasks": 0, "open": 0})
+        d.update(counts)
+        return d
+
+    async def add_project(self, project_id: str, name: str = "", description: str = "",
+                          status: str = "active", root: str | None = None,
+                          author_id: str = "operator") -> Project:
+        pid = self._normalize_project_id(project_id)
+        if not pid or pid == "general" and project_id == "":
+            raise ValueError("project id is required")
+        if self.store.get_project(pid) is not None:
+            raise ValueError(f"project {pid!r} already exists")
+        st = (status or "active").strip().lower()
+        if st not in PROJECT_STATUSES:
+            raise ValueError(f"unknown project status {st!r}; valid: {', '.join(PROJECT_STATUSES)}")
+        proj = Project(id=pid, name=(name or project_id or pid).strip()[:80] or pid,
+                       description=description or "", status=st,
+                       root=(str(root).strip() if root else None),
+                       created_by=author_id)
+        self.store.add_project(proj)
+        self.store.add_event("project_added", None, project_id=pid, name=proj.name, by=author_id)
+        await self._emit_event("project", None, action="added", project=self._project_dict(proj))
+        return proj
+
+    async def update_project(self, project_id: str, author_id: str = "operator", **fields: Any) -> Project | None:
+        pid = self._normalize_project_id(project_id)
+        if "status" in fields and fields["status"] is not None:
+            st = str(fields["status"]).strip().lower()
+            if st not in PROJECT_STATUSES:
+                raise ValueError(f"unknown project status {st!r}; valid: {', '.join(PROJECT_STATUSES)}")
+            fields["status"] = st
+        proj = self.store.update_project(pid, **{k: v for k, v in fields.items() if v is not None})
+        if proj is not None:
+            self.store.add_event("project_updated", None, project_id=pid, by=author_id)
+            await self._emit_event("project", None, action="updated", project=self._project_dict(proj))
+        return proj
+
+    async def delete_project(self, project_id: str, author_id: str = "operator") -> bool:
+        pid = self._normalize_project_id(project_id)
+        ok = self.store.delete_project(pid)
+        if ok:
+            self.store.add_event("project_deleted", None, project_id=pid, by=author_id)
+            await self._emit_event("project", None, action="deleted", project_id=pid)
+        return ok
+
+    def _resolve_project(self, project: str | None, author_id: str = "operator") -> str:
+        """Map a requested project name/id onto a known project id; unknown names fall back to
+        the default project (a bird can still work a task without naming a project)."""
+        if not project:
+            return "general"
+        pid = self._normalize_project_id(project)
+        if pid == "general":
+            return "general"
+        if self.store.get_project(pid) is not None:
+            return pid
+        # accept a project's display name too (case-insensitive) when it slugs differently
+        for p in self.store.list_projects():
+            if p.name.strip().lower() == str(project).strip().lower() and p.id != "general":
+                return p.id
+        return "general"
+
     async def add_task(self, title: str, description: str = "", channel: str = "general",
                        priority: int = 2, assignee: str | None = None,
                        author_id: str = "operator", author_name: str | None = None,
                        status: str = "todo", due_at: str | None = None,
-                       labels: Any = None) -> Task:
+                       labels: Any = None, project: str | None = None) -> Task:
         title = (title or "").strip()
         if not title:
             raise ValueError("task title is required")
@@ -1050,12 +1157,13 @@ class Roost:
             row = self.store.get_bird_row(assignee)
             if row is None:
                 assignee = None  # ignore an unknown assignee rather than fail
+        pid = self._resolve_project(project, author_id=author_id)
         task = self.store.add_task(Task(title=title[:200], description=description or "", channel=channel,
                                         priority=priority, assignee=assignee,
                                         created_by=author_id, status=status,
                                         done_at=utcnow() if status == "done" else None,
                                         due_at=self._normalize_due(due_at),
-                                        labels=self._normalize_labels(labels)))
+                                        labels=self._normalize_labels(labels), project=pid))
         self.store.add_event("task_added", None, task_id=task.id, title=task.title,
                              by=author_id, channel=channel)
         await self._emit_event("task", None, action="added", task=self._task_dict(task))
@@ -1097,6 +1205,8 @@ class Roost:
         if "channel" in fields and fields["channel"]:
             if fields["channel"] in {c.id for c in self.cfg.channels}:
                 changes["channel"] = fields["channel"]
+        if "project" in fields and fields["project"] is not None:
+            changes["project"] = self._resolve_project(fields["project"], author_id=author_id)
         if not changes:
             return task
         updated = self.store.update_task(task_id, **changes)

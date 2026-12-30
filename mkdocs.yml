@@ -94,6 +94,7 @@ strict: true
 nav:
   - Home: index.md
   - Getting started: getting-started.md
+  - Web app: webapp.md
   - Guide:
       - Guide overview: guide.md
       - User guide: user.md

@@ -1,0 +1,268 @@
+/* Roost web app — the page logic. View switching, sign-in, room feed via SSE,
+   birds roster, task board with project filter, settings. Talks to RoostAPI only. */
+"use strict";
+
+(() => {
+  const $ = (sel) => document.querySelector(sel);
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  const state = {
+    view: "room",
+    identity: null,
+    caps: {},
+    roost: null,
+    lastId: 0,
+    messages: [],
+    projects: [],
+    projectFilter: "",
+    tasks: [],
+    es: null,
+    feedTimer: null,
+    roomTimer: null,
+  };
+
+  // ---- view switching ----------------------------------------------------------------
+  function show(view) {
+    state.view = view;
+    ["login", "room", "tasks", "settings"].forEach((v) => {
+      $("#view-" + v).hidden = v !== view;
+    });
+    if (view !== "login") $("#nav").hidden = false;
+    document.querySelectorAll(".navbtn").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
+    if (view === "room") { startRoom(); } else { stopRoom(); }
+    if (view === "tasks") loadTasks();
+    if (view === "settings") loadSettings();
+  }
+  $("#nav").addEventListener("click", (ev) => {
+    const b = ev.target.closest(".navbtn");
+    if (b) show(b.dataset.view);
+  });
+
+  // ---- auth --------------------------------------------------------------------------
+  function can(cap) { return Boolean(state.caps && state.caps[cap]); }
+
+  async function refreshIdentity() {
+    const me = await RoostAPI.whoami();
+    state.identity = me.identity;
+    state.caps = me.capabilities || {};
+    $("#me").textContent = me.identity.authenticated
+      ? `${me.identity.name} · ${me.identity.role}` : "signed out (viewer)";
+    $("#signout").hidden = !me.identity.authenticated;
+    const c = state.caps;
+    $("#room-controls").hidden = !(c.control);
+    $("#composer").querySelector("#send").disabled = !(c.post);
+    return me;
+  }
+
+  $("#loginform").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    $("#login-err").textContent = "";
+    const name = $("#login-name").value.trim() || "operator";
+    const pass = $("#login-pass").value;
+    const key = $("#login-key").value.trim();
+    if (key) RoostAPI.setToken(key);
+    try {
+      if (pass) {
+        const out = await RoostAPI.login(name, pass);
+        RoostAPI.setSession(out.session);
+      }
+      const me = await refreshIdentity();
+      if (!me.identity.authenticated && !key && !RoostAPI.token) {
+        $("#login-err").textContent = "enter a name and password, or paste the operator key";
+        return;
+      }
+      await enterApp();
+    } catch (e) {
+      $("#login-err").textContent = e.message || "sign-in failed";
+    }
+  });
+
+  $("#signout").addEventListener("click", async () => {
+    try { await RoostAPI.logout(); } catch (e) {}
+    RoostAPI.clearAuth();
+    state.identity = null; state.caps = {};
+    $("#nav").hidden = true;
+    show("login");
+    refreshIdentity().then((me) => { $("#anon-hint").hidden = me.token_required; }).catch(() => {});
+  });
+
+  async function enterApp() {
+    show("room");
+    await refreshRoost();
+    await loadProjects();
+    startRoom();
+  }
+
+  // ---- room: status / birds -----------------------------------------------------------
+  async function refreshRoost() {
+    try {
+      const info = await RoostAPI.roost();
+      state.roost = info;
+      $("#room-mode").textContent = `${info.mode}${info.paused_all ? " · paused" : ""} · ${info.birds.length} birds`;
+      $("#room-mission").textContent = info.mission || "";
+      $("#birds").innerHTML = (info.birds || []).map((b) => {
+        const h = b.health || {};
+        const healthy = h.healthy ? "ok" : "bad";
+        const st = b.state === "thinking" ? "work" : "";
+        return `<div class="bird" data-bird="${esc(b.id)}">
+          <div><span class="name">${esc(b.name)}</span><span class="pill">${esc(b.role)}</span><span class="pill ${healthy}">${h.healthy ? "ok" : esc(h.reason || "unwell")}</span><span class="pill ${st}">${esc(b.state)}</span>${b.paused ? '<span class="pill">paused</span>' : ""}</div>
+          <div class="intent">${esc(b.intent || "…")}</div>
+          <div class="meta">${esc(b.id)} · ${esc(b.model)} · turns ${b.turn_count} · score ${b.degeneracy_score}</div>
+        </div>`;
+      }).join("");
+    } catch (e) { /* keep last known */ }
+  }
+
+  // ---- room: feed ---------------------------------------------------------------------
+  function renderFeed() {
+    const el = $("#feed");
+    el.innerHTML = state.messages.map((m) => {
+      const think = m.meta && m.meta.thinking
+        ? `<span class="think">thinking · ${esc(m.meta.thinking).slice(0, 2000)}</span>` : "";
+      return `<div class="msg ${esc(m.author_type)}"><span class="ts">${esc((m.ts || "").slice(11, 19))}</span><span class="who">${esc(m.author_name)}</span>${think}${esc(m.text)}</div>`;
+    }).join("");
+    el.scrollTop = el.scrollHeight;
+  }
+
+  async function fetchFeed(sinceId) {
+    try {
+      const data = await RoostAPI.messages({ limit: 80, sinceId: sinceId || undefined });
+      let added = false;
+      for (const m of data.messages) {
+        if (m.id && m.id <= state.lastId) continue;
+        state.messages.push(m);
+        if (m.id) state.lastId = m.id;
+        added = true;
+      }
+      if (state.messages.length > 300) state.messages = state.messages.slice(-300);
+      if (added) renderFeed();
+    } catch (e) {}
+  }
+
+  $("#composer").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const input = $("#text");
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = "";
+    $("#composer-err").textContent = "";
+    try {
+      if (text.startsWith("!")) await RoostAPI.command(text);
+      else await RoostAPI.postMessage(text);
+      await fetchFeed();
+    } catch (e) { $("#composer-err").textContent = e.message || "could not post"; }
+  });
+
+  $("#pauseall").addEventListener("click", async () => { try { await RoostAPI.pause(); await refreshRoost(); } catch (e) {} });
+  $("#resumeall").addEventListener("click", async () => { try { await RoostAPI.resume(); await refreshRoost(); } catch (e) {} });
+
+  function startRoom() {
+    if (state.es || state.feedTimer) return;
+    fetchFeed().then(() => renderFeed());
+    refreshRoost();
+    state.roomTimer = setInterval(refreshRoost, 4000);
+    state.es = RoostAPI.stream(() => { fetchFeed(state.lastId); refreshRoost(); });
+    state.feedTimer = setInterval(() => fetchFeed(state.lastId), 5000);
+  }
+  function stopRoom() {
+    if (state.es) { try { state.es.close(); } catch (e) {} state.es = null; }
+    if (state.feedTimer) { clearInterval(state.feedTimer); state.feedTimer = null; }
+    if (state.roomTimer) { clearInterval(state.roomTimer); state.roomTimer = null; }
+  }
+
+  // ---- tasks + projects ---------------------------------------------------------------
+  const STATUS_CYCLE = { todo: "in_progress", in_progress: "done", done: "todo", blocked: "in_progress", cancelled: "in_progress" };
+
+  async function loadProjects() {
+    try {
+      const out = await RoostAPI.projects();
+      state.projects = out.projects || [];
+      const sel = $("#projsel");
+      const cur = state.projectFilter;
+      sel.innerHTML = `<option value="">All projects</option>` +
+        state.projects.map((p) => `<option value="${esc(p.id)}">${esc(p.name || p.id)} (${p.open || 0}/${p.tasks || 0})</option>`).join("");
+      sel.value = cur;
+      $("#projectlist").innerHTML = state.projects.map((p) =>
+        `<div class="projectrow ${state.projectFilter === p.id ? "active" : ""}" data-project="${esc(p.id)}">
+          <span>${esc(p.name || p.id)}</span><span class="count">${p.open || 0} open / ${p.tasks || 0}</span></div>`).join("");
+    } catch (e) {}
+  }
+
+  function renderTasks() {
+    const el = $("#tasklist");
+    if (!state.tasks.length) { el.innerHTML = '<div class="muted">No tasks in this view.</div>'; return; }
+    el.innerHTML = state.tasks.map((t) => {
+      const notes = (t.notes || []).length;
+      return `<div class="task ${esc(t.status)}">
+        <div class="taskhead"><span class="taskid">#${t.id}</span><span class="tasktitle">${esc(t.title)}</span>
+          <span class="st st-${esc(t.status)}">${esc(t.status)}</span>
+          ${t.project && t.project !== "general" ? `<span class="projpill">${esc(t.project)}</span>` : ""}
+          ${can("control") ? `<button class="sm next" data-id="${t.id}" title="cycle status">→ ${STATUS_CYCLE[t.status] || "todo"}</button>` : ""}
+        </div>
+        <div class="taskmeta">${t.assignee ? "@" + esc(t.assignee) + " · " : ""}p${t.priority}${notes ? " · " + notes + " notes" : ""}${t.due_at ? " · due " + esc(t.due_at.slice(0, 10)) : ""}</div>
+        ${t.description ? `<div class="taskdesc">${esc(t.description)}</div>` : ""}
+      </div>`;
+    }).join("");
+  }
+
+  async function loadTasks() {
+    try {
+      const out = await RoostAPI.tasks(state.projectFilter || "");
+      state.tasks = out.tasks || [];
+      renderTasks();
+      await loadProjects();
+    } catch (e) {}
+  }
+
+  $("#projsel").addEventListener("change", (ev) => { state.projectFilter = ev.target.value; loadTasks(); });
+  $("#projectlist").addEventListener("click", (ev) => {
+    const row = ev.target.closest(".projectrow");
+    if (!row) return;
+    state.projectFilter = state.projectFilter === row.dataset.project ? "" : row.dataset.project;
+    loadTasks();
+  });
+  $("#addtask").addEventListener("click", async () => {
+    const input = $("#newtask");
+    const title = input.value.trim();
+    if (!title) return;
+    input.value = "";
+    const body = { title };
+    if (state.projectFilter) body.project = state.projectFilter;
+    try { await RoostAPI.addTask(body); await loadTasks(); } catch (e) {}
+  });
+  $("#newtask").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); $("#addtask").click(); } });
+  $("#tasklist").addEventListener("click", async (ev) => {
+    const b = ev.target.closest("button.next");
+    if (!b) return;
+    const t = state.tasks.find((x) => String(x.id) === b.dataset.id);
+    if (!t) return;
+    try { await RoostAPI.updateTask(t.id, { status: STATUS_CYCLE[t.status] || "todo" }); await loadTasks(); } catch (e) {}
+  });
+
+  // ---- settings -----------------------------------------------------------------------
+  async function loadSettings() {
+    try {
+      await refreshRoost();
+      $("#mission-text").value = (state.roost && state.roost.mission) || "";
+      $("#mode-now").textContent = state.roost ? `${state.roost.mode}${state.roost.paused_all ? " · paused" : ""}` : "";
+    } catch (e) {}
+  }
+  $("#savemission").addEventListener("click", async () => {
+    $("#mission-err").textContent = "";
+    try { await RoostAPI.setMission($("#mission-text").value); await refreshRoost(); } catch (e) { $("#mission-err").textContent = e.message || "failed"; }
+  });
+
+  // ---- boot ---------------------------------------------------------------------------
+  (async () => {
+    // the operator key may come in the URL fragment (#key=...) as on the status page
+    try {
+      const frag = new URLSearchParams(location.hash.slice(1));
+      if (frag.get("key")) RoostAPI.setToken(frag.get("key"));
+    } catch (e) {}
+    await refreshIdentity().then((me) => {
+      if (me.identity.authenticated || !me.token_required) return enterApp();
+      show("login");
+      $("#anon-hint").hidden = me.token_required;
+    }).catch(() => { show("login"); });
+  })();
+})();

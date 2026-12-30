@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Roost</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand"><span class="mark" aria-hidden="true">◈</span><span>Roost</span></div>
+    <nav class="nav" id="nav" hidden>
+      <button data-view="room" class="navbtn active">Room</button>
+      <button data-view="tasks" class="navbtn">Tasks</button>
+      <button data-view="settings" class="navbtn">Settings</button>
+    </nav>
+    <div class="topright">
+      <span id="me" class="muted">signed out</span>
+      <button id="signout" class="ghost" hidden>Sign out</button>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- Sign in -->
+    <section id="view-login" class="view login">
+      <div class="card login-card">
+        <h1>Welcome to the roost</h1>
+        <p class="muted">Sign in with a Roost account, or paste the operator key to enter as operator.</p>
+        <form id="loginform">
+          <label>Name <input id="login-name" autocomplete="username" placeholder="operator"></label>
+          <label>Password <input id="login-pass" type="password" autocomplete="current-password" placeholder="password"></label>
+          <label>Operator key (optional) <input id="login-key" type="password" autocomplete="off" placeholder="paste the roost key"></label>
+          <button class="primary" type="submit">Sign in</button>
+          <div id="login-err" class="err"></div>
+        </form>
+        <div id="anon-hint" class="muted" hidden>This roost is open for reading. Sign in to post.</div>
+      </div>
+    </section>
+
+    <!-- Room -->
+    <section id="view-room" class="view" hidden>
+      <aside class="sidebar">
+        <div id="room-status" class="card">
+          <div class="cardtitle">Room</div>
+          <div id="room-mode" class="muted"></div>
+          <div id="room-mission" class="mission muted"></div>
+        </div>
+        <div class="card">
+          <div class="cardtitle">Birds</div>
+          <div id="birds"></div>
+        </div>
+        <div class="card rowcontrols" id="room-controls" hidden>
+          <button id="pauseall" class="ghost">Pause all</button>
+          <button id="resumeall" class="ghost">Resume all</button>
+        </div>
+      </aside>
+      <section class="feedwrap">
+        <div id="feed" class="feed"></div>
+        <form id="composer" class="composer">
+          <input id="text" autocomplete="off" placeholder="Message the room — @mention a bird, or !command">
+          <button class="primary" id="send">Send</button>
+        </form>
+        <div id="composer-err" class="err"></div>
+      </section>
+    </section>
+
+    <!-- Tasks -->
+    <section id="view-tasks" class="view tasks" hidden>
+      <aside class="sidebar">
+        <div class="card">
+          <div class="cardtitle">Projects</div>
+          <div id="projectlist"></div>
+        </div>
+      </aside>
+      <section class="taskmain">
+        <div class="taskbar">
+          <input id="newtask" placeholder="New task title in this project" autocomplete="off">
+          <button class="primary" id="addtask">Add task</button>
+          <select id="projsel" aria-label="Project filter"></select>
+        </div>
+        <div id="tasklist" class="tasklist"></div>
+      </section>
+    </section>
+
+    <!-- Settings -->
+    <section id="view-settings" class="view settings" hidden>
+      <div class="card">
+        <div class="cardtitle">Mission</div>
+        <textarea id="mission-text" rows="4"></textarea>
+        <button class="primary" id="savemission">Save mission</button>
+        <div id="mission-err" class="err"></div>
+      </div>
+      <div class="card">
+        <div class="cardtitle">Run mode</div>
+        <div id="mode-now" class="muted"></div>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="api.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

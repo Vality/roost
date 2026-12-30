@@ -13,7 +13,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Web
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -741,6 +741,30 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
     @app.get("/", response_class=HTMLResponse)
     async def index() -> HTMLResponse:
         return HTMLResponse(STATUS_PAGE, headers={"Referrer-Policy": "no-referrer"})
+
+    # --- first-party web app (/app): static files from the repo's web/ directory ---------
+    # A client of the REST/SSE API (see docs/webapp.md); the / status page remains the
+    # minimal viewer. Served from disk so it can be edited without a rebuild.
+    from pathlib import Path as _Path
+
+    web_dir = _Path(__file__).resolve().parents[2] / "web"
+    if web_dir.is_dir():
+        @app.get("/app", include_in_schema=False)
+        async def webapp_index() -> HTMLResponse:
+            return HTMLResponse((web_dir / "index.html").read_text(encoding="utf-8"),
+                                headers={"Referrer-Policy": "no-referrer"})
+
+        @app.get("/app/{path:path}", include_in_schema=False)
+        async def webapp_file(path: str) -> Response:
+            safe = _Path(path).name  # flat asset names only (style.css, api.js, app.js)
+            target = web_dir / safe
+            if not safe or not target.is_file():
+                raise HTTPException(404, "not found")
+            ctype = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
+                     ".js": "application/javascript; charset=utf-8", ".svg": "image/svg+xml",
+                     ".png": "image/png", ".json": "application/json"}.get(target.suffix, "application/octet-stream")
+            return Response(content=target.read_bytes(), media_type=ctype,
+                            headers={"Referrer-Policy": "no-referrer"})
 
     # --- birds -------------------------------------------------------------------------
 

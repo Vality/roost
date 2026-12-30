@@ -91,4 +91,4 @@ rate-limited, the HTTP API rejects query-string keys, and sessions expire.
 
 ## Credits & licence
 
-MIT. See [CREDITS.md](CREDITS.md).
+**GNU AGPL-3.0** (or later). See [CREDITS.md](CREDITS.md) and the repository's `LICENSE`.

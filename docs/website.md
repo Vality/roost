@@ -62,9 +62,10 @@ hard-coded host.
 ## When the licence changes
 
 No licence text is baked into the site theme: `CREDITS.md` is included into the
-site's Credits page at build time, and the footer says "MIT licensed" in
-`mkdocs.yml`. If the project moves to AGPL when opened publicly, update the root
-`LICENSE`, `CREDITS.md`, the `copyright:` line in `mkdocs.yml`
-(`copyright: AGPL-3.0 · …`) and `license = { text = "AGPL-3.0-or-later" }` in
-`pyproject.toml` — one place each; the site then shows the new licence on the
-Credits page and the footer.
+site's Credits page at build time, and the footer says "AGPL-3.0 licensed" in
+`mkdocs.yml`. The project was relicensed to **GNU AGPL-3.0-or-later** when it was
+opened publicly (2026-12-30): the root `LICENSE` is the AGPL-3.0 text,
+`CREDITS.md` keeps the attribution and dependency table, the `copyright:` line in
+`mkdocs.yml` and `license = { text = "AGPL-3.0-or-later" }` in `pyproject.toml`
+reflect it, and the site shows the licence on the Credits page and footer. Future
+licence changes touch those same four places.

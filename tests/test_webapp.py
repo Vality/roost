@@ -42,7 +42,8 @@ def test_webapp_files_exist_and_are_self_contained():
     for vid in ("view-login", "view-room", "view-tasks", "view-workspaces", "view-shifts",
                 "view-ssh", "view-blog", "view-setup", "view-settings", "feed", "birdlist",
                 "tasklist", "projsel", "wslist", "shiftlist", "sshlist", "bloglist",
-                "setupstatus", "setupsummary", "setupreply"):
+                "setupstatus", "setupsummary", "setupreply", "ws-id", "ws-root", "ws-save",
+                "wserr"):
         assert f'id="{vid}"' in html or vid in ("birdlist",)
     appjs = (WEB / "app.js").read_text()
     for token in ("RoostAPI.whoami", "RoostAPI.login", "RoostAPI.roost", "RoostAPI.messages",
@@ -52,7 +53,8 @@ def test_webapp_files_exist_and_are_self_contained():
                   "RoostAPI.sshApprove", "RoostAPI.sshDeny", "RoostAPI.blog",
                   "RoostAPI.blogEntries", "RoostAPI.blogApprove", "RoostAPI.setup",
                   "RoostAPI.setupStart", "RoostAPI.setupSay", "RoostAPI.setupSave",
-                  "RoostAPI.setupCancel"):
+                  "RoostAPI.setupCancel", "RoostAPI.addWorkspace",
+                  "RoostAPI.updateWorkspace", "RoostAPI.deleteWorkspace"):
         assert token in appjs, token
     apijs = (WEB / "api.js").read_text()
     for path in ("/api/whoami", "/api/login", "/api/roost", "/api/messages", "/api/projects",

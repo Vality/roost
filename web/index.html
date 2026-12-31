@@ -92,11 +92,29 @@
 
     <!-- Workspaces -->
     <section id="view-workspaces" class="view workspaces" hidden>
-      <div class="card">
-        <div class="cardtitle">Workspaces</div>
-        <div id="wslist" class="muted">Loading...</div>
+      <section class="taskmain">
+        <div class="taskbar">
+          <div class="cardtitle" style="margin:0">Workspaces</div>
+          <button class="ghost sm" id="reloadworkspaces">Refresh</button>
+        </div>
+        <div id="wslist" class="workspacelist muted">Loading...</div>
         <div id="ws-err" class="err"></div>
-      </div>
+        <div class="task workspaceform">
+          <div class="taskhead"><span class="tasktitle" id="wsformtitle">New workspace</span></div>
+          <input id="ws-id" placeholder="id (e.g. roost-dev)" />
+          <input id="ws-root" placeholder="root (absolute path)" />
+          <input id="ws-name" placeholder="display name (optional)" />
+          <input id="ws-model" placeholder="model (optional)" />
+          <input id="ws-sandbox" placeholder="sandbox profile (optional)" />
+          <textarea id="ws-desc" rows="2" placeholder="description (optional)"></textarea>
+          <input id="ws-tools" placeholder="tools, comma-separated (optional)" />
+          <div class="chips">
+            <button class="sm" id="ws-save">Save workspace</button>
+            <button class="ghost sm" id="ws-reset">Clear</button>
+          </div>
+          <div id="wserr" class="err"></div>
+        </div>
+      </section>
     </section>
 
     <!-- Shifts -->

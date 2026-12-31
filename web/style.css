@@ -183,3 +183,9 @@ body.theme-light .composer { background: rgba(246, 243, 236, .9); }
 /* Amber theme: warm high-contrast */
 body.theme-amber { --bg: #171208; --bg-raised: #20180c; --bg-input: #1a1409; --line: #4a3a1c; --line-soft: #382c15; --ink: #f2e6cd; --ink-dim: #c7b38a; --ink-faint: #a08a5f; --amber: #f0b24a; --amber-soft: #3a2c10; --green: #9ed07a; --red: #ef8f6a; --blue: #e8c98a; }
 body.theme-amber { background: radial-gradient(1200px 600px at 80% -10%, #2a1f0a 0%, var(--bg) 60%); }
+
+/* Workspaces tab (#174) */
+.workspaces .taskmain { max-width: 900px; }
+.workspacelist { display: flex; flex-direction: column; gap: 10px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.chip { font-size: 11px; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--line-soft); color: inherit; opacity: .85; }

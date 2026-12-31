@@ -13,6 +13,7 @@
     <nav class="nav" id="nav" hidden>
       <button data-view="room" class="navbtn active">Room</button>
       <button data-view="tasks" class="navbtn">Tasks</button>
+      <button data-view="workspaces" class="navbtn">Workspaces</button>
       <button data-view="settings" class="navbtn">Settings</button>
     </nav>
     <div class="topright">
@@ -82,6 +83,15 @@
         </div>
         <div id="tasklist" class="tasklist"></div>
       </section>
+    </section>
+
+    <!-- Workspaces -->
+    <section id="view-workspaces" class="view workspaces" hidden>
+      <div class="card">
+        <div class="cardtitle">Workspaces</div>
+        <div id="wslist" class="muted">Loading...</div>
+        <div id="ws-err" class="err"></div>
+      </div>
     </section>
 
     <!-- Settings -->

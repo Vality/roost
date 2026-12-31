@@ -16,6 +16,7 @@
     projects: [],
     projectFilter: "",
     tasks: [],
+    workspaces: [],
     es: null,
     feedTimer: null,
     roomTimer: null,
@@ -27,13 +28,14 @@
   // ---- view switching ----------------------------------------------------------------
   function show(view) {
     state.view = view;
-    ["login", "room", "tasks", "settings"].forEach((v) => {
+    ["login", "room", "tasks", "workspaces", "settings"].forEach((v) => {
       $("#view-" + v).hidden = v !== view;
     });
     if (view !== "login") $("#nav").hidden = false;
     document.querySelectorAll(".navbtn").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
     if (view === "room") { startRoom(); } else { stopRoom(); }
     if (view === "tasks") loadTasks();
+    if (view === "workspaces") loadWorkspaces();
     if (view === "settings") loadSettings();
   }
   $("#nav").addEventListener("click", (ev) => {
@@ -344,6 +346,43 @@
     if (!t) return;
     try { await RoostAPI.updateTask(t.id, { status: STATUS_CYCLE[t.status] || "todo" }); await loadTasks(); } catch (e) {}
   });
+
+  // ---- workspaces (read-only list; #174 slice 1) --------------------------------------
+  function renderWorkspaces() {
+    const el = $("#wslist");
+    if (!state.workspaces.length) { el.innerHTML = '<div class="muted">No workspaces configured.</div>'; return; }
+    el.classList.remove("muted");
+    el.innerHTML = state.workspaces.map((w) => {
+      const meta = [
+        "root " + w.root,
+        (w.tools && w.tools.length) ? "tools: " + w.tools.join(", ") : "tools: bird default",
+        w.model ? "model " + w.model : "",
+        w.sandbox_profile ? "sandbox " + w.sandbox_profile : "",
+        (w.birds && w.birds.length) ? "birds: " + w.birds.join(", ") : "",
+      ].filter(Boolean).map(esc).join(" \u00b7 ");
+      const perms = Object.keys(w.permissions || {}).length
+        ? `<div class="taskmeta">permissions: ${esc(JSON.stringify(w.permissions))}</div>` : "";
+      return `<div class="wsrow">
+        <div class="taskhead"><span class="tasktitle">${esc(w.name || w.id)}</span><span class="pill">${esc(w.id)}</span></div>
+        ${w.description ? `<div class="taskdesc">${esc(w.description)}</div>` : ""}
+        <div class="taskmeta">${meta}</div>
+        ${perms}
+      </div>`;
+    }).join("");
+  }
+
+  async function loadWorkspaces() {
+    $("#ws-err").textContent = "";
+    try {
+      const out = await RoostAPI.workspaces();
+      state.workspaces = out.workspaces || [];
+      renderWorkspaces();
+    } catch (e) {
+      state.workspaces = [];
+      $("#wslist").innerHTML = "";
+      $("#ws-err").textContent = e.message || "could not load workspaces";
+    }
+  }
 
   // ---- settings -----------------------------------------------------------------------
   async function loadSettings() {

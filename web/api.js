@@ -62,6 +62,7 @@ const RoostAPI = (() => {
     deleteMessage: (id, hard) => request("DELETE", `/api/messages/${id}` + (hard ? "?hard=true" : "")),
     approveMessage: (id) => request("POST", `/api/messages/${id}/approve`, {}),
     channels: () => request("GET", "/api/channels"),
+    workspaces: () => request("GET", "/api/workspaces"),
     settings: () => request("GET", "/api/settings"),
     saveSettings: (prefs) => request("PUT", "/api/settings", prefs),
     trigger: (birdId) => request("POST", `/api/birds/${encodeURIComponent(birdId)}/trigger`, {}),

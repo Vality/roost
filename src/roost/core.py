@@ -1164,7 +1164,7 @@ class Roost:
     @staticmethod
     def _project_dict(p: Project) -> dict[str, Any]:
         return {"id": p.id, "name": p.name, "description": p.description, "status": p.status,
-                "root": p.root, "workspace": p.workspace, "created_by": p.created_by,
+                "root": p.root, "workspace": p.workspace, "room": p.room, "created_by": p.created_by,
                 "created_at": p.created_at, "updated_at": p.updated_at}
 
     def project_info(self, project_id: str) -> dict[str, Any] | None:
@@ -1182,7 +1182,7 @@ class Roost:
 
     async def add_project(self, project_id: str, name: str = "", description: str = "",
                           status: str = "active", root: str | None = None,
-                          workspace: str | None = None,
+                          workspace: str | None = None, room: str | None = None,
                           author_id: str = "operator") -> Project:
         pid = self._normalize_project_id(project_id)
         if not pid or pid == "general" and project_id == "":
@@ -1196,14 +1196,29 @@ class Roost:
                        description=description or "", status=st,
                        root=(str(root).strip() if root else None),
                        workspace=(str(workspace).strip() if workspace else None),
+                       room=self._project_room(room),
                        created_by=author_id)
         self.store.add_project(proj)
         self.store.add_event("project_added", None, project_id=pid, name=proj.name, by=author_id)
         await self._emit_event("project", None, action="added", project=self._project_dict(proj))
         return proj
 
+    def _project_room(self, room: str | None) -> str | None:
+        """Validate a project's room (channel id). Unknown channels are ignored, not fatal."""
+        rid = str(room).strip() if room else None
+        if not rid:
+            return None
+        return rid if self.cfg.channel(rid) is not None else None
+
     async def update_project(self, project_id: str, author_id: str = "operator", **fields: Any) -> Project | None:
         pid = self._normalize_project_id(project_id)
+        if "room" in fields:
+            # an empty string clears the room; an unknown channel is ignored (keeps the old one)
+            raw = str(fields["room"]).strip() if fields["room"] is not None else ""
+            if not raw:
+                fields["room"] = ""
+            else:
+                fields["room"] = self._project_room(raw) or ""
         if "status" in fields and fields["status"] is not None:
             st = str(fields["status"]).strip().lower()
             if st not in PROJECT_STATUSES:

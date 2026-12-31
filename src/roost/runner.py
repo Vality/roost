@@ -135,6 +135,24 @@ class AgentRunner:
 
     # --- helpers ----------------------------------------------------------------------
 
+    def _activation_channel(self, home: str, task_id: int | None) -> str:
+        """The room this activation talks in (#188 slice 3).
+
+        A task belongs to a project; a project may name a room (`projects.room`) — the
+        channel where its work is discussed. That room replaces the bird's home channel
+        for the whole activation (say, posts, the prompt's channel context). Falls back
+        to `home` when there is no task, no project room, or the room is not a known
+        channel."""
+        if task_id is None:
+            return home
+        try:
+            t = self.store.get_task(int(task_id))
+            p = self.store.get_project(t.project) if (t is not None and t.project) else None
+        except Exception:
+            return home
+        room = getattr(p, "room", None) if p is not None else None
+        return room if (room and self.cfg.channel(room) is not None) else home
+
     def _tool_context(self, bird_id: str, channel: str,
                       task_id: int | None = None) -> ToolContext:
         return ToolContext(store=self.store, cfg=self.cfg, bird_id=bird_id, channel=channel,
@@ -253,7 +271,7 @@ class AgentRunner:
                         cancel: asyncio.Event) -> None:
         bird_id = inp.bird_id
         bcfg = self.cfg.bird(bird_id)
-        channel = bcfg.channel if bcfg else "general"
+        channel = self._activation_channel(bcfg.channel if bcfg else "general", inp.task_id)
         run_cfg = self.cfg.run
         model_ref, max_out, temp, thinking = self._model_for(bird_id)
 

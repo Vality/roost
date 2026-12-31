@@ -353,3 +353,42 @@ async def test_trigger_bird_threads_task_id_to_the_tool_context(tmp_path):
     assert out.activated is True
     assert seen and seen[0].task_id == t_site.id
     assert seen[0].workspace().id == "beta"
+
+
+@pytest.mark.asyncio
+async def test_scheduler_nudge_carries_the_birds_in_progress_task(tmp_path):
+    """A scheduler nudge for a bird with an in_progress task it owns activates with that
+    task_id, so the task's project workspace scopes its tools (#188 slice 3 wiring)."""
+    r = _ws_roost(tmp_path)
+    r.store.add_project(Project(id="site", name="Site", workspace="beta"))
+    t_site = r.store.add_task(Task(title="site work", project="site", status="in_progress",
+                                   assignee="wren"))
+    # a todo task and someone else's in_progress task must not be picked
+    r.store.add_task(Task(title="later", project="site", status="todo", assignee="wren"))
+    r.store.add_task(Task(title="magpie's", project="site", status="in_progress",
+                          assignee="magpie"))
+    r.store.add_task(Task(title="magpie's todo", project="site", status="todo",
+                          assignee="magpie"))
+    seen: list[ToolContext] = []
+    orig = r.runner._tool_context
+
+    def spy(bird_id, channel, task_id=None):
+        c = orig(bird_id, channel, task_id=task_id)
+        seen.append(c)
+        return c
+
+    r.runner._tool_context = spy
+    r.scheduler.nudge("wren")
+    await r.wait_background()
+    assert seen and seen[0].task_id == t_site.id
+    assert seen[0].workspace().id == "beta"
+    # magpie has an in_progress task too -> that one is carried
+    seen.clear()
+    r.scheduler.nudge("magpie")
+    await r.wait_background()
+    assert seen and seen[0].task_id is not None and seen[0].task_id != t_site.id
+    # a bird with no in_progress task of its own is nudged without a task (old behaviour)
+    seen.clear()
+    r.scheduler.nudge("sparrow")
+    await r.wait_background()
+    assert seen and seen[0].task_id is None

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Roost</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="/app/style.css">
 </head>
 <body>
 <div id="app">
@@ -43,6 +43,7 @@
       <aside class="sidebar">
         <div id="room-status" class="card">
           <div class="cardtitle">Room</div>
+          <select id="channelsel" aria-label="Channel" title="Switch channel"></select>
           <div id="room-mode" class="muted"></div>
           <div id="room-mission" class="mission muted"></div>
         </div>
@@ -58,7 +59,7 @@
       <section class="feedwrap">
         <div id="feed" class="feed"></div>
         <form id="composer" class="composer">
-          <input id="text" autocomplete="off" placeholder="Message the room — @mention a bird, or !command">
+          <input id="text" autocomplete="off" placeholder="Message #general — @mention a bird, or !command">
           <button class="primary" id="send">Send</button>
         </form>
         <div id="composer-err" class="err"></div>
@@ -86,6 +87,20 @@
     <!-- Settings -->
     <section id="view-settings" class="view settings" hidden>
       <div class="card">
+        <div class="cardtitle">My settings</div>
+        <div id="user-settings">
+          <label>Display name <input id="pref-name" autocomplete="nickname" placeholder="how your name shows in the room"></label>
+          <label>Theme <select id="pref-theme">
+            <option value="dark">Roost dark</option>
+            <option value="light">Paper (light)</option>
+            <option value="amber">Amber</option>
+          </select></label>
+          <label>Default channel <select id="pref-channel"></select></label>
+          <button class="primary" id="saveprefs">Save my settings</button>
+          <div id="prefs-err" class="err"></div>
+        </div>
+      </div>
+      <div class="card">
         <div class="cardtitle">Mission</div>
         <textarea id="mission-text" rows="4"></textarea>
         <button class="primary" id="savemission">Save mission</button>
@@ -98,7 +113,7 @@
     </section>
   </main>
 </div>
-<script src="api.js"></script>
-<script src="app.js"></script>
+<script src="/app/api.js"></script>
+<script src="/app/app.js"></script>
 </body>
 </html>

@@ -294,6 +294,102 @@ class Roost:
                 return ident
         return self.anonymous_identity()
 
+    # --- per-user settings (the web app's display prefs; kv-backed, no users-table change) --
+
+    USER_SETTINGS_DEFAULTS: dict[str, Any] = {"display_name": "", "theme": "dark", "channel": "general"}
+    USER_SETTINGS_THEMES = ("dark", "light", "amber")
+
+    def _user_settings_key(self, identity: Identity | None) -> str:
+        name = (identity.name if identity is not None else None) or "anonymous"
+        return f"user_settings:{name}"
+
+    def get_user_settings(self, identity: Identity | None) -> dict[str, Any]:
+        prefs = dict(self.USER_SETTINGS_DEFAULTS)
+        raw = self.store.kv_get(self._user_settings_key(identity))
+        if raw:
+            try:
+                saved = __import__("json").loads(raw)
+                if isinstance(saved, dict):
+                    for k in prefs:
+                        if k in saved and saved[k] is not None:
+                            prefs[k] = saved[k]
+            except Exception:
+                log.debug("bad user settings json", exc_info=True)
+        return prefs
+
+    def set_user_settings(self, identity: Identity | None, patch: dict[str, Any]) -> dict[str, Any]:
+        """Merge a patch into the caller's stored settings and return the full prefs."""
+        prefs = self.get_user_settings(identity)
+        if patch.get("display_name") is not None:
+            prefs["display_name"] = str(patch["display_name"]).strip()[:60]
+        if patch.get("theme") is not None:
+            theme = str(patch["theme"]).strip().lower()
+            if theme not in self.USER_SETTINGS_THEMES:
+                raise ValueError(f"unknown theme {theme!r}; valid: {', '.join(self.USER_SETTINGS_THEMES)}")
+            prefs["theme"] = theme
+        if patch.get("channel") is not None:
+            ch = str(patch["channel"]).strip()
+            if ch and ch != "*" and self.cfg.channel(ch) is None:
+                raise ValueError(f"unknown channel {ch!r}")
+            prefs["channel"] = ch or "general"
+        self.store.kv_set(self._user_settings_key(identity),
+                          __import__("json").dumps(prefs))
+        return prefs
+
+    # --- message moderation --------------------------------------------------------------
+
+    async def edit_message(self, mid: int, text: str, editor: str = "operator") -> Message | None:
+        """Moderation edit: replace a message's text; marks it edited in meta."""
+        m = self.store.get_message(mid)
+        if m is None:
+            return None
+        text = (text or "").strip()
+        if not text:
+            raise ValueError("message text must not be empty")
+        meta = dict(m.meta or {})
+        meta["edited"] = True
+        meta["edited_by"] = editor
+        meta["edited_at"] = utcnow()
+        out = self.store.update_message(mid, text=text, meta=meta)
+        if out is not None:
+            await self._emit_event("message_edited", None, message=_msg_dict(out))
+        return out
+
+    async def delete_message(self, mid: int, deleter: str = "operator",
+                             soft: bool = True) -> Message | None:
+        """Moderation delete: soft-delete keeps the row (meta.deleted) so the feed shows a
+        tombstone; hard delete removes it. Returns the message (tombstoned) or None."""
+        m = self.store.get_message(mid)
+        if m is None:
+            return None
+        if soft:
+            meta = dict(m.meta or {})
+            meta["deleted"] = True
+            meta["deleted_by"] = deleter
+            meta["deleted_at"] = utcnow()
+            out = self.store.update_message(mid, meta=meta)
+            if out is not None:
+                await self._emit_event("message_deleted", None, message=_msg_dict(out))
+            return out
+        self.store.delete_message(mid)
+        await self._emit_event("message_deleted", None, message={"id": mid, "hard": True})
+        return m
+
+    async def approve_message(self, mid: int, approver: str = "operator") -> Message | None:
+        """Moderation approve: clears any pending flag and records who approved it."""
+        m = self.store.get_message(mid)
+        if m is None:
+            return None
+        meta = dict(m.meta or {})
+        meta.pop("pending", None)
+        meta["approved"] = True
+        meta["approved_by"] = approver
+        meta["approved_at"] = utcnow()
+        out = self.store.update_message(mid, meta=meta)
+        if out is not None:
+            await self._emit_event("message_approved", None, message=_msg_dict(out))
+        return out
+
     async def post_message(self, text: str, author: str | None = None, channel: str = "general",
                            content: list[ContentBlock] | None = None,
                            author_type: str = "human",

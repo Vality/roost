@@ -96,6 +96,17 @@ class CommandIn(BaseModel):
     author: str | None = None
 
 
+class MessageEditIn(BaseModel):
+    text: str
+    author: str | None = None
+
+
+class UserSettingsIn(BaseModel):
+    display_name: str | None = None
+    theme: str | None = None
+    channel: str | None = None
+
+
 class TriggerIn(BaseModel):
     text: str | None = None
     reason: str = "command"
@@ -635,13 +646,18 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
         lock the name out with exponential backoff (429 + Retry-After).
         """
         import secrets as _secrets
-        # C1: on a token-protected roost, /api/login requires the operator key
+        name = body.name or "operator"
+        # C1: on a token-protected roost, /api/login requires the operator key EXCEPT for an
+        # existing password account (a non-empty users table is no longer "fresh": the user
+        # was provisioned by an operator/admin, so they log in with name+password alone).
+        # Unknown names are still refused when a key is configured (no self-enrol).
         if require_token:
             caller = roost.identity_from_request(authorization=authorization,
                                                  x_roost_token=x_roost_token)
             if not caller.authenticated:
-                raise HTTPException(status_code=401, detail="login requires the operator key")
-        name = body.name or "operator"
+                u = roost.auth.get_user((name or "").strip().lower()[:64])
+                if u is None or not u.get("password_hash"):
+                    raise HTTPException(status_code=401, detail="login requires the operator key")
         # a separate, tighter rate limit on password attempts (per name + client host)
         login_limiter = getattr(app.state, "login_limiter", None)
         if login_limiter is not None:
@@ -750,6 +766,7 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
     web_dir = _Path(__file__).resolve().parents[2] / "web"
     if web_dir.is_dir():
         @app.get("/app", include_in_schema=False)
+        @app.get("/app/", include_in_schema=False)
         async def webapp_index() -> HTMLResponse:
             return HTMLResponse((web_dir / "index.html").read_text(encoding="utf-8"),
                                 headers={"Referrer-Policy": "no-referrer"})
@@ -833,6 +850,52 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
         msgs = roost.store.list_messages(channel=channel, since_ts=since, since_id=since_id,
                                          limit=limit)
         return {"messages": [_msg_dict(m) for m in msgs]}
+
+    @app.patch("/api/messages/{mid}", dependencies=[Depends(need("control"))])
+    async def edit_message(mid: int, body: MessageEditIn,
+                           identity: Any = Depends(current_identity)) -> dict[str, Any]:
+        """Moderation edit of a message's text (operator+)."""
+        try:
+            m = await roost.edit_message(mid, body.text, editor=identity.name)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if m is None:
+            raise HTTPException(404, "no such message")
+        return {"ok": True, "message": _msg_dict(m)}
+
+    @app.delete("/api/messages/{mid}", dependencies=[Depends(need("control"))])
+    async def delete_message(mid: int, hard: bool = False,
+                             identity: Any = Depends(current_identity)) -> dict[str, Any]:
+        """Moderation delete (operator+). Soft delete by default (tombstone in meta);
+        `?hard=true` removes the row."""
+        m = await roost.delete_message(mid, deleter=identity.name, soft=not hard)
+        if m is None:
+            raise HTTPException(404, "no such message")
+        return {"ok": True, "message": _msg_dict(m)}
+
+    @app.post("/api/messages/{mid}/approve", dependencies=[Depends(need("control"))])
+    async def approve_message(mid: int, identity: Any = Depends(current_identity)) -> dict[str, Any]:
+        """Moderation approve (operator+): clears a pending flag and records the approver."""
+        m = await roost.approve_message(mid, approver=identity.name)
+        if m is None:
+            raise HTTPException(404, "no such message")
+        return {"ok": True, "message": _msg_dict(m)}
+
+    @app.get("/api/settings")
+    async def get_settings(identity: Any = Depends(whoami_identity)) -> dict[str, Any]:
+        """Per-user settings (display name, theme, default channel). Anonymous users get
+        the default prefs; authenticated users get their stored prefs."""
+        return {"settings": roost.get_user_settings(identity)}
+
+    @app.put("/api/settings", dependencies=[Depends(need("post"))])
+    async def put_settings(body: UserSettingsIn,
+                           identity: Any = Depends(current_identity)) -> dict[str, Any]:
+        """Save the caller's own settings (any signed-in member+)."""
+        try:
+            prefs = roost.set_user_settings(identity, body.model_dump())
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"ok": True, "settings": prefs}
 
     @app.post("/api/command")
     async def command(body: CommandIn, identity: Any = Depends(current_identity),

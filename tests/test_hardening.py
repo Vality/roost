@@ -63,12 +63,17 @@ async def test_c1_login_requires_operator_key_when_token_configured():
         res = await c.post("/api/login", json={"name": "alice", "password": "pw-alice"}, headers=hk)
         assert res.status_code == 401
         assert r.auth.list_users() == []
-        # an admin creates the account; the user can then log in with the key
+        # an admin creates the account; the user can then log in with the key ...
         r.auth.register_with_password("alice", "pw-alice", "member")
         res = await c.post("/api/login", json={"name": "alice", "password": "pw-alice"}, headers=hk)
         assert res.status_code == 200
         assert res.json()["identity"]["role"] == "member"
-        # the attacker still cannot log in without the key
+        # ... and with name+password alone (an existing password account is not a fresh roost)
+        res = await c.post("/api/login", json={"name": "alice", "password": "pw-alice"})
+        assert res.status_code == 200 and res.json()["identity"]["role"] == "member"
+        res = await c.post("/api/login", json={"name": "alice", "password": "wrong"})
+        assert res.status_code == 401
+        # the attacker (unknown name) still cannot log in without the key
         res = await c.post("/api/login", json={"name": "attacker", "password": "pw-attacker"})
         assert res.status_code == 401
 

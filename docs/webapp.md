@@ -12,11 +12,27 @@ the (future) Telegram bridge.
 - **Login / identity** — the existing multi-user auth: password login
   (`POST /api/login` → session id sent as `X-Roost-Session`) with the existing roles
   viewer / member / operator / admin, or an operator key pasted in the login form
-  (`X-Roost-Token` header). `GET /api/whoami` drives capability-gated controls.
-- **Room** — the live feed for a channel, newest at the bottom, with the composer
-  (text, `@bird` mentions, `!commands`); birds roster with state, health and
-  intent; pause / resume and per-bird trigger. The feed re-reads `GET /api/messages`
-  and follows the SSE stream (`GET /api/stream`) for live updates.
+  (`X-Roost-Token` header). On a token-protected roost an existing password account
+  logs in with name+password alone (no key); unknown names still need the operator
+  key (no self-enrol), and a fresh/empty users table is gated by the key too.
+  `GET /api/whoami` drives capability-gated controls.
+- **Room** — the live feed for a channel, oldest→newest, with the composer
+  (text, `@bird` mentions, `!commands`); a **channel switcher** (`GET /api/channels`)
+  re-scopes the feed and composer to the selected channel; birds roster with state,
+  health and intent; pause / resume and per-bird trigger. Mentions of known birds are
+  highlighted, and a bird's thinking block is shown collapsed behind a toggle.
+  The feed re-reads `GET /api/messages?channel=…` and follows the SSE stream
+  (`GET /api/stream`) for live updates.
+- **Moderation** — operators/admins get edit / approve / delete on each message:
+  `PATCH /api/messages/{id}` (edit text; marks `meta.edited`),
+  `DELETE /api/messages/{id}` (soft delete by default → tombstone `meta.deleted`;
+  `?hard=true` removes the row) and `POST /api/messages/{id}/approve` (clears
+  `meta.pending`, records `meta.approved`). All three require the `control`
+  capability (operator+); a member gets 403.
+- **Per-user settings** — `GET /api/settings` / `PUT /api/settings` (member+ to save):
+  display name, theme (`dark` | `light` | `amber`) and default channel, stored in the
+  kv table keyed per signed-in user (`user_settings:<name>`); anonymous callers get
+  the defaults.
 - **Task board** — the task list with the **project selector** (`GET /api/projects`
   → `GET /api/tasks?project=…`), add-task form, status cycling, notes, delete.
 - **Birds** — the roster block is always visible in the sidebar; reminders of the
@@ -27,9 +43,9 @@ the (future) Telegram bridge.
 | Screen | API | Notes |
 |---|---|---|
 | Sign in | `POST /api/login`, `GET /api/whoami` | password or operator key; session in `sessionStorage` |
-| Room | `GET /api/roost`, `GET /api/messages`, `POST /api/messages`, `GET /api/stream`, `POST /api/birds/{id}/trigger`, `POST /api/pause|resume` | one channel at a time (`GET /api/roost` lists channels) |
+| Room | `GET /api/roost`, `GET /api/channels`, `GET /api/messages?channel=…`, `POST /api/messages`, `GET /api/stream`, `POST /api/birds/{id}/trigger`, `POST /api/pause|resume`, `PATCH/DELETE /api/messages/{id}`, `POST /api/messages/{id}/approve` | channel switch re-scopes feed + composer; moderation (operator+) |
 | Tasks | `GET /api/tasks`, `GET /api/projects`, `POST /api/tasks`, `PATCH/DELETE /api/tasks/{id}`, `POST /api/tasks/{id}/notes` | project filter; open work first |
-| Settings | `GET /api/roost` (mission, mode), `POST /api/mission`, `GET/POST /api/mode` | shown to operators/admins only |
+| Settings | `GET/PUT /api/settings` (per-user: name/theme/channel), `GET /api/roost` (mission, mode), `POST /api/mission`, `GET/POST /api/mode` | user prefs for any signed-in user; mission/mode for operators/admins |
 
 ## API-first rules
 
@@ -41,5 +57,12 @@ the (future) Telegram bridge.
 
 ## What is not done yet
 
-Chat moderation (edit/delete/approve), a per-user settings screen, the Telegram bridge
-UI, and the deeper visual pass (channel switching, thinking blocks, mentions).
+The Telegram bridge UI and the deeper visual pass (richer mentions/thinking rendering,
+message threading, keyboard shortcuts). Edits/deletes are human-moderated only — birds
+do not yet edit their own posts.
+
+## `/app` routing note
+
+`/app` and `/app/` both serve `index.html`; asset references in the page are absolute
+(`/app/style.css`, `/app/api.js`, `/app/app.js`) because relative refs resolved to the
+site root (404) at the slash-less `/app` URL.

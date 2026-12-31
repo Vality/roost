@@ -57,7 +57,13 @@ const RoostAPI = (() => {
       return request("GET", "/api/messages" + (s ? "?" + s : ""));
     },
     postMessage: (text, channel) => request("POST", "/api/messages", channel ? { text, channel } : { text }),
-    command: (text) => request("POST", "/api/command", { text }),
+    command: (text, channel) => request("POST", "/api/command", channel ? { text, channel } : { text }),
+    editMessage: (id, text) => request("PATCH", `/api/messages/${id}`, { text }),
+    deleteMessage: (id, hard) => request("DELETE", `/api/messages/${id}` + (hard ? "?hard=true" : "")),
+    approveMessage: (id) => request("POST", `/api/messages/${id}/approve`, {}),
+    channels: () => request("GET", "/api/channels"),
+    settings: () => request("GET", "/api/settings"),
+    saveSettings: (prefs) => request("PUT", "/api/settings", prefs),
     trigger: (birdId) => request("POST", `/api/birds/${encodeURIComponent(birdId)}/trigger`, {}),
     pause: () => request("POST", "/api/pause", {}),
     resume: () => request("POST", "/api/resume", {}),
@@ -69,14 +75,15 @@ const RoostAPI = (() => {
     addTaskNote: (id, text) => request("POST", `/api/tasks/${id}/notes`, { text }),
     setMission: (text) => request("POST", "/api/mission", { text }),
     /** Open the SSE event stream; calls onEvent(ev) for each event and onError on loss. */
-    stream(onEvent, onError) {
+    stream(onEvent, onError, channel) {
       if (typeof EventSource === "undefined") return null;
       const es = new EventSource("/api/stream?session=" + encodeURIComponent(session) +
-        (token ? "&token=" + encodeURIComponent(token) : ""));
+        (token ? "&token=" + encodeURIComponent(token) : "") +
+        (channel ? "&channel=" + encodeURIComponent(channel) : ""));
       es.onmessage = (e) => { try { onEvent(JSON.parse(e.data)); } catch (err) {} };
       es.addEventListener("hello", () => {});
       es.onerror = () => { if (onError) onError(); };
-      ["task", "project", "message", "bird_state", "budget_exhausted", "event"].forEach((kind) => {
+      ["task", "project", "message", "message_edited", "message_deleted", "message_approved", "bird_state", "budget_exhausted", "event"].forEach((kind) => {
         es.addEventListener(kind, (e) => { try { onEvent(JSON.parse(e.data)); } catch (err) {} });
       });
       return es;

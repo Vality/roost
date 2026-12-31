@@ -609,3 +609,38 @@ async def test_project_workspace_pins_the_model_route_of_the_activation(tmp_path
     assert r.runner._model_for("wren", 987654)[0] == "local/small"
     t_plain = r.store.add_task(Task(title="unfiled"))
     assert r.runner._model_for("wren", t_plain.id)[0] == "local/small"
+
+
+@pytest.mark.asyncio
+async def test_project_workspace_narrows_the_offered_tools_of_the_activation(tmp_path):
+    """The project workspace's tools[] restricts the specs OFFERED to the model, not only
+    what execute() allows — the runner and ToolContext must agree on the workspace (#188)."""
+    from roost.config import WorkspaceConfigModel
+    r = make_roost()
+    r.cfg.workspaces = [
+        WorkspaceConfigModel(id="alpha", root=str(tmp_path / "alpha"), tools=["*"]),
+        WorkspaceConfigModel(id="beta", root=str(tmp_path / "beta"), tools=["say"]),
+    ]
+    r.cfg.bird("wren").workspace = "alpha"
+    r.cfg.bird("wren").tools = ["*"]
+    r.store.add_project(Project(id="site", name="Site", workspace="beta"))
+    t_site = r.store.add_task(Task(title="site work", project="site", status="in_progress",
+                                   assignee="wren"))
+    offered: list[list[str]] = []
+    orig = r.runner.tools.specs_for
+
+    def spy(bird_tools, **kw):
+        specs = orig(bird_tools, **kw)
+        offered.append([s.name for s in specs])
+        return specs
+
+    r.runner.tools.specs_for = spy
+    # no task -> the bird's own workspace (tools "*") offers everything
+    await r.trigger_bird("wren", reason="nudge")
+    await r.wait_background()
+    assert offered and len(offered[0]) > 1
+    # a task in the project -> only the project workspace's tools are offered
+    offered.clear()
+    await r.trigger_bird("wren", reason="nudge", task_id=t_site.id)
+    await r.wait_background()
+    assert offered == [["say"]]

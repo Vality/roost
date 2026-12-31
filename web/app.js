@@ -19,6 +19,9 @@
     es: null,
     feedTimer: null,
     roomTimer: null,
+    channel: "general",
+    channels: [],
+    prefs: { display_name: "", theme: "dark", channel: "general" },
   };
 
   // ---- view switching ----------------------------------------------------------------
@@ -45,8 +48,9 @@
     const me = await RoostAPI.whoami();
     state.identity = me.identity;
     state.caps = me.capabilities || {};
+    const shown = state.prefs.display_name || me.identity.name;
     $("#me").textContent = me.identity.authenticated
-      ? `${me.identity.name} · ${me.identity.role}` : "signed out (viewer)";
+      ? `${shown} · ${me.identity.role}` : "signed out (viewer)";
     $("#signout").hidden = !me.identity.authenticated;
     const c = state.caps;
     $("#room-controls").hidden = !(c.control);
@@ -87,6 +91,8 @@
   });
 
   async function enterApp() {
+    await loadPrefs();
+    await loadChannels();
     show("room");
     await refreshRoost();
     await loadProjects();
@@ -114,19 +120,59 @@
   }
 
   // ---- room: feed ---------------------------------------------------------------------
+  function linkMentions(text, known) {
+    return esc(text).replace(/@([a-zA-Z0-9_-]+)/g, (all, name) =>
+      known.indexOf(name.toLowerCase()) >= 0 ? `<span class="mention">@${name}</span>` : all);
+  }
+
   function renderFeed() {
     const el = $("#feed");
+    const birds = ((state.roost && state.roost.birds) || []).map((b) => b.id.toLowerCase());
     el.innerHTML = state.messages.map((m) => {
+      const deleted = m.meta && m.meta.deleted;
+      const edited = m.meta && m.meta.edited;
       const think = m.meta && m.meta.thinking
-        ? `<span class="think">thinking · ${esc(m.meta.thinking).slice(0, 2000)}</span>` : "";
-      return `<div class="msg ${esc(m.author_type)}"><span class="ts">${esc((m.ts || "").slice(11, 19))}</span><span class="who">${esc(m.author_name)}</span>${think}${esc(m.text)}</div>`;
+        ? `<span class="think-toggle" data-toggle="${m.id}">thinking</span><span class="think collapsed" data-think="${m.id}">${esc(m.meta.thinking).slice(0, 4000)}</span>` : "";
+      const body = deleted ? `<em>(deleted${m.meta.deleted_by ? " by " + esc(m.meta.deleted_by) : ""})</em>`
+        : linkMentions(m.text || "", birds);
+      const mods = can("control") && !deleted
+        ? `<span class="modbar"><button class="edit" data-id="${m.id}">edit</button><button class="approve" data-id="${m.id}">approve</button><button class="del" data-id="${m.id}">delete</button></span>` : "";
+      return `<div class="msg ${esc(m.author_type)}${deleted ? " deleted" : ""}${edited ? " edited" : ""}" data-id="${m.id}"><span class="ts">${esc((m.ts || "").slice(11, 19))}</span><span class="who">${esc(m.author_name)}</span>${think}${body}${mods}</div>`;
     }).join("");
     el.scrollTop = el.scrollHeight;
   }
 
+  $("#feed").addEventListener("click", async (ev) => {
+    const tg = ev.target.closest(".think-toggle");
+    if (tg) {
+      const el = document.querySelector(`[data-think="${tg.dataset.toggle}"]`);
+      if (el) el.classList.toggle("collapsed");
+      return;
+    }
+    const b = ev.target.closest(".modbar button");
+    if (!b) return;
+    const id = Number(b.dataset.id);
+    try {
+      if (b.classList.contains("del")) { await RoostAPI.deleteMessage(id); await reloadFeed(); }
+      else if (b.classList.contains("approve")) { await RoostAPI.approveMessage(id); await reloadFeed(); }
+      else if (b.classList.contains("edit")) {
+        const m = state.messages.find((x) => x.id === id);
+        const text = window.prompt("Edit message #" + id, m ? m.text : "");
+        if (text !== null && text.trim()) { await RoostAPI.editMessage(id, text.trim()); await reloadFeed(); }
+      }
+    } catch (e) {}
+  });
+
+  async function reloadFeed() {
+    const data = await RoostAPI.messages({ limit: 80, channel: state.channel });
+    state.messages = data.messages || [];
+    state.lastId = state.messages.length ? state.messages[state.messages.length - 1].id : 0;
+    renderFeed();
+  }
+
   async function fetchFeed(sinceId) {
     try {
-      const data = await RoostAPI.messages({ limit: 80, sinceId: sinceId || undefined });
+      const data = await RoostAPI.messages({ limit: 80, sinceId: sinceId || undefined, channel: state.channel });
       let added = false;
       for (const m of data.messages) {
         if (m.id && m.id <= state.lastId) continue;
@@ -147,8 +193,8 @@
     input.value = "";
     $("#composer-err").textContent = "";
     try {
-      if (text.startsWith("!")) await RoostAPI.command(text);
-      else await RoostAPI.postMessage(text);
+      if (text.startsWith("!")) await RoostAPI.command(text, state.channel);
+      else await RoostAPI.postMessage(text, state.channel);
       await fetchFeed();
     } catch (e) { $("#composer-err").textContent = e.message || "could not post"; }
   });
@@ -161,7 +207,7 @@
     fetchFeed().then(() => renderFeed());
     refreshRoost();
     state.roomTimer = setInterval(refreshRoost, 4000);
-    state.es = RoostAPI.stream(() => { fetchFeed(state.lastId); refreshRoost(); });
+    state.es = RoostAPI.stream(() => { fetchFeed(state.lastId); refreshRoost(); }, null, state.channel);
     state.feedTimer = setInterval(() => fetchFeed(state.lastId), 5000);
   }
   function stopRoom() {
@@ -169,6 +215,66 @@
     if (state.feedTimer) { clearInterval(state.feedTimer); state.feedTimer = null; }
     if (state.roomTimer) { clearInterval(state.roomTimer); state.roomTimer = null; }
   }
+
+  // ---- channels + per-user settings ---------------------------------------------------
+  async function loadChannels() {
+    try {
+      const out = await RoostAPI.channels();
+      state.channels = out.channels || [];
+      const sel = $("#channelsel");
+      if (sel) {
+        sel.innerHTML = state.channels.map((c) =>
+          `<option value="${esc(c.id)}">#${esc(c.name || c.id)}</option>`).join("");
+        sel.value = state.channel;
+      }
+      const ps = $("#pref-channel");
+      if (ps) {
+        ps.innerHTML = state.channels.map((c) =>
+          `<option value="${esc(c.id)}">#${esc(c.name || c.id)}</option>`).join("");
+        ps.value = state.prefs.channel || state.channel;
+      }
+    } catch (e) {}
+  }
+
+  $("#channelsel").addEventListener("change", async (ev) => {
+    state.channel = ev.target.value || "general";
+    state.lastId = 0; state.messages = [];
+    if (state.es) { try { state.es.close(); } catch (e) {} state.es = null; }
+    if (state.feedTimer) { clearInterval(state.feedTimer); state.feedTimer = null; }
+    startRoom();
+    await reloadFeed();
+  });
+
+  function applyTheme(theme) {
+    document.body.classList.remove("theme-light", "theme-amber");
+    if (theme === "light" || theme === "amber") document.body.classList.add("theme-" + theme);
+  }
+
+  async function loadPrefs() {
+    try {
+      const out = await RoostAPI.settings();
+      state.prefs = Object.assign({ display_name: "", theme: "dark", channel: "general" }, out.settings || {});
+    } catch (e) { /* defaults */ }
+    applyTheme(state.prefs.theme);
+    if (state.prefs.channel) state.channel = state.prefs.channel;
+    if ($("#pref-name")) $("#pref-name").value = state.prefs.display_name || "";
+    if ($("#pref-theme")) $("#pref-theme").value = state.prefs.theme || "dark";
+  }
+
+  $("#saveprefs").addEventListener("click", async () => {
+    $("#prefs-err").textContent = "";
+    try {
+      const out = await RoostAPI.saveSettings({
+        display_name: $("#pref-name").value.trim(),
+        theme: $("#pref-theme").value,
+        channel: $("#pref-channel").value || state.channel,
+      });
+      state.prefs = Object.assign(state.prefs, out.settings || {});
+      applyTheme(state.prefs.theme);
+      await refreshIdentity();
+      if ($("#anon-hint")) $("#anon-hint").classList.add("hidden");
+    } catch (e) { $("#prefs-err").textContent = e.message || "could not save"; }
+  });
 
   // ---- tasks + projects ---------------------------------------------------------------
   const STATUS_CYCLE = { todo: "in_progress", in_progress: "done", done: "todo", blocked: "in_progress", cancelled: "in_progress" };
@@ -242,6 +348,9 @@
   // ---- settings -----------------------------------------------------------------------
   async function loadSettings() {
     try {
+      await loadChannels();
+      if ($("#pref-name")) $("#pref-name").value = state.prefs.display_name || "";
+      if ($("#pref-theme")) $("#pref-theme").value = state.prefs.theme || "dark";
       await refreshRoost();
       $("#mission-text").value = (state.roost && state.roost.mission) || "";
       $("#mode-now").textContent = state.roost ? `${state.roost.mode}${state.roost.paused_all ? " · paused" : ""}` : "";

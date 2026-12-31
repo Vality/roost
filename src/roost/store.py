@@ -509,6 +509,29 @@ class Store:
         rows = self._query("SELECT * FROM messages WHERE id=?", (mid,))
         return self._row_to_message(rows[0]) if rows else None
 
+    def update_message(self, mid: int, **fields: Any) -> Message | None:
+        """Update a message's text/content/meta (moderation: edit / soft-delete)."""
+        allowed = {"text", "meta"}
+        sets, vals = [], []
+        for k, v in fields.items():
+            if k not in allowed:
+                raise ValueError(f"unknown message field {k}")
+            if k == "meta":
+                k = "meta_json"
+                v = json.dumps(v or {})
+            sets.append(f"{k}=?")
+            vals.append(v)
+        if not sets:
+            return self.get_message(mid)
+        vals.append(mid)
+        cur = self._exec(f"UPDATE messages SET {', '.join(sets)} WHERE id=?", vals)
+        return self.get_message(mid) if cur.rowcount else None
+
+    def delete_message(self, mid: int) -> bool:
+        """Hard-delete a message row."""
+        cur = self._exec("DELETE FROM messages WHERE id=?", (mid,))
+        return bool(cur.rowcount)
+
     def list_messages(self, channel: str | None = None, since_ts: str | None = None,
                       since_id: int | None = None, limit: int | None = None,
                       ascending: bool = True, author_type: str | None = None) -> list[Message]:

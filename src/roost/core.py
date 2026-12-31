@@ -1158,8 +1158,8 @@ class Roost:
     @staticmethod
     def _project_dict(p: Project) -> dict[str, Any]:
         return {"id": p.id, "name": p.name, "description": p.description, "status": p.status,
-                "root": p.root, "created_by": p.created_by, "created_at": p.created_at,
-                "updated_at": p.updated_at}
+                "root": p.root, "workspace": p.workspace, "created_by": p.created_by,
+                "created_at": p.created_at, "updated_at": p.updated_at}
 
     def project_info(self, project_id: str) -> dict[str, Any] | None:
         p = self.store.get_project(project_id)
@@ -1176,6 +1176,7 @@ class Roost:
 
     async def add_project(self, project_id: str, name: str = "", description: str = "",
                           status: str = "active", root: str | None = None,
+                          workspace: str | None = None,
                           author_id: str = "operator") -> Project:
         pid = self._normalize_project_id(project_id)
         if not pid or pid == "general" and project_id == "":
@@ -1188,6 +1189,7 @@ class Roost:
         proj = Project(id=pid, name=(name or project_id or pid).strip()[:80] or pid,
                        description=description or "", status=st,
                        root=(str(root).strip() if root else None),
+                       workspace=(str(workspace).strip() if workspace else None),
                        created_by=author_id)
         self.store.add_project(proj)
         self.store.add_event("project_added", None, project_id=pid, name=proj.name, by=author_id)

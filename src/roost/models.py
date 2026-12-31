@@ -249,6 +249,7 @@ class Project:
     description: str = ""
     status: str = "active"  # active | paused | archived
     root: str | None = None  # optional working directory the birds may work in
+    workspace: str | None = None  # optional WorkspaceConfigModel id; the project's home dir + tool scope (#188)
     created_by: str = "operator"
     created_at: str = field(default_factory=utcnow)
     updated_at: str = field(default_factory=utcnow)

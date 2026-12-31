@@ -8,7 +8,7 @@ import pytest
 from roost.api import STATUS_PAGE, create_app
 from roost.config import ClassifierConfig, default_config
 from roost.core import Roost
-from roost.models import ModelTurn, Task
+from roost.models import ModelTurn, Project, Task
 from roost.providers import FakeProvider
 from roost.store import Store
 from roost.tools import ToolContext
@@ -77,7 +77,7 @@ def test_old_store_is_migrated_with_default_project(tmp_path):
     conn.commit()
     conn.close()
     s = Store(path)
-    assert s.schema_version() == 3
+    assert s.schema_version() == 4
     assert "tasks.project" in s.migrated_columns
     old = s.list_tasks()[0]
     assert old.title == "legacy task" and old.project == "general"
@@ -213,3 +213,38 @@ async def test_project_events_are_published():
     assert ("project", "added") in kinds
     assert ("project", "updated") in kinds
     assert ("project", "deleted") in kinds
+
+
+# --- project -> workspace link (#188) ---------------------------------------------------
+
+
+def test_store_project_workspace_field_roundtrips():
+    s = Store(":memory:")
+    try:
+        s.add_project(Project(id="p1", name="P1", root="/tmp/r", workspace="ws-1"))
+        assert s.get_project("p1").workspace == "ws-1"
+        assert s.update_project("p1", workspace="ws-2").workspace == "ws-2"
+        # projects with no workspace keep the field null
+        s.add_project(Project(id="p2", name="P2"))
+        assert s.get_project("p2").workspace is None
+    finally:
+        s.close()
+
+
+@pytest.mark.asyncio
+async def test_project_workspace_via_core_and_http():
+    r = make_roost()
+    r.cfg.server.token = "ws-key"
+    p = await r.add_project("site", name="Site", workspace=" ws-main ")
+    assert p.workspace == "ws-main"
+    assert r.project_info("site")["workspace"] == "ws-main"
+    up = await r.update_project("site", workspace="ws-other")
+    assert up is not None and up.workspace == "ws-other"
+    app = create_app(r, manage_lifecycle=False)
+    headers = {"Authorization": "Bearer ws-key"}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://roost",
+                                 headers=headers) as c:
+        out = await c.post("/api/projects", json={"id": "lab", "workspace": "ws-lab"})
+        assert out.status_code == 200 and out.json()["project"]["workspace"] == "ws-lab"
+        patched = await c.patch("/api/projects/lab", json={"workspace": "ws-lab2"})
+        assert patched.json()["project"]["workspace"] == "ws-lab2"

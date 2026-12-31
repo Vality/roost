@@ -162,3 +162,25 @@ async def test_mcp_role_gate_is_the_servers():
                 assert "HTTP 401" in str(res.content)
             tg.cancel_scope.cancel()
     await client.aclose()
+
+
+def test_cli_entrypoint_parses_and_wires_env(monkeypatch):
+    """`roost mcp-serve` is wired in the CLI: flags land on the RoostClient, stdio by default."""
+    from roost import cli
+    seen: dict = {}
+
+    class FakeClient:
+        def __init__(self, base_url=None, token=None, session=None):
+            seen["client"] = (base_url, token, session)
+
+    monkeypatch.setattr("roost.mcp_server.RoostClient", FakeClient)
+    monkeypatch.setattr("roost.mcp_server.run_stdio", lambda client=None: seen.setdefault("stdio", client))
+    monkeypatch.setattr("roost.mcp_server.run_http",
+                        lambda host, port, client=None: seen.setdefault("http", (host, port, client)))
+    rc = cli.main(["mcp-serve", "--url", "http://example:9", "--token", "tk", "--session", "ss"])
+    assert rc == 0
+    assert seen["client"] == ("http://example:9", "tk", "ss")
+    assert isinstance(seen["stdio"], FakeClient)
+    seen.clear()
+    rc = cli.main(["mcp-serve", "--http", "--port", "9999"])
+    assert rc == 0 and seen["http"][0:2] == ("127.0.0.1", 9999)

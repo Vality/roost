@@ -90,6 +90,14 @@ def build_parser() -> argparse.ArgumentParser:
                     help="validate an existing config file at PATH and exit "
                          "(no server, no model calls)")
 
+    sp = sub.add_parser("mcp-serve", help="serve the Roost MCP tools (stdio by default, or streamable HTTP)")
+    sp.add_argument("--url", default=None, help="base URL of the running Roost server (default: $ROOST_URL or http://127.0.0.1:8787)")
+    sp.add_argument("--token", default=None, help="bearer token (default: $ROOST_TOKEN)")
+    sp.add_argument("--session", default=None, help="session key (default: $ROOST_SESSION)")
+    sp.add_argument("--http", action="store_true", help="serve over streamable HTTP instead of stdio")
+    sp.add_argument("--host", default="127.0.0.1")
+    sp.add_argument("--port", type=int, default=8790)
+
     sp = sub.add_parser("workspace", help="list or manage agent workspaces (isolated project roots)")
     ws_sub = sp.add_subparsers(dest="workspace_cmd")
     wl = ws_sub.add_parser("list", help="list workspaces and the birds assigned to them")
@@ -324,6 +332,17 @@ def cmd_acp(args: argparse.Namespace) -> int:
         asyncio.run(_main())
     except KeyboardInterrupt:
         pass
+    return 0
+
+
+def cmd_mcp_serve(args: argparse.Namespace) -> int:
+    """Run the thin MCP adapter over the Roost HTTP API (no config file needed)."""
+    from .mcp_server import RoostClient, run_http, run_stdio
+    client = RoostClient(base_url=args.url, token=args.token, session=args.session)
+    if args.http:
+        run_http(host=args.host, port=args.port, client=client)
+    else:
+        run_stdio(client)
     return 0
 
 
@@ -1024,7 +1043,7 @@ def main(argv: list[str] | None = None) -> int:
         "send": cmd_send, "run": cmd_run, "repl": cmd_repl, "doctor": cmd_doctor,
         "setup": cmd_setup, "install-service": cmd_install_service,
         "backup": cmd_backup, "restore": cmd_restore, "maintenance": cmd_maintenance,
-        "workspace": cmd_workspace,
+        "workspace": cmd_workspace, "mcp-serve": cmd_mcp_serve,
     }.get(args.command)
     if fn is None:
         parser.print_help()

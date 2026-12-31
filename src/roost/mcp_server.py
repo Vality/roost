@@ -191,18 +191,7 @@ def _register(client: RoostClient) -> MCPServer:
 
 def run_stdio(client: RoostClient | None = None) -> None:
     """Serve the Roost MCP tools over stdio (the transport MCP clients launch)."""
-    import anyio
-
-    srv = build_server(client)
-
-    async def _main() -> None:
-        try:
-            await srv.run_stdio_async()
-        finally:
-            if client is None:
-                await srv.roost_client.aclose()  # type: ignore[attr-defined]
-
-    anyio.run(_main)
+    build_server(client).run("stdio")
 
 
 def run_http(host: str = "127.0.0.1", port: int = 8790,

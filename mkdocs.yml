@@ -105,6 +105,7 @@ nav:
       - Architecture: architecture.md
       - HTTP API: api.md
       - ACP endpoint: acp.md
+      - MCP server: mcp-server.md
       - Requirements status: requirements-status.md
       - Reuse decision: reuse-decision.md
       - Live validation: live-validation.md

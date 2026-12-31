@@ -81,6 +81,16 @@ def test_github_pages_workflow_is_wired():
     assert "site/" in (ROOT / ".gitignore").read_text()
 
 
+def test_custom_domain_is_wired():
+    """#158: the site is pinned to roost.blue via docs/CNAME and site_url."""
+    cname = ROOT / "docs" / "CNAME"
+    assert cname.is_file()
+    assert cname.read_text().strip() == "roost.blue"
+    cfg = (ROOT / "mkdocs.yml").read_text()
+    assert "site_url: https://roost.blue/" in cfg
+    assert "roost.blue" in (ROOT / "docs" / "website.md").read_text()
+
+
 def test_landing_and_new_guides_have_content():
     for rel, needles in {
         "docs/index.md": ["Roost", "getting-started.md", "user.md", "api.md"],

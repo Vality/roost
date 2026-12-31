@@ -47,9 +47,22 @@ A workflow is ready at `.github/workflows/docs.yml`. When the repository is publ
    (`https://<owner>.github.io/roost/`); `repo_url` and `repo_name` are already set
    for `Vality/roost`.
 
-No `gh-pages` branch is created — the Pages artefact is uploaded directly. A custom
-domain can be wired in the repository's Pages settings; the built site has no
-hard-coded host.
+No `gh-pages` branch is created — the Pages artefact is uploaded directly.
+
+## Custom domain (roost.blue)
+
+The site is served on **https://roost.blue/** (registered at EuroDNS, renews 2029):
+
+- `docs/CNAME` contains `roost.blue`; `mkdocs build` copies it into `site/`, so every
+  deploy carries the custom domain to GitHub Pages. `site_url` in `mkdocs.yml` is
+  `https://roost.blue/` so canonical links and the sitemap use the domain.
+- At the DNS provider (EuroDNS) point the apex at GitHub Pages' four A records
+  (`185.199.108.153`, `185.199.109.153`, `185.199.110.153`, `185.199.111.153`) and
+  `www` as a CNAME to `vality.github.io`. Then in **Settings → Pages** enter
+  `roost.blue` as the custom domain and tick **Enforce HTTPS** once the certificate
+  is issued.
+- One-time, outside the repo: the DNS records and the Pages setting are operator
+  actions; the repo side is the `docs/CNAME` file plus `site_url`.
 
 ## Adding a page
 

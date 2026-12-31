@@ -10,12 +10,12 @@
 # Deploy:          push to main (or run the workflow manually) — GitHub Pages
 #                  serves the built `site/` artefact; no gh-pages branch needed.
 #
-# When the project is opened publicly, set `site_url` to the Pages URL (e.g.
-# https://<owner>.github.io/roost/) and `repo_url`/`repo_name` accordingly.
+# The site is served on the roost.blue custom domain (docs/CNAME pins it for
+# GitHub Pages); `repo_url`/`repo_name` point at the public GitHub repo.
 
 site_name: Roost
 site_description: A persistent, self-directed team of LLM agents in a shared chat room.
-site_url: https://vality.github.io/roost/
+site_url: https://roost.blue/
 repo_url: https://github.com/Vality/roost
 repo_name: Vality/roost
 edit_uri: edit/main/docs/

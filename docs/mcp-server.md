@@ -50,6 +50,7 @@ An MCP client config (Claude Code style):
 | `roost_roost_info` | `GET /api/roost` | token |
 | `roost_whoami` | `GET /api/whoami` | never 401s |
 | `roost_health` | `GET /api/health` | none |
+| `roost_command` | `POST /api/command` (text, channel; author = the caller's identity) | the command's own role gate |
 
 There is no separate claim route in the API: `roost_task_claim` is a PATCH that sets
 `status: in_progress` and assigns a **real bird id** — an unknown id comes back as

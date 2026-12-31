@@ -27,7 +27,7 @@ def _roost():
 
 
 def test_webapp_files_exist_and_are_self_contained():
-    for name in ("index.html", "style.css", "api.js", "app.js"):
+    for name in ("index.html", "style.css", "api.js", "drafts.js", "app.js"):
         p = WEB / name
         assert p.is_file() and p.stat().st_size > 200, name
     html = (WEB / "index.html").read_text()
@@ -35,8 +35,10 @@ def test_webapp_files_exist_and_are_self_contained():
     # no CDN dependencies: the app must work on a LAN without internet
     assert "http://" not in html.replace("http://127.0.0.1", "") or "https://" not in html
     # absolute /app/... asset refs so /app (no trailing slash) resolves them correctly
-    for ref in ('href="/app/style.css"', 'src="/app/api.js"', 'src="/app/app.js"'):
+    for ref in ('href="/app/style.css"', 'src="/app/api.js"', 'src="/app/drafts.js"', 'src="/app/app.js"'):
         assert ref in html
+    # drafts.js loads before app.js (app.js calls RoostDrafts at startup)
+    assert html.index('src="/app/drafts.js"') < html.index('src="/app/app.js"')
     assert 'href="style.css"' not in html and 'src="api.js"' not in html
     # the views the app implements
     for vid in ("view-login", "view-room", "view-tasks", "view-workspaces", "view-shifts",

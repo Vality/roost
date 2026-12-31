@@ -102,6 +102,9 @@
   async function enterApp() {
     await loadPrefs();
     await loadChannels();
+    RoostDrafts.bindDraft($("#text"), RoostDrafts.draftKeys.room(state.channel));
+    RoostDrafts.bindDraft($("#newtask"), RoostDrafts.draftKeys.newTaskTitle);
+    RoostDrafts.bindDraft($("#setup-say"), RoostDrafts.draftKeys.setupSay);
     show("room");
     if ($("#tz-hint")) $("#tz-hint").textContent = tzHintText();
     await refreshRoost();
@@ -225,7 +228,7 @@
     const input = $("#text");
     const text = input.value.trim();
     if (!text) return;
-    input.value = "";
+    RoostDrafts.clearInputDraft(input, RoostDrafts.draftKeys.room(state.channel));
     $("#composer-err").textContent = "";
     try {
       if (text.startsWith("!")) await RoostAPI.command(text, state.channel);
@@ -273,6 +276,7 @@
 
   $("#channelsel").addEventListener("change", async (ev) => {
     state.channel = ev.target.value || "general";
+    RoostDrafts.bindDraft($("#text"), RoostDrafts.draftKeys.room(state.channel));
     state.lastId = 0; state.messages = [];
     if (state.es) { try { state.es.close(); } catch (e) {} state.es = null; }
     if (state.feedTimer) { clearInterval(state.feedTimer); state.feedTimer = null; }
@@ -366,7 +370,7 @@
     const input = $("#newtask");
     const title = input.value.trim();
     if (!title) return;
-    input.value = "";
+    RoostDrafts.clearInputDraft(input, RoostDrafts.draftKeys.newTaskTitle);
     const body = { title };
     if (state.projectFilter) body.project = state.projectFilter;
     try { await RoostAPI.addTask(body); await loadTasks(); } catch (e) {}
@@ -624,7 +628,7 @@
     const input = $("#setup-say");
     const text = input.value.trim();
     if (!text) return;
-    input.value = "";
+    RoostDrafts.clearInputDraft(input, RoostDrafts.draftKeys.setupSay);
     setupAction(() => RoostAPI.setupSay(text), "send answer");
   });
 

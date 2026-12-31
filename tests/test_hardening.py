@@ -355,6 +355,26 @@ async def test_l6_read_file_and_list_dir_confined_to_cwd(tmp_path):
     assert res.ok
 
 
+@pytest.mark.asyncio
+async def test_file_tools_accept_the_sandbox_work_path(tmp_path):
+    """The shell tool mounts cwd at /work, so a bird passes /work/... to write_file /
+    read_file / list_dir (observed: heron's 9 KB write to /work/... failed). Those
+    paths resolve against cwd; /work/../escape is still outside and refused."""
+    r, _ = make_roost()
+    r.cfg.channels[0].cwd = str(tmp_path)
+    ctx = ToolContext(store=r.store, cfg=r.cfg, bird_id="wren", channel="general", roost=r,
+                      extra={})
+    res = await r.tools.execute("write_file", {"path": "/work/sub/a.txt", "content": "hi"}, ctx)
+    assert res.ok, res.error
+    assert (tmp_path / "sub" / "a.txt").read_text() == "hi"
+    res = await r.tools.execute("read_file", {"path": "/work/sub/a.txt"}, ctx)
+    assert res.ok and res.content == "hi"
+    res = await r.tools.execute("list_dir", {"path": "/work"}, ctx)
+    assert res.ok and "sub/" in res.content
+    res = await r.tools.execute("write_file", {"path": "/work/../escape.txt", "content": "x"}, ctx)
+    assert not res.ok and "outside the working directory" in res.error
+
+
 # --- L7: web_fetch blocks private targets ----------------------------------------------
 
 

@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Fixed — file tools accept the sandbox `/work/...` path
+
+- The shell tool bind-mounts the bird's cwd at `/work`, so birds pass paths like
+  `/work/src/roost/mcp_server.py` to `write_file` / `read_file` / `list_dir` — which
+  were rejected as "outside the working directory" (observed 31 Dec: heron's 9 KB
+  `write_file` to `/work/...` failed). The file tools now treat a leading `/work` as
+  the working directory; `/work/../escape` is still outside and refused. Test:
+  `test_file_tools_accept_the_sandbox_work_path`.
+
 ### Added — web app shows feed timestamps in the browser's local timezone (#189)
 
 - The feed used to slice the UTC ISO string (`ts.slice(11, 19)`). Timestamps are now

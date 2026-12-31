@@ -619,6 +619,26 @@ async def _tool_shell(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
                       data={"exit_code": res.exit_code, "profile": res.profile})
 
 
+#: the sandbox bind-mounts the working directory at `/work` for the shell tool, so a
+#: bird that learned `/work/...` from shell often passes that path to the file tools
+#: too (observed 31 Dec: heron's 9 KB write_file to `/work/src/roost/mcp_server.py`
+#: failed with "outside the working directory"). Treat a leading `/work` as cwd.
+_WORK_PREFIX = "/work"
+
+
+def _file_tool_path(cwd: str, path_s: str) -> Path:
+    """Resolve a file-tool path, accepting the sandbox name `/work` for cwd."""
+    s = str(path_s or "").strip()
+    if s == _WORK_PREFIX:
+        s = "."
+    elif s.startswith(_WORK_PREFIX + "/"):
+        s = s[len(_WORK_PREFIX) + 1:]
+    p = Path(s)
+    if not p.is_absolute():
+        p = Path(cwd) / p
+    return p
+
+
 async def _tool_write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     path_s = str(args.get("path", "")).strip()
     content = args.get("content", "")
@@ -628,9 +648,7 @@ async def _tool_write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult
     if b is not None and not ctx.permission("write", True):
         return ToolResult(ok=False, error="writing files is disabled for this bird by its permissions")
     cwd = ctx.cwd() or "."
-    p = Path(path_s)
-    if not p.is_absolute():
-        p = Path(cwd) / p
+    p = _file_tool_path(cwd, path_s)
     # confined to cwd unless the bird is explicitly allowed
     allow_outside = bool(ctx.permission("write_outside_cwd", False))
     try:
@@ -655,9 +673,7 @@ async def _tool_read_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     if not path_s:
         return ToolResult(ok=False, error="read_file needs `path`")
     cwd = ctx.cwd() or "."
-    p = Path(path_s)
-    if not p.is_absolute():
-        p = Path(cwd) / p
+    p = _file_tool_path(cwd, path_s)
     # L6: confine reads to the working directory unless explicitly permitted
     allow_outside = bool(ctx.permission("read_outside_cwd", False))
     try:
@@ -679,9 +695,7 @@ async def _tool_read_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
 
 async def _tool_list_dir(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     cwd = ctx.cwd() or "."
-    p = Path(args.get("path") or ".")
-    if not p.is_absolute():
-        p = Path(cwd) / p
+    p = _file_tool_path(cwd, args.get("path") or ".")
     allow_outside = bool(ctx.permission("read_outside_cwd", False))
     try:
         resolved = p.resolve()

@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added — `sandbox.bind_paths` (host paths bound into the sandbox)
+
+- `sandbox.bind_paths: [<path>, ...]` bind-mounts host paths read-write at the same path
+  inside `bwrap`/`nspawn` (a missing path is skipped). Used for a shared bare git repo
+  (`/home/vality/code/roost-birds.git`, remote `shared`) so birds can push a review
+  branch and fetch each other's — their sandbox could not reach the repo path before.
+  Test: `test_bwrap_profile_binds_share_paths`.
+
 ### Added — `edit_file` tool + tool-error telemetry (tool audit 2026-12-31)
 
 - `edit_file(path, old, new, replace_all?)` replaces an exact snippet in a working-dir file

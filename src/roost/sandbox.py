@@ -117,8 +117,11 @@ class Sandbox:
             argv = ["bwrap", "--ro-bind", "/usr", "/usr", "--ro-bind", "/bin", "/bin",
                     "--ro-bind", "/lib", "/lib", "--ro-bind", "/lib64", "/lib64",
                     "--ro-bind", "/etc", "/etc", "--proc", "/proc", "--dev", "/dev",
-                    "--tmpfs", "/tmp", "--tmpfs", "/var/tmp", "--bind", wd, "/work",
-                    "--chdir", "/work", "--unshare-pid", "--die-with-parent"]
+                    "--tmpfs", "/tmp", "--tmpfs", "/var/tmp", "--bind", wd, "/work"]
+            for p in self.cfg.bind_paths:
+                if p and Path(p).exists():
+                    argv += ["--bind", str(p), str(p)]
+            argv += ["--chdir", "/work", "--unshare-pid", "--die-with-parent"]
             if not self.cfg.network:
                 argv.append("--unshare-net")
             argv += ["bash", "-lc", command]
@@ -126,8 +129,12 @@ class Sandbox:
         # nspawn
         wd = cwd or self.cfg.workdir_root
         image = self.cfg.nspawn_image or "/var/lib/machines/roost"
-        return ["systemd-nspawn", "-q", "--directory", image, "--bind", wd, "/work",
-                "--chdir", "/work", "/bin/bash", "-lc", command], env
+        argv = ["systemd-nspawn", "-q", "--directory", image, "--bind", wd, "/work"]
+        for p in self.cfg.bind_paths:
+            if p and Path(p).exists():
+                argv += ["--bind", str(p), str(p)]
+        argv += ["--chdir", "/work", "/bin/bash", "-lc", command]
+        return argv, env
 
     async def run(self, command: str, cwd: str | None = None,
                   timeout: float | None = None, os_user: str | None = None,

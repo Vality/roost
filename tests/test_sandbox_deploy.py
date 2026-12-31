@@ -49,6 +49,20 @@ def test_desktop_profile_with_user_account_admin_wraps_sudo():
     assert "sudo" in argv and "roost-birds" in argv
 
 
+def test_bwrap_profile_binds_share_paths(tmp_path):
+    """bind_paths (e.g. a shared bare git repo) is bound at the same path inside bwrap;
+    a missing path is skipped rather than failing the sandbox launch."""
+    sb = Sandbox(SandboxConfig(profile="bwrap", bind_paths=[str(tmp_path)]))
+    if sb.effective_profile() != "bwrap":
+        pytest.skip("bwrap not available")
+    argv, _ = sb.build_command("echo hi", "/var/tmp/wd")
+    i = argv.index(str(tmp_path))
+    assert argv[i - 1] == "--bind"
+    sb2 = Sandbox(SandboxConfig(profile="bwrap", bind_paths=["/nonexistent-path-xyz"]))
+    argv2, _ = sb2.build_command("echo hi", "/var/tmp/wd")
+    assert "/nonexistent-path-xyz" not in argv2
+
+
 def test_sandbox_config_rejects_unknown_profile_gracefully():
     sb = Sandbox(SandboxConfig(profile="bogus"))
     assert sb.effective_profile() == "none"

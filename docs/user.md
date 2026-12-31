@@ -121,6 +121,7 @@ sandbox:
   network: false             # bwrap: allow network in the sandbox
   max_output_chars: 12000
   workdir_root: /var/tmp/roost-sandbox
+  bind_paths: []             # host paths bind-mounted rw at the same path (e.g. a shared bare git repo)
   host_user: null            # for profile: host
   nspawn_image: null
   user: null                 # for profile: user — the OS account commands run as (sudo -n -u)
@@ -649,7 +650,9 @@ or `["*"]`); `skills_list` and `skill_load` give details and the body.
 
 - `bwrap` (default) — bubblewrap: read-only system dirs, a private `/tmp`, the
   branch `cwd` bound at `/work`, PID namespace, no network unless `sandbox.network`.
-  Works without root.
+  Host paths in `sandbox.bind_paths` are bound read-write at the same path (e.g. a
+  shared bare git repo that birds push review branches to and fetch from). Works
+  without root.
 - `nspawn` — `systemd-nspawn` against `nspawn_image` (needs root); falls back to
   bwrap when root/nspawn is unavailable.
 - `host` — `sudo -u <host_user>` when configured, else `none`.

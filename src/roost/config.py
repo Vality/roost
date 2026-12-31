@@ -134,6 +134,9 @@ class SandboxConfig(BaseModel):
     desktop_vnc: bool = True
     desktop_vnc_port: int = 5900
     workdir_root: str = "/var/tmp/roost-sandbox"
+    # host paths bound into the bwrap/nspawn sandbox at the same path (read-write),
+    # e.g. a shared bare git repo that birds push review branches to and fetch from
+    bind_paths: list[str] = Field(default_factory=list)
 
 
 class ClassifierConfig(BaseModel):

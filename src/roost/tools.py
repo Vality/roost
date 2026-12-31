@@ -33,14 +33,52 @@ class ToolContext:
     channel: str = "general"
     roost: Any = None  # the Roost facade (post_message, trigger_bird, ...)
     extra: dict[str, Any] = field(default_factory=dict)
+    # the task this activation is working on (when known): its project may name a workspace
+    task_id: int | None = None
 
     # convenience accessors -----------------------------------------------------------
     @property
     def bird(self):
         return self.cfg.bird(self.bird_id)
 
+    def project_workspace(self):
+        """The workspace named by the project of the task this activation works on.
+
+        A task belongs to a project (`tasks.project`); a project may name a workspace
+        (`projects.workspace`, #188). That workspace is the project's home dir + tool
+        scope for the duration of the activation. A project with no workspace but a
+        legacy `root` gets an ad-hoc workspace rooted there (root-only, no overrides).
+        """
+        if self.task_id is None or self.store is None:
+            return None
+        try:
+            task = self.store.get_task(int(self.task_id))
+        except Exception:
+            return None
+        if task is None or not getattr(task, "project", None):
+            return None
+        proj = self.store.get_project(task.project)
+        if proj is None:
+            return None
+        if getattr(proj, "workspace", None):
+            ws = self.cfg.workspace(proj.workspace)
+            if ws is not None:
+                return ws
+        if getattr(proj, "root", None):
+            from .config import WorkspaceConfigModel
+            return WorkspaceConfigModel(id=f"project-{proj.id}", root=proj.root)
+        return None
+
     def workspace(self):
-        """The workspace this bird acts in (bird.workspace > channel.workspace > None)."""
+        """The workspace this bird acts in.
+
+        Precedence: the task's project workspace (#188) > bird.workspace >
+        channel.workspace > None. The project wins because a bird may be working a task
+        in another project's room while its own config names a different workspace.
+        """
+        ws = self.project_workspace()
+        if ws is not None:
+            return ws
         b = self.bird
         if b is not None and getattr(b, "workspace", None):
             return self.cfg.workspace(b.workspace)

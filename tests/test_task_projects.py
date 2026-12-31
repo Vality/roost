@@ -248,3 +248,108 @@ async def test_project_workspace_via_core_and_http():
         assert out.status_code == 200 and out.json()["project"]["workspace"] == "ws-lab"
         patched = await c.patch("/api/projects/lab", json={"workspace": "ws-lab2"})
         assert patched.json()["project"]["workspace"] == "ws-lab2"
+
+
+# --- step 2: the project workspace resolves the tools' cwd/scope (#188) ------------------
+
+
+def _ws_roost(tmp_path):
+    """A roost with two workspaces and a bird whose own workspace is `alpha`."""
+    from roost.config import WorkspaceConfigModel
+    r = make_roost()
+    r.cfg.workspaces = [
+        WorkspaceConfigModel(id="alpha", root=str(tmp_path / "alpha")),
+        WorkspaceConfigModel(id="beta", root=str(tmp_path / "beta")),
+    ]
+    r.cfg.bird("wren").workspace = "alpha"
+    return r
+
+
+def test_tool_context_project_workspace_precedence(tmp_path):
+    r = _ws_roost(tmp_path)
+    r.store.add_project(Project(id="site", name="Site", workspace="beta"))
+    r.store.add_project(Project(id="legacy", name="Legacy", root=str(tmp_path / "legacy")))
+    t_site = r.store.add_task(Task(title="site work", project="site"))
+    t_legacy = r.store.add_task(Task(title="legacy work", project="legacy"))
+    t_general = r.store.add_task(Task(title="unfiled"))
+
+    def ctx(task_id=None):
+        return ToolContext(store=r.store, cfg=r.cfg, bird_id="wren", channel="general",
+                           roost=r, task_id=task_id)
+
+    # no task -> the bird's own workspace (unchanged behaviour)
+    assert ctx().workspace().id == "alpha"
+    assert ctx().cwd() == str(tmp_path / "alpha")
+    # a task in a project naming a workspace -> that workspace wins over bird.workspace
+    assert ctx(t_site.id).workspace().id == "beta"
+    assert ctx(t_site.id).cwd() == str(tmp_path / "beta")
+    # a project with only the legacy root -> ad-hoc workspace rooted there
+    ws = ctx(t_legacy.id).workspace()
+    assert ws is not None and ws.id == "project-legacy" and ws.root == str(tmp_path / "legacy")
+    assert ctx(t_legacy.id).cwd() == str(tmp_path / "legacy")
+    # a task in the default project (no workspace, no root) -> falls back to the bird's
+    assert ctx(t_general.id).workspace().id == "alpha"
+    # unknown task id is harmless
+    assert ctx(99999).workspace().id == "alpha"
+
+
+@pytest.mark.asyncio
+async def test_project_workspace_scopes_tools_by_task(tmp_path):
+    """A bird working a project task gets that project's root as cwd for file/shell tools."""
+    r = _ws_roost(tmp_path)
+    r.store.add_project(Project(id="site", name="Site", workspace="beta"))
+    t_site = r.store.add_task(Task(title="site work", project="site"))
+    t_plain = r.store.add_task(Task(title="unfiled"))
+    ctx = ToolContext(store=r.store, cfg=r.cfg, bird_id="wren", channel="general", roost=r,
+                      task_id=t_site.id)
+    res = await r.tools.execute("write_file", {"path": "page.html", "content": "<h1>hi</h1>"}, ctx)
+    assert res.ok, res.error
+    assert (tmp_path / "beta" / "page.html").read_text() == "<h1>hi</h1>"
+    # the bird's own workspace root was not touched by the project task
+    assert not (tmp_path / "alpha" / "page.html").exists()
+    # the same bird on a general task still writes into its own workspace
+    ctx_plain = ToolContext(store=r.store, cfg=r.cfg, bird_id="wren", channel="general", roost=r,
+                            task_id=t_plain.id)
+    res = await r.tools.execute("write_file", {"path": "note.txt", "content": "mine"}, ctx_plain)
+    assert res.ok, res.error
+    assert (tmp_path / "alpha" / "note.txt").read_text() == "mine"
+
+
+@pytest.mark.asyncio
+async def test_project_workspace_restricts_tools_and_permissions(tmp_path):
+    """The project workspace's allowlist and permission overrides apply to the activation."""
+    from roost.config import WorkspaceConfigModel
+    r = make_roost()
+    r.cfg.workspaces = [
+        WorkspaceConfigModel(id="ro", root=str(tmp_path / "ro"), tools=["read_file", "list_dir"],
+                             permissions={"shell": False}),
+    ]
+    r.store.add_project(Project(id="docs", name="Docs", workspace="ro"))
+    t = r.store.add_task(Task(title="read the docs", project="docs"))
+    ctx = ToolContext(store=r.store, cfg=r.cfg, bird_id="wren", channel="general", roost=r,
+                      task_id=t.id)
+    res = await r.tools.execute("shell", {"command": "echo hi"}, ctx)
+    assert not res.ok and "not enabled in workspace 'ro'" in res.error
+    # permission overrides come from the project workspace too
+    assert ctx.permission("shell", True) is False
+
+
+@pytest.mark.asyncio
+async def test_trigger_bird_threads_task_id_to_the_tool_context(tmp_path):
+    """trigger_bird(task_id=...) reaches the activation's ToolContext (the runner seam)."""
+    r = _ws_roost(tmp_path)
+    r.store.add_project(Project(id="site", name="Site", workspace="beta"))
+    t_site = r.store.add_task(Task(title="site work", project="site"))
+    seen: list[ToolContext] = []
+    orig = r.runner._tool_context
+
+    def spy(bird_id, channel, task_id=None):
+        c = orig(bird_id, channel, task_id=task_id)
+        seen.append(c)
+        return c
+
+    r.runner._tool_context = spy
+    out = await r.trigger_bird("wren", reason="nudge", task_id=t_site.id)
+    assert out.activated is True
+    assert seen and seen[0].task_id == t_site.id
+    assert seen[0].workspace().id == "beta"

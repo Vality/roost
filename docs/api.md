@@ -121,6 +121,16 @@ mcp, tools`.
 | DELETE | `/api/tasks/{id}` | remove a task → `{"ok": true}`; 404 if unknown |
 | POST | `/api/tasks/{id}/notes` | body `{"text"}` → `{"ok","note"}` |
 
+Projects:
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/projects` | `{"projects":[…]}` — id, name, description, status, root, workspace, created_by, timestamps, task/open counts |
+| POST | `/api/projects` | body `{"id"?, "name"?, "description"?, "status"?, "root"?, "workspace"?}` (operator+; id defaults to name) → `{"ok","project"}`; `workspace` is a workspace id (see `GET /api/workspaces`) |
+| GET | `/api/projects/{id}` | one project incl. counts; 404 if unknown (the implicit `general` project always resolves) |
+| PATCH | `/api/projects/{id}` | any of `name, description, status, root, workspace` (operator+); null fields are ignored, so a set `workspace` cannot be cleared back to null through this route yet |
+| DELETE | `/api/projects/{id}` | remove a project (operator+); 400 for `general`, 404 if unknown |
+
 `!task …` chat commands (`/api/command` or `/api/messages`) drive the same
 board, and the board emits `task` events on the SSE/WebSocket stream
 (`{"kind":"task","action":"added|updated|note|deleted", …}`).

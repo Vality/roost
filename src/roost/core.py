@@ -593,8 +593,13 @@ class Roost:
                            trigger_content: list[ContentBlock] | None = None,
                            source_bird: str | None = None, source_name: str | None = None,
                            run_in_background: bool = False, force: bool | None = None,
-                           _guarded: bool = False) -> ActivationResult | asyncio.Task:
-        """Trigger one bird now. Returns the ActivationResult (or a Task if backgrounded)."""
+                           _guarded: bool = False, task_id: int | None = None
+                           ) -> ActivationResult | asyncio.Task:
+        """Trigger one bird now. Returns the ActivationResult (or a Task if backgrounded).
+
+        `task_id` names the task this activation works on; its project's workspace then
+        picks the cwd/tool scope for the bird's tools (#188).
+        """
         if not self.store.get_bird_row(bird_id):
             return ActivationResult(bird_id=bird_id, activated=False, outcome="error",
                                     error=f"unknown bird {bird_id!r}")
@@ -630,7 +635,8 @@ class Roost:
         if force is None:
             force = reason in ("mentioned", "command", "human")
         inp = ActivationInput(bird_id=bird_id, trigger=prompt, reason=reason,
-                              trigger_content=trigger_content, from_bird=source_bird, force=force)
+                              trigger_content=trigger_content, from_bird=source_bird, force=force,
+                              task_id=task_id)
         await self._emit_event("trigger", bird_id, reason=reason,
                                text=(trigger_text or "")[:300])
         if run_in_background:

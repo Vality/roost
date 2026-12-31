@@ -73,6 +73,7 @@ class ActivationInput:
     trigger_content: list[ContentBlock] | None = None
     from_bird: str | None = None
     force: bool = False  # explicit @mention / command ignores pause
+    task_id: int | None = None  # the task this activation works on (its project picks the workspace)
 
 
 class AgentRunner:
@@ -134,10 +135,11 @@ class AgentRunner:
 
     # --- helpers ----------------------------------------------------------------------
 
-    def _tool_context(self, bird_id: str, channel: str) -> ToolContext:
+    def _tool_context(self, bird_id: str, channel: str,
+                      task_id: int | None = None) -> ToolContext:
         return ToolContext(store=self.store, cfg=self.cfg, bird_id=bird_id, channel=channel,
                            roost=self.hooks.tool_context_extra.get("roost"),
-                           extra=dict(self.hooks.tool_context_extra))
+                           extra=dict(self.hooks.tool_context_extra), task_id=task_id)
 
     def _model_for(self, bird_id: str) -> tuple[str, int, float | None, str]:
         """Return (model_ref, max_output_tokens, temperature, thinking) for a bird."""
@@ -283,7 +285,7 @@ class AgentRunner:
             ChatMessage(role="user", content=built.messages[0].text()),
             ChatMessage(role="user", content=built.messages[-1].content),
         ]
-        tool_ctx = self._tool_context(bird_id, channel)
+        tool_ctx = self._tool_context(bird_id, channel, task_id=inp.task_id)
         # --- context-window accounting ------------------------------------------------
         # The context builder reserved room for the tool schema and the reply when it
         # sized the prompt; as tool results accumulate over turns the conversation can

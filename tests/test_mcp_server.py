@@ -132,6 +132,14 @@ async def test_mcp_round_trip_against_real_api():
                 assert any("hello from MCP" in m.get("text", "") for m in feed["messages"])
                 who = _json(await session.call_tool("roost_whoami", {}))
                 assert who["identity"]["role"] in ("operator", "admin")
+
+                # chat command through the adapter: drives the real command handler
+                assert "roost_command" in tools
+                res = await session.call_tool("roost_command", {"text": "!task add Via command"})
+                assert res.is_error is False
+                assert "Added task" in str(res.content)
+                tasks2 = _json(await session.call_tool("roost_tasks", {"status": "todo"}))
+                assert any(t["title"] == "Via command" for t in tasks2["tasks"])
             tg.cancel_scope.cancel()
     await client.aclose()
 

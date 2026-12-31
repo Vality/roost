@@ -186,6 +186,16 @@ def _register(client: RoostClient) -> MCPServer:
         return await client.post(f"/api/tasks/{task_id}/notes",
                                  {"text": text, "author": author})
 
+    # --- chat commands -------------------------------------------------------------------
+
+    @srv.tool()
+    async def roost_command(text: str, channel: str = "general") -> Any:
+        """Run a Roost chat command (text starts with '!', e.g. '!pause wren', '!status',
+        '!task add ...', '!help'). Returns the command's reply. The command's own role gate
+        applies (e.g. !pause needs operator+, !task add needs member+) and the author is the
+        authenticated caller (bearer token / session), not a body field."""
+        return await client.post("/api/command", {"text": text, "channel": channel})
+
     return srv
 
 

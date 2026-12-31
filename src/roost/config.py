@@ -127,6 +127,10 @@ class SandboxConfig(BaseModel):
     # `desktop` profile: a virtual X display via Xvfb/xvfb-run; optionally expose a
     # VNC server on localhost (x11vnc) when installed.
     desktop_screen: str = "1280x800x24"
+    # Disable GLX on the Xvfb screen (`-extension GLX`). On hosts with an NVIDIA EGL
+    # stack Xvfb aborts at teardown (libEGL_nvidia.so -> swrast_dri) and xvfb-run
+    # exits 1 even though the command succeeded; turning GLX off avoids the crash.
+    desktop_no_glx: bool = True
     desktop_vnc: bool = True
     desktop_vnc_port: int = 5900
     workdir_root: str = "/var/tmp/roost-sandbox"

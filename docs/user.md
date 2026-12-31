@@ -125,6 +125,7 @@ sandbox:
   nspawn_image: null
   user: null                 # for profile: user — the OS account commands run as (sudo -n -u)
   desktop_screen: 1280x800x24  # for profile: desktop (Xvfb via xvfb-run)
+  desktop_no_glx: true       # append `-extension GLX` (Xvfb aborts at teardown on NVIDIA EGL hosts)
   desktop_vnc: true          # expose x11vnc on localhost when installed
   desktop_vnc_port: 5900
 
@@ -656,7 +657,10 @@ or `["*"]`); `skills_list` and `skill_load` give details and the body.
   `os_user`) via `sudo -n -u <account>`; the account needs NOPASSWD sudo from the
   roost user. This is the "birds have their own collective account" option.
 - `desktop` — `user` (when configured) wrapped in a virtual display: `xvfb-run -a -s
-  "-screen 0 <desktop_screen>"`; with `desktop_vnc: true` and `x11vnc` installed, an
+  "-screen 0 <desktop_screen> [-extension GLX]"` (GLX is disabled by default via
+  `desktop_no_glx: true`: on hosts with an NVIDIA EGL stack Xvfb aborts at teardown
+  and xvfb-run exits 1 even though the command ran; set `desktop_no_glx: false` to
+  keep GLX); with `desktop_vnc: true` and `x11vnc` installed, an
   x11vnc server is started on `localhost:<desktop_vnc_port>` for the life of the
   command (`-localhost -rfbport <port> -forever -shared -bg`) so computer-use clients
   can attach to it.

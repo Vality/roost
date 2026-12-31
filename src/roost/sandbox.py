@@ -97,7 +97,10 @@ class Sandbox:
             prefix = self._user_prefix(os_user)
             return prefix + ["bash", "-lc", command], env
         if profile == "desktop":
-            argv = ["xvfb-run", "-a", "-s", f"-screen 0 {self.cfg.desktop_screen}"]
+            screen = self.cfg.desktop_screen
+            if self.cfg.desktop_no_glx and "-extension" not in screen:
+                screen += " -extension GLX"
+            argv = ["xvfb-run", "-a", "-s", f"-screen 0 {screen}"]
             if self.cfg.desktop_vnc and shutil.which("x11vnc") and command.strip() != "true":
                 # start x11vnc on localhost for the life of the command, after the display is
                 # up; `-localhost` keeps it off the network and `-forever -shared` lets a

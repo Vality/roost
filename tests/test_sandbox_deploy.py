@@ -72,6 +72,24 @@ async def test_desktop_profile_runs_a_command_under_xvfb(tmp_path):
     assert "display=:" in res.stdout
 
 
+def test_desktop_profile_disables_glx_by_default():
+    # Xvfb aborts at teardown on hosts with an NVIDIA EGL stack; -extension GLX avoids it (#191).
+    sb = Sandbox(SandboxConfig(profile="desktop", desktop_screen="1024x768x24"))
+    argv, _ = sb.build_command("echo hi", "/var/tmp/wd")
+    assert argv[0] == "xvfb-run"
+    assert argv[argv.index("-s") + 1] == "-screen 0 1024x768x24 -extension GLX"
+    # knob off -> plain screen spec
+    sb_glx = Sandbox(SandboxConfig(profile="desktop", desktop_screen="1024x768x24",
+                                   desktop_no_glx=False))
+    argv2, _ = sb_glx.build_command("echo hi", "/var/tmp/wd")
+    assert argv2[argv2.index("-s") + 1] == "-screen 0 1024x768x24"
+    # suffix already present -> not appended twice
+    sb_suf = Sandbox(SandboxConfig(profile="desktop",
+                                   desktop_screen="1024x768x24 -extension GLX"))
+    argv3, _ = sb_suf.build_command("echo hi", "/var/tmp/wd")
+    assert argv3[argv3.index("-s") + 1].count("-extension") == 1
+
+
 # --- install-service -------------------------------------------------------------------
 
 

@@ -159,17 +159,46 @@ class AgentRunner:
                            roost=self.hooks.tool_context_extra.get("roost"),
                            extra=dict(self.hooks.tool_context_extra), task_id=task_id)
 
-    def _model_for(self, bird_id: str) -> tuple[str, int, float | None, str]:
+    def _activation_workspace(self, bird_id: str, task_id: int | None = None):
+        """The workspace an activation of `bird_id` runs in (#188).
+
+        Precedence mirrors ToolContext.workspace(): the task's project workspace (by
+        `projects.workspace`, else the legacy `projects.root` as an ad-hoc workspace) >
+        bird.workspace > channel.workspace > None. Used for the tool allowlist and the
+        model route, so both agree with what the tools themselves see."""
+        if task_id is not None:
+            try:
+                t = self.store.get_task(int(task_id))
+                p = self.store.get_project(t.project) if (t is not None and t.project) else None
+            except Exception:
+                p = None
+            if p is not None:
+                if getattr(p, "workspace", None):
+                    ws = self.cfg.workspace(p.workspace)
+                    if ws is not None:
+                        return ws
+                if getattr(p, "root", None):
+                    from .config import WorkspaceConfigModel
+                    return WorkspaceConfigModel(id=f"project-{p.id}", root=p.root)
+        b = self.cfg.bird(bird_id)
+        if b is None:
+            return None
+        ws = self.cfg.workspace(getattr(b, "workspace", None))
+        if ws is None:
+            ch = self.cfg.channel(b.channel)
+            if ch is not None and ch.workspace:
+                ws = self.cfg.workspace(ch.workspace)
+        return ws
+
+    def _model_for(self, bird_id: str,
+                   task_id: int | None = None) -> tuple[str, int, float | None, str]:
         """Return (model_ref, max_output_tokens, temperature, thinking) for a bird."""
         b = self.cfg.bird(bird_id)
         model = (b.model if b and b.model else None)
         if not model:
-            # a workspace may pin the model route its birds use
-            ws = self.cfg.workspace(getattr(b, "workspace", None)) if b else None
-            if ws is None and b is not None:
-                ch = self.cfg.channel(b.channel)
-                if ch is not None and ch.workspace:
-                    ws = self.cfg.workspace(ch.workspace)
+            # a workspace may pin the model route its birds use (a task's project
+            # workspace included, #188)
+            ws = self._activation_workspace(bird_id, task_id)
             model = ws.model if (ws is not None and ws.model) else None
         model = model or self.cfg.default_model
         prov, _ = self.cfg.route(model)
@@ -273,13 +302,9 @@ class AgentRunner:
         bcfg = self.cfg.bird(bird_id)
         channel = self._activation_channel(bcfg.channel if bcfg else "general", inp.task_id)
         run_cfg = self.cfg.run
-        model_ref, max_out, temp, thinking = self._model_for(bird_id)
+        model_ref, max_out, temp, thinking = self._model_for(bird_id, inp.task_id)
 
-        ws = self.cfg.workspace(getattr(bcfg, "workspace", None)) if bcfg else None
-        if ws is None and bcfg is not None:
-            ch = self.cfg.channel(bcfg.channel)
-            if ch is not None and ch.workspace:
-                ws = self.cfg.workspace(ch.workspace)
+        ws = self._activation_workspace(bird_id, inp.task_id)
         tool_specs = self.tools.specs_for(bcfg.tools if bcfg else ["*"],
                                           workspace_tools=(ws.tools if ws is not None else None))
         schema_tokens = count_tokens(json.dumps([

@@ -583,3 +583,64 @@ async def test_spawn_trigger_carries_the_birds_in_progress_task(tmp_path):
     task.add_done_callback(r._bg_tasks.discard)
     await r.wait_background()
     assert seen == [t_site.id]
+
+
+@pytest.mark.asyncio
+async def test_project_workspace_pins_the_model_route_of_the_activation(tmp_path):
+    """A task's project workspace sets the model route too, not only cwd/tools (#188)."""
+    from roost.config import WorkspaceConfigModel
+    r = make_roost()
+    r.cfg.workspaces = [
+        WorkspaceConfigModel(id="alpha", root=str(tmp_path / "alpha"), model="local/small"),
+        WorkspaceConfigModel(id="beta", root=str(tmp_path / "beta"), model="local/big"),
+    ]
+    r.cfg.bird("wren").workspace = "alpha"
+    r.store.add_project(Project(id="site", name="Site", workspace="beta"))
+    t_site = r.store.add_task(Task(title="site work", project="site"))
+    # no task -> the bird's own workspace model route (unchanged)
+    assert r.runner._model_for("wren")[0] == "local/small"
+    # a task in the project -> the project workspace's model route
+    assert r.runner._model_for("wren", t_site.id)[0] == "local/big"
+    # a bird's own model still wins over the project workspace's
+    r.cfg.bird("wren").model = "local/huge"
+    assert r.runner._model_for("wren", t_site.id)[0] == "local/huge"
+    # unknown task id / default-project task -> the bird's workspace model
+    r.cfg.bird("wren").model = None
+    assert r.runner._model_for("wren", 987654)[0] == "local/small"
+    t_plain = r.store.add_task(Task(title="unfiled"))
+    assert r.runner._model_for("wren", t_plain.id)[0] == "local/small"
+
+
+@pytest.mark.asyncio
+async def test_project_workspace_narrows_the_offered_tools_of_the_activation(tmp_path):
+    """The project workspace's tools[] restricts the specs OFFERED to the model, not only
+    what execute() allows — the runner and ToolContext must agree on the workspace (#188)."""
+    from roost.config import WorkspaceConfigModel
+    r = make_roost()
+    r.cfg.workspaces = [
+        WorkspaceConfigModel(id="alpha", root=str(tmp_path / "alpha"), tools=["*"]),
+        WorkspaceConfigModel(id="beta", root=str(tmp_path / "beta"), tools=["say"]),
+    ]
+    r.cfg.bird("wren").workspace = "alpha"
+    r.cfg.bird("wren").tools = ["*"]
+    r.store.add_project(Project(id="site", name="Site", workspace="beta"))
+    t_site = r.store.add_task(Task(title="site work", project="site", status="in_progress",
+                                   assignee="wren"))
+    offered: list[list[str]] = []
+    orig = r.runner.tools.specs_for
+
+    def spy(bird_tools, **kw):
+        specs = orig(bird_tools, **kw)
+        offered.append([s.name for s in specs])
+        return specs
+
+    r.runner.tools.specs_for = spy
+    # no task -> the bird's own workspace (tools "*") offers everything
+    await r.trigger_bird("wren", reason="nudge")
+    await r.wait_background()
+    assert offered and len(offered[0]) > 1
+    # a task in the project -> only the project workspace's tools are offered
+    offered.clear()
+    await r.trigger_bird("wren", reason="nudge", task_id=t_site.id)
+    await r.wait_background()
+    assert offered == [["say"]]

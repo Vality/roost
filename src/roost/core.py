@@ -1217,8 +1217,10 @@ class Roost:
             raw = str(fields["room"]).strip() if fields["room"] is not None else ""
             if not raw:
                 fields["room"] = ""
+            elif self._project_room(raw) is None:
+                fields.pop("room")  # unknown channel: leave the existing room alone
             else:
-                fields["room"] = self._project_room(raw) or ""
+                fields["room"] = raw
         if "status" in fields and fields["status"] is not None:
             st = str(fields["status"]).strip().lower()
             if st not in PROJECT_STATUSES:

@@ -28,7 +28,7 @@
   // ---- view switching ----------------------------------------------------------------
   function show(view) {
     state.view = view;
-    ["login", "room", "tasks", "workspaces", "shifts", "settings"].forEach((v) => {
+    ["login", "room", "tasks", "workspaces", "shifts", "ssh", "settings"].forEach((v) => {
       $("#view-" + v).hidden = v !== view;
     });
     if (view !== "login") $("#nav").hidden = false;
@@ -37,6 +37,7 @@
     if (view === "tasks") loadTasks();
     if (view === "workspaces") loadWorkspaces();
     if (view === "shifts") loadShifts();
+    if (view === "ssh") loadSsh();
     if (view === "settings") loadSettings();
   }
   $("#nav").addEventListener("click", (ev) => {
@@ -449,6 +450,50 @@
     }
   }
   $("#reloadshifts").addEventListener("click", () => { loadShifts(); });
+
+  // ---- ssh ----------------------------------------------------------------------------
+  function renderSsh(st) {
+    const el = $("#sshlist");
+    const hosts = st.hosts || [];
+    const pending = st.pending || [];
+    const windows = st.windows || {};
+    const head = `<div class="taskmeta">${st.enabled === false ? "ssh borrowing is disabled" : "ssh borrowing enabled"} · ${hosts.length} host(s) · ${pending.length} pending</div>`;
+    const hostRows = hosts.map((h) => {
+      const win = windows[h.name] ? ` <span class="chip">window ${esc(String(windows[h.name]))}s</span>` : "";
+      return `<div class="task">
+        <div class="taskhead"><span class="taskid">${esc(h.name)}</span><span class="tasktitle">${esc(h.user ? h.user + "@" : "")}${esc(h.host)}${h.port && h.port !== 22 ? ":" + esc(String(h.port)) : ""}</span>${win}</div>
+        <div class="taskmeta">${h.has_key ? "key on file" : "no key"}${h.description ? " · " + esc(h.description) : ""}</div>
+      </div>`;
+    }).join("");
+    const pendRows = pending.map((r) => `<div class="task">
+        <div class="taskhead"><span class="taskid">#${esc(String(r.id))}</span><span class="tasktitle">${esc(r.host)}</span><span class="chip">@${esc(r.bird_id)}</span></div>
+        <div class="taskdesc"><code>${esc(r.command)}</code></div>
+        <div class="taskmeta">${esc(r.created_at || "")}${r.reason ? " · " + esc(r.reason) : ""}</div>
+        <div class="chips"><button class="ghost sm" data-ssh-approve="${esc(String(r.id))}">Approve</button><button class="ghost sm" data-ssh-deny="${esc(String(r.id))}">Deny</button></div>
+      </div>`).join("");
+    el.innerHTML = head + (hostRows || '<div class="muted">No ssh hosts configured.</div>')
+      + (pendRows ? `<div class="cardtitle" style="margin-top:10px">Pending requests</div>` + pendRows : "");
+    el.querySelectorAll("[data-ssh-approve]").forEach((b) => {
+      b.addEventListener("click", async () => {
+        try { await RoostAPI.sshApprove(b.getAttribute("data-ssh-approve"), 0); await loadSsh(); } catch (e) { el.insertAdjacentHTML("afterbegin", `<div class="err">${esc(e.message || "could not approve")}</div>`); }
+      });
+    });
+    el.querySelectorAll("[data-ssh-deny]").forEach((b) => {
+      b.addEventListener("click", async () => {
+        try { await RoostAPI.sshDeny(b.getAttribute("data-ssh-deny")); await loadSsh(); } catch (e) { el.insertAdjacentHTML("afterbegin", `<div class="err">${esc(e.message || "could not deny")}</div>`); }
+      });
+    });
+  }
+
+  async function loadSsh() {
+    try {
+      const st = await RoostAPI.ssh();
+      renderSsh(st || {});
+    } catch (e) {
+      $("#sshlist").innerHTML = `<div class="err">${esc(e.message || "could not load ssh")}</div>`;
+    }
+  }
+  $("#reloadssh").addEventListener("click", () => { loadSsh(); });
 
   // ---- settings -----------------------------------------------------------------------
   async function loadSettings() {

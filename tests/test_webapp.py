@@ -40,18 +40,19 @@ def test_webapp_files_exist_and_are_self_contained():
     assert 'href="style.css"' not in html and 'src="api.js"' not in html
     # the views the app implements
     for vid in ("view-login", "view-room", "view-tasks", "view-workspaces", "view-shifts",
-                "view-settings", "feed", "birdlist", "tasklist", "projsel", "wslist",
-                "shiftlist"):
+                "view-ssh", "view-settings", "feed", "birdlist", "tasklist", "projsel",
+                "wslist", "shiftlist", "sshlist"):
         assert f'id="{vid}"' in html or vid in ("birdlist",)
     appjs = (WEB / "app.js").read_text()
     for token in ("RoostAPI.whoami", "RoostAPI.login", "RoostAPI.roost", "RoostAPI.messages",
                   "RoostAPI.postMessage", "RoostAPI.projects", "RoostAPI.tasks",
                   "RoostAPI.addTask", "RoostAPI.stream", "RoostAPI.workspaces",
-                  "RoostAPI.shifts", "RoostAPI.setShift"):
+                  "RoostAPI.shifts", "RoostAPI.setShift", "RoostAPI.ssh",
+                  "RoostAPI.sshApprove", "RoostAPI.sshDeny"):
         assert token in appjs, token
     apijs = (WEB / "api.js").read_text()
     for path in ("/api/whoami", "/api/login", "/api/roost", "/api/messages", "/api/projects",
-                 "/api/tasks", "/api/stream", "/api/workspaces", "/api/shifts"):
+                 "/api/tasks", "/api/stream", "/api/workspaces", "/api/shifts", "/api/ssh"):
         assert path in apijs, path
 
 

@@ -165,6 +165,7 @@ CREATE TABLE IF NOT EXISTS projects (
     description TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'active',
     root TEXT,
+    workspace TEXT,
     created_by TEXT NOT NULL DEFAULT 'operator',
     created_at TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL DEFAULT ''
@@ -199,7 +200,8 @@ CREATE INDEX IF NOT EXISTS idx_usage_bird ON usage(bird_id);
 # Current schema version, recorded in the `kv` table as `schema_version`.
 # v1: pre-versioning (0.1.x..0.7.x); v2: adds the `usage` table and the full column set;
 # v3: adds the `projects` table and `tasks.project` (default 'general').
-SCHEMA_VERSION = 3
+# v4: adds `projects.workspace` (nullable ref to a WorkspaceConfigModel id; #188).
+SCHEMA_VERSION = 4
 
 # Every non-primary-key column declared in SCHEMA, written out by hand so that
 # `_migrate_locked` can add any column an older database is missing.
@@ -299,6 +301,9 @@ _COLUMNS: dict[str, list[tuple[str, str]]] = {
         ("due_at", "TEXT"),
         ("labels", "TEXT NOT NULL DEFAULT '[]'"),
         ("project", "TEXT NOT NULL DEFAULT 'general'"),
+    ],
+    "projects": [
+        ("workspace", "TEXT"),
     ],
     "task_notes": [
         ("task_id", "INTEGER NOT NULL DEFAULT 0"),
@@ -783,17 +788,18 @@ class Store:
     def add_project(self, proj: Project) -> Project:
         """Insert a project; raises sqlite3.IntegrityError if the id already exists."""
         self._exec(
-            "INSERT INTO projects(id,name,description,status,root,created_by,created_at,updated_at) "
-            "VALUES(?,?,?,?,?,?,?,?)",
+            "INSERT INTO projects(id,name,description,status,root,workspace,created_by,created_at,updated_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?)",
             (proj.id, proj.name or proj.id, proj.description or "", proj.status or "active",
-             proj.root, proj.created_by or "operator", proj.created_at, proj.updated_at),
+             proj.root, proj.workspace, proj.created_by or "operator", proj.created_at,
+             proj.updated_at),
         )
         return proj
 
     def _row_to_project(self, r: sqlite3.Row) -> Project:
         return Project(id=r["id"], name=r["name"], description=r["description"], status=r["status"],
-                       root=r["root"], created_by=r["created_by"], created_at=r["created_at"],
-                       updated_at=r["updated_at"])
+                       root=r["root"], workspace=r["workspace"], created_by=r["created_by"],
+                       created_at=r["created_at"], updated_at=r["updated_at"])
 
     def get_project(self, project_id: str) -> Project | None:
         rows = self._query("SELECT * FROM projects WHERE id=?", (project_id,))
@@ -810,7 +816,7 @@ class Store:
         return out
 
     def update_project(self, project_id: str, **fields: Any) -> Project | None:
-        allowed = {"name", "description", "status", "root", "updated_at"}
+        allowed = {"name", "description", "status", "root", "workspace", "updated_at"}
         sets, vals = [], []
         for k, v in fields.items():
             if k not in allowed:

@@ -167,11 +167,25 @@ class Scheduler:
 
     # --- nudging ----------------------------------------------------------------------
 
+    def _working_task_id(self, bird_id: str) -> int | None:
+        """The id of the in_progress task assigned to `bird_id`, if any (#188).
+
+        A scheduler nudge then carries that task into the activation, so the task's
+        project workspace picks the bird's cwd/tool scope. Several in-progress tasks
+        -> the highest-priority one (list_tasks orders open work by priority, id)."""
+        try:
+            tasks = self.roost.store.list_tasks(status="in_progress", assignee=bird_id)
+        except Exception:
+            log.exception("could not look up the in-progress task for %s", bird_id)
+            return None
+        return tasks[0].id if tasks else None
+
     def nudge(self, bird_id: str, reason: str = "nudge") -> None:
         """Fire an activation for a bird concurrently (non-blocking)."""
         self._last_nudge[bird_id] = self._now()
         self._nudges += 1
-        task = asyncio.create_task(self.roost.trigger_bird(bird_id, reason=reason))
+        task = asyncio.create_task(self.roost.trigger_bird(
+            bird_id, reason=reason, task_id=self._working_task_id(bird_id)))
         self._in_flight.add(task)
         task.add_done_callback(self._in_flight.discard)
 

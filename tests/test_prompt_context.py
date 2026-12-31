@@ -127,6 +127,32 @@ def test_new_since_block_lists_new_human_messages_and_board_changes():
     assert ctx.breakdown["new_since"] > 0 and ctx.zone_text["new_since"]
 
 
+def test_new_since_board_diff_prefers_the_birds_own_tasks_over_the_cap():
+    """#192: the 10-row board-diff cap must not drop this bird's own task in favour of
+    unrelated higher-priority churn."""
+    s, cfg = _room()
+    base = datetime(2026, 12, 31, 1, 50, tzinfo=UTC)
+    s.update_bird_state("wren", last_active_at="2026-12-31T01:20:00Z")
+    # 14 unrelated p1 tasks (rook's), all changed after wren's last activation
+    for i in range(14):
+        s.add_task(Task(title=f"rook p1 task {i}", assignee="rook", status="todo", priority=1))
+        s.update_task(i + 1, status="in_progress")
+    # wren's own low-priority task, also changed after it
+    own = s.add_task(Task(title="wren own low prio task", assignee="wren", status="todo",
+                          priority=3))
+    s.update_task(own.id, status="in_progress")
+    cb = ContextBuilder(s, cfg)
+    ctx = cb.build("wren", "nudge", now=base)
+    ns = ctx.zone_text["new_since"]
+    assert "Board changes since your last activation (15):" in ns
+    assert f"#{own.id} in_progress @wren" in ns
+    # own task is ranked first, not merely present somewhere
+    board_lines = [ln for ln in ns.splitlines() if ln.strip().startswith("#")]
+    assert board_lines[0].strip().startswith(f"#{own.id} ")
+    # the cap still applies: 10 rows shown out of 15 changes
+    assert len(board_lines) == 10
+
+
 def test_new_since_is_absent_without_a_last_activation():
     s, cfg = _room()
     s.add_message(Message(ts="2026-12-31T01:24:00Z", channel="general", author_type="human",

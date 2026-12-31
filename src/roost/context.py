@@ -537,6 +537,7 @@ class ContextBuilder:
             tasks = self.store.list_tasks()
         except Exception:
             tasks = []
+        scored: list[tuple[int, float, str]] = []
         for t in tasks:
             try:
                 updated = parse_ts(getattr(t, "updated_at", "") or "")
@@ -545,7 +546,12 @@ class ContextBuilder:
             if updated <= last_dt:
                 continue
             who = f" @{t.assignee}" if t.assignee else ""
-            diff_lines.append(f"  #{t.id} {t.status}{who} — {t.title[:60]}")
+            line = f"  #{t.id} {t.status}{who} — {t.title[:60]}"
+            # the bird's own tasks first, then most-recently-changed first: the 10-row
+            # cap must never drop this bird's own change in favour of unrelated churn
+            scored.append((0 if t.assignee == bird_id else 1, -updated.timestamp(), line))
+        scored.sort()
+        diff_lines = [ln for _, _, ln in scored]
         if diff_lines:
             lines.append(f"Board changes since your last activation ({len(diff_lines)}):")
             lines.extend(diff_lines[:10])

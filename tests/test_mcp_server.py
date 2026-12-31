@@ -104,7 +104,11 @@ async def test_mcp_round_trip_against_real_api():
                 await session.initialize()
                 tools = {t.name for t in (await session.list_tools()).tools}
                 assert {"roost_tasks", "roost_task_add", "roost_task_claim",
-                        "roost_post_message", "roost_whoami"} <= tools
+                        "roost_post_message", "roost_whoami", "roost_projects"} <= tools
+
+                # projects are discoverable so roost_tasks(project=...) is usable
+                projects = _json(await session.call_tool("roost_projects", {}))
+                assert any(p["id"] == "general" for p in projects["projects"])
 
                 # add a task through the adapter -> lands on the real board
                 res = await session.call_tool("roost_task_add", {"title": "via MCP", "assignee": "wren",

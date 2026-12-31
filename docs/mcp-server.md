@@ -40,6 +40,7 @@ An MCP client config (Claude Code style):
 |---|---|---|
 | `roost_feed_read` | `GET /api/messages` (channel, since_id, limit) | token if the server requires one |
 | `roost_post_message` | `POST /api/messages` | member+ |
+| `roost_projects` | `GET /api/projects` (project ids, roots, task counts) | read |
 | `roost_tasks` | `GET /api/tasks` (status, channel, assignee, label, project) | read |
 | `roost_task_show` | `GET /api/tasks/{id}` | read |
 | `roost_task_add` | `POST /api/tasks` | member+ |

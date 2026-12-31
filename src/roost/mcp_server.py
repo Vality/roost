@@ -132,6 +132,13 @@ def _register(client: RoostClient) -> MCPServer:
     # --- task board ---------------------------------------------------------------------
 
     @srv.tool()
+    async def roost_projects() -> Any:
+        """List the projects on the board (id, name, description, root, workspace, task
+        counts). Use a project id to filter roost_tasks(project=...) or to set a task's
+        project in roost_task_add / roost_task_update."""
+        return await client.get("/api/projects")
+
+    @srv.tool()
     async def roost_tasks(status: str | None = None, channel: str | None = None,
                           assignee: str | None = None, label: str | None = None,
                           project: str | None = None) -> Any:

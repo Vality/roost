@@ -112,6 +112,7 @@ nav:
       - Model loading research: model-loading.md
       - Security scan: security-scan-auth.md
   - Project:
+      - Contributing: contributors.md
       - Changelog: changelog.md
       - Credits: credits.md
       - Documentation website: website.md

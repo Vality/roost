@@ -94,6 +94,7 @@
     await loadPrefs();
     await loadChannels();
     show("room");
+    if ($("#tz-hint")) $("#tz-hint").textContent = tzHintText();
     await refreshRoost();
     await loadProjects();
     startRoom();
@@ -119,6 +120,31 @@
     } catch (e) { /* keep last known */ }
   }
 
+  // ---- timestamps: API sends UTC ISO strings; show them in the browser's local zone ----
+  // The zone abbreviation (e.g. "CET", "GMT+1") is shown in a hint next to the feed so the
+  // reader knows which clock the times are on.
+  const TZ_NAME = (() => {
+    try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { return ""; }
+  })();
+  function tzAbbr(d) {
+    try {
+      const parts = new Intl.DateTimeFormat("en-US", { timeZoneName: "short" }).formatToParts(d || new Date());
+      const p = parts.find((x) => x.type === "timeZoneName");
+      return p ? p.value : "";
+    } catch (e) { return ""; }
+  }
+  function fmtLocalTime(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return String(iso).slice(11, 19);   // unparseable -> keep the old UTC HH:MM:SS
+    try { return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }); }
+    catch (e) { return d.toTimeString().slice(0, 8); }
+  }
+  function tzHintText() {
+    const ab = tzAbbr(new Date());
+    return "times in " + (ab || "local time") + (TZ_NAME ? " (" + TZ_NAME + ")" : "") + " — hover a time for the full date";
+  }
+
   // ---- room: feed ---------------------------------------------------------------------
   function linkMentions(text, known) {
     return esc(text).replace(/@([a-zA-Z0-9_-]+)/g, (all, name) =>
@@ -137,7 +163,7 @@
         : linkMentions(m.text || "", birds);
       const mods = can("control") && !deleted
         ? `<span class="modbar"><button class="edit" data-id="${m.id}">edit</button><button class="approve" data-id="${m.id}">approve</button><button class="del" data-id="${m.id}">delete</button></span>` : "";
-      return `<div class="msg ${esc(m.author_type)}${deleted ? " deleted" : ""}${edited ? " edited" : ""}" data-id="${m.id}"><span class="ts">${esc((m.ts || "").slice(11, 19))}</span><span class="who">${esc(m.author_name)}</span>${think}${body}${mods}</div>`;
+      return `<div class="msg ${esc(m.author_type)}${deleted ? " deleted" : ""}${edited ? " edited" : ""}" data-id="${m.id}"><span class="ts" title="${esc(m.ts || "")}">${esc(fmtLocalTime(m.ts))}</span><span class="who">${esc(m.author_name)}</span>${think}${body}${mods}</div>`;
     }).join("");
     el.scrollTop = el.scrollHeight;
   }

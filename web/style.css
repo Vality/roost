@@ -92,6 +92,7 @@ textarea { resize: vertical; width: 100%; }
 .sidebar { width: 300px; min-width: 260px; padding: 14px; overflow: auto; border-right: 1px solid var(--line-soft); }
 .feedwrap { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .feed { flex: 1; overflow: auto; padding: 16px 22px; display: flex; flex-direction: column; gap: 10px; }
+.tz-hint { padding: 2px 22px 0; font-size: 11px; color: var(--ink-faint); }
 .msg { max-width: min(900px, 88%); padding: 9px 13px; border-radius: 14px; background: var(--bg-raised); border: 1px solid var(--line-soft); white-space: pre-wrap; word-break: break-word; }
 .msg.human { background: #1c2634; border-color: #2c3d55; }
 .msg.bird { background: #18241f; border-color: #24382e; }

@@ -22,7 +22,11 @@ the (future) Telegram bridge.
   health and intent; pause / resume and per-bird trigger. Mentions of known birds are
   highlighted, and a bird's thinking block is shown collapsed behind a toggle.
   The feed re-reads `GET /api/messages?channel=…` and follows the SSE stream
-  (`GET /api/stream`) for live updates.
+  (`GET /api/stream`) for live updates. Message timestamps come from the API as UTC
+  ISO strings and are displayed in the **browser's local timezone** (via
+  `Intl.DateTimeFormat` / `toLocaleTimeString`), with a visible hint naming the zone
+  (abbreviation + IANA name) and the raw UTC string kept in the `title` tooltip. The
+  API itself is unchanged — it still returns UTC.
 - **Moderation** — operators/admins get edit / approve / delete on each message:
   `PATCH /api/messages/{id}` (edit text; marks `meta.edited`),
   `DELETE /api/messages/{id}` (soft delete by default → tombstone `meta.deleted`;

@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added — web app shows feed timestamps in the browser's local timezone (#189)
+
+- The feed used to slice the UTC ISO string (`ts.slice(11, 19)`). Timestamps are now
+  formatted with `toLocaleTimeString` in the browser's zone, a `#tz-hint` line under the
+  feed names the zone (short abbreviation + IANA name), and the raw UTC string is kept
+  in the `title` attribute. Front-end only (`web/app.js`, `web/index.html`,
+  `web/style.css`); the API still returns UTC. Test:
+  `test_feed_timestamps_are_formatted_in_the_browser_local_timezone`.
+
 ### Fixed — a hung primary can no longer swallow the whole turn and starve its fallback
 
 - `ProviderRouter.turn` takes an optional `deadline` (a `time.monotonic()` timestamp).

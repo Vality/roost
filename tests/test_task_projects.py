@@ -77,7 +77,7 @@ def test_old_store_is_migrated_with_default_project(tmp_path):
     conn.commit()
     conn.close()
     s = Store(path)
-    assert s.schema_version() == 4
+    assert s.schema_version() == 5
     assert "tasks.project" in s.migrated_columns
     old = s.list_tasks()[0]
     assert old.title == "legacy task" and old.project == "general"
@@ -392,3 +392,109 @@ async def test_scheduler_nudge_carries_the_birds_in_progress_task(tmp_path):
     r.scheduler.nudge("sparrow")
     await r.wait_background()
     assert seen and seen[0].task_id is None
+
+
+# --- slice 3: the project's room (channel) routes the activation (#188) -------------------
+
+
+def _room_roost(tmp_path):
+    """A roost with a second channel `site-room` and a project bound to it."""
+    from roost.config import ChannelConfigModel
+    r = _ws_roost(tmp_path)
+    r.cfg.channels.append(ChannelConfigModel(id="site-room", name="Site room",
+                                             description="Where the site project is discussed"))
+    return r
+
+
+def test_store_project_room_field_roundtrips():
+    s = Store(":memory:")
+    try:
+        s.add_project(Project(id="p1", name="P1", room="site-room"))
+        assert s.get_project("p1").room == "site-room"
+        assert s.update_project("p1", room="other-room").room == "other-room"
+        s.add_project(Project(id="p2", name="P2"))
+        assert s.get_project("p2").room is None
+    finally:
+        s.close()
+
+
+@pytest.mark.asyncio
+async def test_project_room_via_core_and_http(tmp_path):
+    r = _room_roost(tmp_path)
+    r.cfg.server.token = "room-key"
+    # a known channel is accepted; an unknown one is ignored (None)
+    p = await r.add_project("site", name="Site", room=" site-room ")
+    assert p.room == "site-room"
+    assert r.project_info("site")["room"] == "site-room"
+    p2 = await r.add_project("nope", name="Nope", room="ghost-room")
+    assert p2.room is None
+    # clearing the room with an empty string
+    up = await r.update_project("site", room="")
+    assert up is not None and up.room in ("", None)
+    app = create_app(r, manage_lifecycle=False)
+    headers = {"Authorization": "Bearer room-key"}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://roost",
+                                 headers=headers) as c:
+        out = await c.post("/api/projects", json={"id": "lab", "room": "site-room"})
+        assert out.status_code == 200 and out.json()["project"]["room"] == "site-room"
+        patched = await c.patch("/api/projects/lab", json={"room": "general"})
+        assert patched.json()["project"]["room"] == "general"
+
+
+def test_tool_context_project_room(tmp_path):
+    r = _room_roost(tmp_path)
+    r.store.add_project(Project(id="site", name="Site", room="site-room"))
+    t_site = r.store.add_task(Task(title="site work", project="site"))
+    t_general = r.store.add_task(Task(title="unfiled"))
+
+    def ctx(task_id=None):
+        return ToolContext(store=r.store, cfg=r.cfg, bird_id="wren", channel="general",
+                           roost=r, task_id=task_id)
+
+    assert ctx(t_site.id).project_room() == "site-room"
+    assert ctx(t_site.id).room() == "site-room"
+    assert ctx(t_general.id).project_room() is None
+    assert ctx(t_general.id).room() == "general"
+    assert ctx().room() == "general"
+    # unknown task id is harmless
+    assert ctx(99999).room() == "general"
+
+
+def test_runner_activation_channel_prefers_the_project_room(tmp_path):
+    r = _room_roost(tmp_path)
+    r.store.add_project(Project(id="site", name="Site", room="site-room"))
+    r.store.add_project(Project(id="orphan", name="Orphan", room="ghost-room"))
+    t_site = r.store.add_task(Task(title="site work", project="site"))
+    t_orphan = r.store.add_task(Task(title="orphan work", project="orphan"))
+    t_general = r.store.add_task(Task(title="unfiled"))
+
+    ac = r.runner._activation_channel
+    assert ac("general", t_site.id) == "site-room"
+    # no task -> the bird's home channel
+    assert ac("general", None) == "general"
+    # a project whose room is not a known channel falls back to the home channel
+    assert ac("general", t_orphan.id) == "general"
+    # a task in the default project -> the home channel
+    assert ac("general", t_general.id) == "general"
+    # unknown task id -> the home channel
+    assert ac("general", 987654) == "general"
+
+
+@pytest.mark.asyncio
+async def test_project_room_routes_the_activation_posts(tmp_path):
+    """A bird working a task in a project with a room posts into that room, not its home."""
+    r = _room_roost(tmp_path)
+    r.store.add_project(Project(id="site", name="Site", room="site-room"))
+    t_site = r.store.add_task(Task(title="site work", project="site"))
+    t_plain = r.store.add_task(Task(title="unfiled"))
+    await r.trigger_bird("wren", reason="nudge", task_id=t_site.id)
+    await r.wait_background()
+    msgs = r.store.list_messages(channel="site-room", limit=50)
+    assert any(m.author_id == "wren" for m in msgs), "expected the activation's post in site-room"
+    # the bird's home channel got no post for this activation
+    home = [m for m in r.store.list_messages(channel="general", limit=50) if m.author_id == "wren"]
+    assert not home
+    # a task in the default project posts to the home channel as before
+    await r.trigger_bird("wren", reason="nudge", task_id=t_plain.id)
+    await r.wait_background()
+    assert any(m.author_id == "wren" for m in r.store.list_messages(channel="general", limit=50))

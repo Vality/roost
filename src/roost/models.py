@@ -250,6 +250,7 @@ class Project:
     status: str = "active"  # active | paused | archived
     root: str | None = None  # optional working directory the birds may work in
     workspace: str | None = None  # optional WorkspaceConfigModel id; the project's home dir + tool scope (#188)
+    room: str | None = None  # optional channel id: the project's room, where its work is discussed (#188 slice 3)
     created_by: str = "operator"
     created_at: str = field(default_factory=utcnow)
     updated_at: str = field(default_factory=utcnow)

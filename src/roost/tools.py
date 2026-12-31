@@ -69,6 +69,31 @@ class ToolContext:
             return WorkspaceConfigModel(id=f"project-{proj.id}", root=proj.root)
         return None
 
+    def project_room(self) -> str | None:
+        """The room (channel id) of the project of the task this activation works on.
+
+        A task belongs to a project (`tasks.project`); a project may name a room
+        (`projects.room`, #188 slice 3) — the channel where its work is discussed.
+        None when no task is known, or the project names no (known) channel.
+        """
+        if self.task_id is None or self.store is None:
+            return None
+        try:
+            task = self.store.get_task(int(self.task_id))
+        except Exception:
+            return None
+        if task is None or not getattr(task, "project", None):
+            return None
+        proj = self.store.get_project(task.project)
+        if proj is None or not getattr(proj, "room", None):
+            return None
+        return proj.room if self.cfg.channel(proj.room) is not None else None
+
+    def room(self) -> str:
+        """The channel this activation talks in: the task's project room, else the bird's
+        home channel (ctx.channel, as passed in by the runner)."""
+        return self.project_room() or self.channel
+
     def workspace(self):
         """The workspace this bird acts in.
 

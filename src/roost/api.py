@@ -171,6 +171,7 @@ class ProjectIn(BaseModel):
     status: str = "active"
     root: str | None = None
     workspace: str | None = None
+    room: str | None = None  # channel id: the project's room (#188 slice 3)
     author: str | None = None
 
 
@@ -180,6 +181,7 @@ class ProjectUpdateIn(BaseModel):
     status: str | None = None
     root: str | None = None
     workspace: str | None = None
+    room: str | None = None
     author: str | None = None
 
 
@@ -1077,7 +1079,7 @@ def create_app(roost: Roost, manage_lifecycle: bool = True) -> FastAPI:
         try:
             proj = await roost.add_project(pid, name=body.name, description=body.description,
                                            status=body.status, root=body.root,
-                                           workspace=body.workspace,
+                                           workspace=body.workspace, room=body.room,
                                            author_id=body.author or "operator")
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc

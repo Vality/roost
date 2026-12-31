@@ -728,8 +728,8 @@ Set it via the API: `POST /api/projects` / `PATCH /api/projects/{id}` take
 `workspace` names an unknown id is ignored for cwd (falls back to the bird/channel
 chain) — a typo does not stop the roost. The project's workspace wins for cwd and
 scope even if the project's room (channel) names a different workspace; the room
-only decides where messages land. Note: a project workspace's `model` does not
-apply yet — the model route still follows the bird/channel workspace.
+only decides where messages land. The project workspace's `model` pins the
+activation's model route too (a bird's own `model:` still wins over it).
 
 ### A project's room
 

@@ -152,7 +152,7 @@ class Roost:
             parts.append("Your built-in tools are listed in the tool definitions for this call. "
                          "Core ones: say (post to the room), note, remember, recall, summary, "
                          "search_log, feed_read, web_search, web_fetch, shell, read_file, "
-                         "write_file, list_dir, skills_list, skill_load, mcp_list_tools, "
+                         "write_file, edit_file, list_dir, skills_list, skill_load, mcp_list_tools, "
                          "mcp_describe_tool, mcp_call, bgtask_start, bgtask_list, yield, set_intent.")
         return "\n\n".join(parts)
 

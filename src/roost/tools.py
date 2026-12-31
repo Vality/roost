@@ -668,6 +668,57 @@ async def _tool_write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult
                       data={"path": str(resolved)})
 
 
+async def _tool_edit_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """Replace an exact `old` snippet with `new` (targeted edit; tool audit 2026-12-31).
+
+    Birds have no patch tool, so edits used to be whole-file rewrites or long shell
+    `python3 -c` / heredoc scripts (which produced the malformed-tool-args failures).
+    """
+    path_s = str(args.get("path", "")).strip()
+    old = args.get("old")
+    new = args.get("new")
+    if not path_s:
+        return ToolResult(ok=False, error="edit_file needs `path`")
+    if not isinstance(old, str):
+        return ToolResult(ok=False, error="edit_file needs `old` (the exact text to replace)")
+    if not isinstance(new, str):
+        return ToolResult(ok=False, error="edit_file needs `new` (the replacement text)")
+    if not old:
+        return ToolResult(ok=False, error="edit_file `old` must not be empty")
+    b = ctx.bird
+    if b is not None and not ctx.permission("write", True):
+        return ToolResult(ok=False, error="writing files is disabled for this bird by its permissions")
+    cwd = ctx.cwd() or "."
+    p = _file_tool_path(cwd, path_s)
+    allow_outside = bool(ctx.permission("write_outside_cwd", False))
+    try:
+        resolved = p.resolve()
+        base = Path(cwd).resolve()
+        if not allow_outside and base not in resolved.parents and resolved != base:
+            return ToolResult(ok=False, error=f"path {resolved} is outside the working directory")
+    except OSError as exc:
+        return ToolResult(ok=False, error=str(exc))
+    try:
+        text = resolved.read_text(encoding="utf-8")
+    except OSError as exc:
+        return ToolResult(ok=False, error=f"cannot read: {exc}")
+    n = text.count(old)
+    if n == 0:
+        return ToolResult(ok=False, error=f"edit_file: `old` text not found in {resolved}")
+    replace_all = bool(args.get("replace_all", False))
+    if n > 1 and not replace_all:
+        return ToolResult(ok=False, error=(
+            f"edit_file: `old` occurs {n} times in {resolved}; include more context or set "
+            "replace_all=true"))
+    out = text.replace(old, new) if replace_all else text.replace(old, new, 1)
+    try:
+        resolved.write_text(out, encoding="utf-8")
+    except OSError as exc:
+        return ToolResult(ok=False, error=f"cannot write: {exc}")
+    return ToolResult(ok=True, content=f"edited {resolved} ({n if replace_all else 1} replacement(s))",
+                      data={"path": str(resolved)})
+
+
 async def _tool_read_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     path_s = str(args.get("path", "")).strip()
     if not path_s:
@@ -1250,6 +1301,13 @@ def default_tools() -> ToolRegistry:
                   "safety classifier.",
                   _obj({"path": {"type": "string"}, "content": {"type": "string"}}, ["path", "content"]),
                   _tool_write_file, category="write"))
+    r.register(Tool("edit_file", "Replace an exact `old` snippet with `new` in a file inside the "
+                  "working directory (small targeted edits; fails if `old` is missing or matches "
+                  "more than once unless replace_all=true). Prefer this over rewriting a whole "
+                  "file or running a python one-liner in shell to edit.",
+                  _obj({"path": {"type": "string"}, "old": {"type": "string"},
+                        "new": {"type": "string"}, "replace_all": {"type": "boolean"}},
+                       ["path", "old", "new"]), _tool_edit_file, category="write"))
     r.register(Tool("read_file", "Read a text file inside the working directory.",
                   _obj({"path": {"type": "string"}, "max_chars": {"type": "integer"}}, ["path"]),
                   _tool_read_file, category="read"))

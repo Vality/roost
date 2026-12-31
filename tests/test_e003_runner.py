@@ -1078,6 +1078,13 @@ async def test_repeated_malformed_tool_args_end_the_activation_early():
     # a system notice explains the stop (no bird post was made)
     sys_msgs = [m for m in r.store.list_messages() if m.author_type == "system"]
     assert any("activation budget" in m.text for m in sys_msgs)
+    # telemetry: every failed tool call leaves a tool_error event (tool audit 2026-12-31)
+    errs = r.store.list_events(kind="tool_error", bird_id="wren")
+    assert len(errs) == res.tool_calls
+    def _ev_tool(e):
+        d = e["data"]
+        return d["tool"] if isinstance(d, dict) else json.loads(d)["tool"]
+    assert all(_ev_tool(e) == "shell" for e in errs)
 
     # a healthy call after a malformed one resets the streak (no early stop)
     class RecoverFake(FakeProvider):

@@ -42,7 +42,7 @@ scheduler / @mention / !trigger
                  ├─ for each tool_call: ToolRegistry.execute
                  │      ├─ say       → post to feed, spawn mentioned birds
                  │      ├─ shell     → Classifier → Sandbox.run(cwd)
-                 │      ├─ write_file→ Classifier → write (confined to cwd)
+                 │      ├─ write_file/edit_file→ Classifier → write (confined to cwd)
                  │      ├─ mcp_*     → McpManager
                  │      ├─ summary / search_log / feed_read → Store (+ summaries)
                  │      ├─ web_*     → WebClient
@@ -179,7 +179,7 @@ only spoke through `say`, the text of the messages it posted. Score:
 
 `score = 0.55·dup·(0.5 if progress else 1) + 0.30·no_progress/window + 0.15·empty/n`,
 clamped 0..1. `acted` is true when the bird posted (`say` or plain text) or called a
-mutating tool (`write_file`, `shell`, `bgtask_start`, `note`, `remember`, `task_*`,
+mutating tool (`write_file`, `edit_file`, `shell`, `bgtask_start`, `note`, `remember`, `task_*`,
 `shift_vote`, `ssh_run`, `blog_draft`). At or above `degenerate_threshold` the
 bird is put in cooldown (`kv cooldown:<id>`): the length is
 `run.cooldown_seconds` doubled per consecutive trip (counter `kv
@@ -269,7 +269,7 @@ directly callable for tests/CLI:
 Classification is a separate model call (`Classifier.classify`) with its own
 prompt; any parse error, provider error or unknown verdict denies. The runner
 turns a denial into an `ok=False` tool result with the classifier's reason.
-`write_file` is confined to the working directory unless
+`write_file` / `edit_file` are confined to the working directory unless
 `permissions.write_outside_cwd` is true. Shell runs in the configured sandbox
 with a timeout and output caps.
 

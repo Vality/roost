@@ -135,7 +135,7 @@ classifier:
   fail_closed: true          # deny when the classifier is unavailable/unparseable
   # tool NAMES or CATEGORIES that must pass the classifier first (enforced centrally
   # in ToolRegistry.execute; every tool listed here is gated, including mcp_call)
-  gate_tools: [shell, write_file, bgtask_start, ssh_run, mcp_call]
+  gate_tools: [shell, write_file, edit_file, bgtask_start, ssh_run, mcp_call]
 
 retention:
   max_log_bytes: 4294967296  # ~4 GiB
@@ -593,7 +593,7 @@ The built-in tools a bird sees depend on its `tools:` allowlist.
 | `feed_read` | the most recent messages |
 | `web_search` / `web_fetch` | web search (Bing → DuckDuckGo chain) and readable page text |
 | `shell` | run a command in the sandbox (classifier-gated) |
-| `write_file` / `read_file` / `list_dir` | files inside the working directory (write is classifier-gated) |
+| `write_file` / `edit_file` / `read_file` / `list_dir` | files inside the working directory (writes are classifier-gated). `edit_file` replaces an exact `old` snippet with `new` (`replace_all` optional) — prefer it over rewriting a whole file or a shell python one-liner |
 | `skills_list` / `skill_load` | progressive skill discovery |
 | `mcp_list_tools` / `mcp_describe_tool` / `mcp_call` | progressive MCP discovery |
 | `bgtask_start` / `bgtask_list` | background commands that survive a sleep |

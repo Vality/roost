@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Added — `edit_file` tool + tool-error telemetry (tool audit 2026-12-31)
+
+- `edit_file(path, old, new, replace_all?)` replaces an exact snippet in a working-dir file
+  and fails clearly when `old` is missing or ambiguous. Birds had no patch tool, so edits
+  were whole-file rewrites or long shell `python3 -c` / heredoc scripts — the source of
+  the `malformed_tool_args` failures (7 activations on 31 Dec, all right after such
+  scripts). It is a `write`-category, classifier-gated tool (default `gate_tools`),
+  counts as a mutating tool, accepts the `/work/...` prefix like the other file tools,
+  and is listed in the core-tools preamble + docs. Test:
+  `test_edit_file_replaces_an_exact_snippet`.
+- `tool_error` events: the runner records one `tool_error` (bird, tool, error) per
+  failed tool call, so tool failure rates are measurable. Test:
+  `test_repeated_malformed_tool_args_end_the_activation_early`.
+
 ### Fixed — file tools accept the sandbox `/work/...` path
 
 - The shell tool bind-mounts the bird's cwd at `/work`, so birds pass paths like

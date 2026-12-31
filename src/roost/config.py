@@ -143,8 +143,8 @@ class ClassifierConfig(BaseModel):
     fail_closed: bool = True
     # tool names or categories that must pass the classifier before they run
     # (defaults: the shell/write tools and any MCP call)
-    gate_tools: list[str] = Field(default_factory=lambda: ["shell", "write_file", "bgtask_start",
-                                                            "ssh_run", "mcp_call"])
+    gate_tools: list[str] = Field(default_factory=lambda: ["shell", "write_file", "edit_file",
+                                                            "bgtask_start", "ssh_run", "mcp_call"])
     max_context_chars: int = 2000
     # output budget for the classifier call. Reasoning models spend most of a small
     # budget thinking and return no JSON; when the reply is empty the classifier

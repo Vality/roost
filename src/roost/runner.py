@@ -30,7 +30,7 @@ from .tools import ToolContext, ToolRegistry
 
 log = logging.getLogger("roost.runner")
 
-MUTATING_TOOLS = {"say", "write_file", "shell", "bgtask_start", "note", "remember",
+MUTATING_TOOLS = {"say", "write_file", "edit_file", "shell", "bgtask_start", "note", "remember",
                   "task_add", "task_update", "task_note", "task_delete", "shift_vote",
                   "ssh_run", "blog_draft"}
 #: tools that count as *progress* (real work) for the degeneracy detector — talking
@@ -578,6 +578,11 @@ class AgentRunner:
                 else:
                     await self._emit_activity("tool_call", bird_id, tool=tc.name, args=tc.arguments)
                     result = await self.tools.execute(tc.name, tc.arguments, tool_ctx)
+                if not result.ok:
+                    # telemetry (31 Dec tool audit): a per-call failure record so the
+                    # tool-error rate can be measured (kind='tool_error', tool+error)
+                    self.store.add_event("tool_error", bird_id, tool=tc.name,
+                                         error=(result.error or "failed")[:240])
                 if result.ok or not _is_malformed_args_error(result.error):
                     turn_had_malformed = False
                 if result.ok and tc.name in MUTATING_TOOLS:

@@ -375,6 +375,37 @@ async def test_file_tools_accept_the_sandbox_work_path(tmp_path):
     assert not res.ok and "outside the working directory" in res.error
 
 
+@pytest.mark.asyncio
+async def test_edit_file_replaces_an_exact_snippet(tmp_path):
+    """edit_file: exact old -> new replace, with ambiguity/missing guards; tool audit."""
+    r, _ = make_roost()
+    r.cfg.channels[0].cwd = str(tmp_path)
+    ctx = ToolContext(store=r.store, cfg=r.cfg, bird_id="wren", channel="general", roost=r,
+                      extra={})
+    (tmp_path / "a.py").write_text("one two three\n")
+    res = await r.tools.execute("edit_file", {"path": "a.py", "old": "two", "new": "2"}, ctx)
+    assert res.ok and "1 replacement" in res.content
+    assert (tmp_path / "a.py").read_text() == "one 2 three\n"
+    res = await r.tools.execute("edit_file", {"path": "a.py", "old": "nope", "new": "x"}, ctx)
+    assert not res.ok and "not found" in res.error
+    (tmp_path / "b.txt").write_text("x x")
+    res = await r.tools.execute("edit_file", {"path": "b.txt", "old": "x", "new": "y"}, ctx)
+    assert not res.ok and "occurs 2 times" in res.error
+    res = await r.tools.execute("edit_file", {"path": "b.txt", "old": "x", "new": "y",
+                                              "replace_all": True}, ctx)
+    assert res.ok and (tmp_path / "b.txt").read_text() == "y y"
+    res = await r.tools.execute("edit_file", {"path": "a.py", "old": "", "new": "x"}, ctx)
+    assert not res.ok and "must not be empty" in res.error
+    res = await r.tools.execute("edit_file", {"path": "a.py"}, ctx)
+    assert not res.ok and "needs `old`" in res.error
+    # `/work` is accepted here too (the sandbox name of cwd)
+    res = await r.tools.execute("edit_file", {"path": "/work/a.py", "old": "2", "new": "two"}, ctx)
+    assert res.ok and (tmp_path / "a.py").read_text() == "one two three\n"
+    # outside cwd is refused
+    res = await r.tools.execute("edit_file", {"path": "/etc/hostname", "old": "a", "new": "b"}, ctx)
+    assert not res.ok and "outside the working directory" in res.error
+
+
 # --- L7: web_fetch blocks private targets ----------------------------------------------
 
 

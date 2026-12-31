@@ -127,6 +127,57 @@ def test_new_since_block_lists_new_human_messages_and_board_changes():
     assert ctx.breakdown["new_since"] > 0 and ctx.zone_text["new_since"]
 
 
+def test_new_since_board_diff_prefers_the_birds_own_tasks_over_the_cap():
+    """#192: the 10-row board-diff cap must not drop this bird's own task in favour of
+    unrelated higher-priority churn."""
+    s, cfg = _room()
+    base = datetime(2026, 12, 31, 1, 50, tzinfo=UTC)
+    s.update_bird_state("wren", last_active_at="2026-12-31T01:20:00Z")
+    # 14 unrelated p1 tasks (rook's), all changed after wren's last activation
+    for i in range(14):
+        s.add_task(Task(title=f"rook p1 task {i}", assignee="rook", status="todo", priority=1))
+        s.update_task(i + 1, status="in_progress")
+    # wren's own low-priority task, also changed after it
+    own = s.add_task(Task(title="wren own low prio task", assignee="wren", status="todo",
+                          priority=3))
+    s.update_task(own.id, status="in_progress")
+    cb = ContextBuilder(s, cfg)
+    ctx = cb.build("wren", "nudge", now=base)
+    ns = ctx.zone_text["new_since"]
+    assert "Board changes since your last activation (15):" in ns
+    assert f"#{own.id} in_progress @wren" in ns
+    # own task is ranked first, not merely present somewhere
+    board_lines = [ln for ln in ns.splitlines() if ln.strip().startswith("#")]
+    assert board_lines[0].strip().startswith(f"#{own.id} ")
+    # the cap still applies: 10 rows shown out of 15 changes
+    assert len(board_lines) == 10
+
+
+def test_new_since_board_diff_ranks_unrelated_rows_most_recent_first():
+    """#192: among rows that are NOT this bird's own, the freshest change must win the
+    10-row cap — a stale unrelated row must not crowd out a newer one."""
+    s, cfg = _room()
+    base = datetime(2026, 12, 31, 1, 55, tzinfo=UTC)
+    s.update_bird_state("wren", last_active_at="2026-12-31T01:20:00Z")
+    # 12 unrelated rook tasks changed after wren's last activation; ids ascend with
+    # recency so list_tasks() order (by id) is the OPPOSITE of updated_at order.
+    # (updated_at is set at insert: update_task() always stamps utcnow() itself.)
+    ids = []
+    for i in range(12):
+        t = s.add_task(Task(title=f"rook task {i}", assignee="rook", status="in_progress",
+                            priority=1, updated_at=f"2026-12-31T01:{21 + i}:00Z"))
+        ids.append(t.id)
+    cb = ContextBuilder(s, cfg)
+    ns = cb.build("wren", "nudge", now=base).zone_text["new_since"]
+    board_lines = [ln.strip() for ln in ns.splitlines() if ln.strip().startswith("#")]
+    assert len(board_lines) == 10
+    # the 10 most recent (ids 3..12) are shown, the 2 oldest (ids 1, 2) are cut
+    assert board_lines[0].startswith(f"#{ids[-1]} ")
+    shown = {int(ln.split()[0].lstrip("#")) for ln in board_lines}
+    assert shown == set(ids[-10:])
+    assert ids[0] not in shown and ids[1] not in shown
+
+
 def test_new_since_is_absent_without_a_last_activation():
     s, cfg = _room()
     s.add_message(Message(ts="2026-12-31T01:24:00Z", channel="general", author_type="human",

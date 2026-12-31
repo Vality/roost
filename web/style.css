@@ -189,3 +189,7 @@ body.theme-amber { background: radial-gradient(1200px 600px at 80% -10%, #2a1f0a
 .workspacelist { display: flex; flex-direction: column; gap: 10px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .chip { font-size: 11px; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--line-soft); color: inherit; opacity: .85; }
+
+/* Setup tab (#174) */
+.setup .taskmain { max-width: 740px; }
+.setup pre.taskdesc { white-space: pre-wrap; }

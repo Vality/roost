@@ -17,6 +17,7 @@
       <button data-view="shifts" class="navbtn">Shifts</button>
       <button data-view="ssh" class="navbtn">SSH</button>
       <button data-view="blog" class="navbtn">Blog</button>
+      <button data-view="setup" class="navbtn">Setup</button>
       <button data-view="settings" class="navbtn">Settings</button>
     </nav>
     <div class="topright">
@@ -128,6 +129,29 @@
           <button class="ghost sm" id="reloadblog">Refresh</button>
         </div>
         <div id="bloglist" class="bloglist"></div>
+      </section>
+    </section>
+
+
+    <!-- Setup (team builder interview) -->
+    <section id="view-setup" class="view setup" hidden>
+      <section class="taskmain">
+        <div class="taskbar">
+          <div class="cardtitle" style="margin:0">Setup</div>
+          <button class="ghost sm" id="reloadsetup">Refresh</button>
+        </div>
+        <div id="setupstatus" class="taskmeta"></div>
+        <pre id="setupsummary" class="taskdesc"></pre>
+        <div id="setupcontrols" class="chips">
+          <button class="ghost sm" id="setup-start">Start interview</button>
+          <button class="ghost sm" id="setup-save">Save config</button>
+          <button class="ghost sm" id="setup-cancel">Cancel</button>
+        </div>
+        <div class="taskbar">
+          <input id="setup-say" placeholder="Answer the steward..." autocomplete="off">
+          <button class="ghost sm" id="setup-send">Send</button>
+        </div>
+        <div id="setupreply" class="taskdesc"></div>
       </section>
     </section>
 

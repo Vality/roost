@@ -50,6 +50,10 @@ the (future) Telegram bridge.
 | Room | `GET /api/roost`, `GET /api/channels`, `GET /api/messages?channel=…`, `POST /api/messages`, `GET /api/stream`, `POST /api/birds/{id}/trigger`, `POST /api/pause|resume`, `PATCH/DELETE /api/messages/{id}`, `POST /api/messages/{id}/approve` | channel switch re-scopes feed + composer; moderation (operator+) |
 | Tasks | `GET /api/tasks`, `GET /api/projects`, `POST /api/tasks`, `PATCH/DELETE /api/tasks/{id}`, `POST /api/tasks/{id}/notes` | project filter; open work first |
 | Workspaces | `GET /api/workspaces` | read-only list of configured workspaces (name, root, tools, model, sandbox profile, birds, permissions); writes (`POST/PUT/DELETE`) are API-only for now |
+| Shifts | `GET /api/shifts`, `POST /api/shifts/{id}` | active/policy header, per-shift cards, vote tally, "Set active" |
+| SSH | `GET /api/ssh`, `POST /api/ssh/approve/{id}`, `POST /api/ssh/deny/{id}` | host list (user@host:port, key-on-file, window) + pending requests with Approve/Deny |
+| Blog | `GET /api/blog`, `GET /api/blog/entries`, `POST /api/blog/approve/{id}` | status/counts header, entry cards, Approve on pending |
+| Setup | `GET /api/setup`, `POST /api/setup/start|say|save|cancel` | team-builder interview: status + summary, Start/Save/Cancel, answer box → steward reply (control+) |
 | Settings | `GET/PUT /api/settings` (per-user: name/theme/channel), `GET /api/roost` (mission, mode), `POST /api/mission`, `GET/POST /api/mode` | user prefs for any signed-in user; mission/mode for operators/admins |
 
 ## API-first rules

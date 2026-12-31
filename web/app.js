@@ -28,7 +28,7 @@
   // ---- view switching ----------------------------------------------------------------
   function show(view) {
     state.view = view;
-    ["login", "room", "tasks", "workspaces", "shifts", "ssh", "blog", "settings"].forEach((v) => {
+    ["login", "room", "tasks", "workspaces", "shifts", "ssh", "blog", "setup", "settings"].forEach((v) => {
       $("#view-" + v).hidden = v !== view;
     });
     if (view !== "login") $("#nav").hidden = false;
@@ -39,6 +39,7 @@
     if (view === "shifts") loadShifts();
     if (view === "ssh") loadSsh();
     if (view === "blog") loadBlog();
+    if (view === "setup") loadSetup();
     if (view === "settings") loadSettings();
   }
   $("#nav").addEventListener("click", (ev) => {
@@ -526,6 +527,51 @@
     }
   }
   $("#reloadblog").addEventListener("click", () => { loadBlog(); });
+
+  // ---- setup (team-builder interview) ---------------------------------------------------
+  function renderSetup(st) {
+    const el = $("#setupstatus");
+    const active = !!(st && st.active);
+    el.textContent = `${st && st.enabled === false ? "setup is disabled" : "setup enabled"} \u00b7 ${active ? "interview active" : "no interview active"}`;
+    $("#setupsummary").textContent = (st && st.summary) || "";
+    $("#setup-say").disabled = !active;
+    $("#setup-send").disabled = !active;
+  }
+
+  async function loadSetup() {
+    try {
+      const st = await RoostAPI.setup();
+      renderSetup(st || {});
+    } catch (e) {
+      $("#setupstatus").textContent = "";
+      $("#setupsummary").textContent = e.message || "could not load setup";
+    }
+  }
+
+  async function setupAction(fn, label) {
+    const reply = $("#setupreply");
+    reply.textContent = "";
+    try {
+      const out = await fn();
+      if (out && out.reply) reply.textContent = out.reply;
+      else if (out && out.message) reply.textContent = out.message;
+      await loadSetup();
+    } catch (e) {
+      reply.textContent = e.message || ("could not " + label);
+    }
+  }
+
+  $("#reloadsetup").addEventListener("click", () => { loadSetup(); });
+  $("#setup-start").addEventListener("click", () => setupAction(() => RoostAPI.setupStart(), "start setup"));
+  $("#setup-save").addEventListener("click", () => setupAction(() => RoostAPI.setupSave(), "save setup"));
+  $("#setup-cancel").addEventListener("click", () => setupAction(() => RoostAPI.setupCancel(), "cancel setup"));
+  $("#setup-send").addEventListener("click", () => {
+    const input = $("#setup-say");
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = "";
+    setupAction(() => RoostAPI.setupSay(text), "send answer");
+  });
 
   // ---- settings -----------------------------------------------------------------------
   async function loadSettings() {

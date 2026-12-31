@@ -40,8 +40,9 @@ def test_webapp_files_exist_and_are_self_contained():
     assert 'href="style.css"' not in html and 'src="api.js"' not in html
     # the views the app implements
     for vid in ("view-login", "view-room", "view-tasks", "view-workspaces", "view-shifts",
-                "view-ssh", "view-blog", "view-settings", "feed", "birdlist", "tasklist",
-                "projsel", "wslist", "shiftlist", "sshlist", "bloglist"):
+                "view-ssh", "view-blog", "view-setup", "view-settings", "feed", "birdlist",
+                "tasklist", "projsel", "wslist", "shiftlist", "sshlist", "bloglist",
+                "setupstatus", "setupsummary", "setupreply"):
         assert f'id="{vid}"' in html or vid in ("birdlist",)
     appjs = (WEB / "app.js").read_text()
     for token in ("RoostAPI.whoami", "RoostAPI.login", "RoostAPI.roost", "RoostAPI.messages",
@@ -49,12 +50,15 @@ def test_webapp_files_exist_and_are_self_contained():
                   "RoostAPI.addTask", "RoostAPI.stream", "RoostAPI.workspaces",
                   "RoostAPI.shifts", "RoostAPI.setShift", "RoostAPI.ssh",
                   "RoostAPI.sshApprove", "RoostAPI.sshDeny", "RoostAPI.blog",
-                  "RoostAPI.blogEntries", "RoostAPI.blogApprove"):
+                  "RoostAPI.blogEntries", "RoostAPI.blogApprove", "RoostAPI.setup",
+                  "RoostAPI.setupStart", "RoostAPI.setupSay", "RoostAPI.setupSave",
+                  "RoostAPI.setupCancel"):
         assert token in appjs, token
     apijs = (WEB / "api.js").read_text()
     for path in ("/api/whoami", "/api/login", "/api/roost", "/api/messages", "/api/projects",
                  "/api/tasks", "/api/stream", "/api/workspaces", "/api/shifts", "/api/ssh",
-                 "/api/blog", "/api/blog/entries"):
+                 "/api/blog", "/api/blog/entries", "/api/setup", "/api/setup/start",
+                 "/api/setup/say", "/api/setup/save", "/api/setup/cancel"):
         assert path in apijs, path
 
 

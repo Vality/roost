@@ -709,6 +709,28 @@ defaults), so a typo does not stop the roost from starting. Manage them with
 |remove <id>` (edits `roost.yaml` and validates before writing), `!workspace
 [show <id>]`, or `GET /api/workspaces` / `GET /api/workspaces/{id}`.
 
+### Projects and their workspaces
+
+A task-board **project** can name a workspace: `projects.workspace` is a workspace
+id (or null). When a bird is activated for a task (`task_id` known to the runner),
+that task's project decides the workspace for the whole activation — so a bird
+working a task in the `cluster` project gets that project's root, tool allowlist,
+permissions, sandbox profile and env without changing its own config.
+
+Precedence for a bird's workspace is therefore: **the task's project workspace** →
+bird `workspace:` → channel `workspace:`. A project with no `workspace` but a legacy
+`root` acts as an ad-hoc workspace rooted there (root only, no tool/permission
+overrides). The default `general` project has neither, so it behaves exactly as
+before (bird → channel → `sandbox.workdir_root`).
+
+Set it via the API: `POST /api/projects` / `PATCH /api/projects/{id}` take
+`"workspace": "<id>"`; `GET /api/projects[/{id}]` returns it. A project whose
+`workspace` names an unknown id is ignored for cwd (falls back to the bird/channel
+chain) — a typo does not stop the roost. The project's workspace wins for cwd and
+scope even if the project's room (channel) names a different workspace; the room
+only decides where messages land. Note: a project workspace's `model` does not
+apply yet — the model route still follows the bird/channel workspace.
+
 ## Destructive-action classifier
 
 `shell`, `bgtask_start` and `write_file` are first checked by a separate model

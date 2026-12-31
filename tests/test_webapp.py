@@ -275,6 +275,20 @@ def test_webapp_js_wires_slice3_features():
         assert el in html, el
 
 
+def test_health_view_reads_the_fields_the_api_actually_returns():
+    """The Health tab's per-bird card must read `bird_id` (the key HealthReport.to_dict()
+    emits), not `id`/`name`/`model` which /api/health does not carry — otherwise every
+    card rendered a blank title and blank id."""
+    from roost.health import HealthReport
+    keys = set(HealthReport(bird_id="x", state="idle", healthy=True, score=0.0).to_dict())
+    assert "bird_id" in keys and "id" not in keys and "name" not in keys
+    appjs = (WEB / "app.js").read_text()
+    start = appjs.index("function renderHealth(")
+    body = appjs[start:appjs.index("async function loadHealth", start)]
+    assert "b.bird_id" in body, "renderHealth must read bird_id from the /api/health payload"
+    assert "known[bid]" in body and "state.roost" in body, "name/model come from room_info birds"
+
+
 @pytest.mark.asyncio
 async def test_webapp_password_login_without_operator_key_for_existing_user():
     """An existing password account logs in from the web app with name+password only

@@ -634,11 +634,15 @@
     $("#healthsummary").textContent =
       `${ok ? "all healthy" : "attention needed"} \u00b7 ${h && h.running ? "scheduler running" : "scheduler stopped"} \u00b7 mode ${(h && h.mode) || "?"}${h && h.paused_all ? " \u00b7 paused" : ""}`;
     const birds = (h && h.birds) || [];
+    const known = {};
+    for (const kb of ((state.roost && state.roost.birds) || [])) known[kb.id] = kb;
     $("#healthlist").innerHTML = birds.map((b) => {
+      const bid = b.bird_id || b.id || "";
+      const kb = known[bid] || {};
       const healthy = b.healthy ? "ok" : "bad";
       return `<div class="task">
-        <div class="taskhead"><span class="tasktitle">${esc(b.name || b.id)}</span><span class="pill ${healthy}">${b.healthy ? "ok" : esc(b.reason || "unwell")}</span><span class="pill">${esc(b.state || "")}</span></div>
-        <div class="taskmeta">${esc(b.id || "")}${b.model ? " \u00b7 " + esc(b.model) : ""}${b.cooldown_until ? " \u00b7 cooldown until " + esc(String(b.cooldown_until).slice(0, 19)) : ""}</div>
+        <div class="taskhead"><span class="tasktitle">${esc(kb.name || bid)}</span><span class="pill ${healthy}">${b.healthy ? "ok" : esc(b.reason || "unwell")}</span><span class="pill">${esc(b.state || "")}</span></div>
+        <div class="taskmeta">${esc(bid)}${kb.model ? " \u00b7 " + esc(kb.model) : ""}${b.cooldown_until ? " \u00b7 cooldown until " + esc(String(b.cooldown_until).slice(0, 19)) : ""}</div>
       </div>`;
     }).join("") || `<div class="muted">no birds reported</div>`;
   }

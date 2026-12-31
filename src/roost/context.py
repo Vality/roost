@@ -554,7 +554,11 @@ class ContextBuilder:
         diff_lines = [ln for _, _, ln in scored]
         if diff_lines:
             lines.append(f"Board changes since your last activation ({len(diff_lines)}):")
-            lines.extend(diff_lines[:10])
+            # the own-task boost is bounded: at most 7 of the 10 rows, so a burst of own
+            # changes cannot push every other bird's change out of the block either
+            own = [ln for b, _, ln in scored if b == 0][:7]
+            rest = [ln for b, _, ln in scored if b == 1][:10 - len(own)]
+            lines.extend(own + rest)
         if not lines:
             return ""
         return "--- new since your last activation ---\n" + "\n".join(lines)

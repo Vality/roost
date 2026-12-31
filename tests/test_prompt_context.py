@@ -178,6 +178,24 @@ def test_new_since_board_diff_ranks_unrelated_rows_most_recent_first():
     assert ids[0] not in shown and ids[1] not in shown
 
 
+def test_new_since_board_diff_own_boost_is_bounded():
+    """#192: the own-task boost must not be absolute — a burst of own changes may not
+    push every other bird's change out of the 10-row block (mirror of the original bug)."""
+    s, cfg = _room()
+    s.update_bird_state("wren", last_active_at="2026-12-31T01:20:00Z")
+    for i in range(12):
+        s.add_task(Task(title=f"wren own {i}", assignee="wren", status="in_progress",
+                        priority=3, updated_at=f"2026-12-31T01:{21 + i}:00Z"))
+    other = s.add_task(Task(title="rook urgent", assignee="rook", status="in_progress",
+                            priority=1, updated_at="2026-12-31T01:47:00Z"))
+    ns = ContextBuilder(s, cfg).build("wren", "nudge", now=None).zone_text["new_since"]
+    board_lines = [ln.strip() for ln in ns.splitlines() if ln.strip().startswith("#")]
+    assert len(board_lines) <= 10
+    # own rows lead but are capped at 7; the freshest unrelated row still gets in
+    assert sum("@wren" in ln for ln in board_lines) == 7
+    assert any(ln.startswith(f"#{other.id} ") for ln in board_lines)
+
+
 def test_new_since_is_absent_without_a_last_activation():
     s, cfg = _room()
     s.add_message(Message(ts="2026-12-31T01:24:00Z", channel="general", author_type="human",

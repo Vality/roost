@@ -28,7 +28,7 @@
   // ---- view switching ----------------------------------------------------------------
   function show(view) {
     state.view = view;
-    ["login", "room", "tasks", "workspaces", "shifts", "ssh", "settings"].forEach((v) => {
+    ["login", "room", "tasks", "workspaces", "shifts", "ssh", "blog", "settings"].forEach((v) => {
       $("#view-" + v).hidden = v !== view;
     });
     if (view !== "login") $("#nav").hidden = false;
@@ -38,6 +38,7 @@
     if (view === "workspaces") loadWorkspaces();
     if (view === "shifts") loadShifts();
     if (view === "ssh") loadSsh();
+    if (view === "blog") loadBlog();
     if (view === "settings") loadSettings();
   }
   $("#nav").addEventListener("click", (ev) => {
@@ -494,6 +495,37 @@
     }
   }
   $("#reloadssh").addEventListener("click", () => { loadSsh(); });
+
+  // ---- blog ---------------------------------------------------------------------------
+  function renderBlog(st, entries) {
+    const el = $("#bloglist");
+    const counts = st.counts || {};
+    const countLine = Object.keys(counts).map((k) => `${esc(k)}: ${esc(String(counts[k]))}`).join(" \u00b7 ") || "no entries";
+    const head = `<div class="taskmeta">${st.enabled === false ? "blog is disabled" : "blog enabled"} \u00b7 ${countLine}${st.site_url ? " \u00b7 " + esc(st.site_url) : ""}</div>`;
+    const rows = (entries || []).map((e) => `<div class="task">
+        <div class="taskhead"><span class="taskid">#${esc(String(e.id))}</span><span class="tasktitle">${esc(e.title || "(untitled)")}</span><span class="chip">${esc(e.status)}</span></div>
+        <div class="taskmeta">${esc(e.author_id || "")} \u00b7 ${esc(e.created_at || "")}${e.annotation ? " \u00b7 " + esc(e.annotation) : ""}</div>
+        <div class="taskdesc">${esc((e.body || "").slice(0, 240))}${(e.body || "").length > 240 ? "\u2026" : ""}</div>
+        ${e.status === "pending" ? `<div class="chips"><button class="ghost sm" data-blog-approve="${esc(String(e.id))}">Approve</button></div>` : ""}
+      </div>`).join("");
+    el.innerHTML = head + (rows || '<div class="muted">No blog entries yet.</div>');
+    el.querySelectorAll("[data-blog-approve]").forEach((b) => {
+      b.addEventListener("click", async () => {
+        try { await RoostAPI.blogApprove(b.getAttribute("data-blog-approve")); await loadBlog(); } catch (e) { el.insertAdjacentHTML("afterbegin", `<div class="err">${esc(e.message || "could not approve")}</div>`); }
+      });
+    });
+  }
+
+  async function loadBlog() {
+    try {
+      const st = await RoostAPI.blog();
+      const list = await RoostAPI.blogEntries();
+      renderBlog(st || {}, (list && list.entries) || []);
+    } catch (e) {
+      $("#bloglist").innerHTML = `<div class="err">${esc(e.message || "could not load blog")}</div>`;
+    }
+  }
+  $("#reloadblog").addEventListener("click", () => { loadBlog(); });
 
   // ---- settings -----------------------------------------------------------------------
   async function loadSettings() {

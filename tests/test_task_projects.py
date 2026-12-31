@@ -501,3 +501,85 @@ async def test_project_room_routes_the_activation_posts(tmp_path):
     await r.trigger_bird("wren", reason="nudge", task_id=t_plain.id)
     await r.wait_background()
     assert any(m.author_id == "wren" for m in r.store.list_messages(channel="general", limit=50))
+
+
+# --- slice 3: mention/command activations carry the bird's in_progress task (#188) --------
+
+
+@pytest.mark.asyncio
+async def test_mention_carries_the_birds_in_progress_task(tmp_path):
+    """A bird mentioned in the room while it owns an in_progress task is activated with
+    that task_id, so the task's project workspace/room applies to the mention too."""
+    r = _room_roost(tmp_path)
+    r.store.add_project(Project(id="site", name="Site", room="site-room", workspace="beta"))
+    t_site = r.store.add_task(Task(title="site work", project="site", status="in_progress",
+                                   assignee="wren"))
+    r.store.add_task(Task(title="later", project="site", status="todo", assignee="wren"))
+    seen: list[ToolContext] = []
+    orig = r.runner._tool_context
+
+    def spy(bird_id, channel, task_id=None):
+        c = orig(bird_id, channel, task_id=task_id)
+        seen.append(c)
+        return c
+
+    r.runner._tool_context = spy
+    from roost.auth import Identity
+    op = Identity(user_id="operator", name="operator", role="admin", source="key",
+                  authenticated=True)
+    out = await r.post_message("@wren ping about the site", identity=op)
+    assert out["triggered"] == ["wren"]
+    await r.wait_background()
+    assert seen and seen[0].task_id == t_site.id
+    assert seen[0].workspace().id == "beta"
+    assert seen[0].channel == "site-room"
+    # the mention reply landed in the project's room, not the home channel
+    assert any(m.author_id == "wren" for m in r.store.list_messages(channel="site-room", limit=50))
+
+
+@pytest.mark.asyncio
+async def test_mention_without_a_task_keeps_the_old_behaviour(tmp_path):
+    r = _room_roost(tmp_path)
+    seen: list[ToolContext] = []
+    orig = r.runner._tool_context
+
+    def spy(bird_id, channel, task_id=None):
+        c = orig(bird_id, channel, task_id=task_id)
+        seen.append(c)
+        return c
+
+    r.runner._tool_context = spy
+    from roost.auth import Identity
+    op = Identity(user_id="operator", name="operator", role="admin", source="key",
+                  authenticated=True)
+    out = await r.post_message("@wren hello", identity=op)
+    assert out["triggered"] == ["wren"]
+    await r.wait_background()
+    assert seen and seen[0].task_id is None
+    assert seen[0].channel == "general"
+
+
+@pytest.mark.asyncio
+async def test_spawn_trigger_carries_the_birds_in_progress_task(tmp_path):
+    """Bird-to-bird mentions (`say`) go through spawn_trigger and get the same task_id."""
+    r = _room_roost(tmp_path)
+    r.store.add_project(Project(id="site", name="Site", room="site-room"))
+    t_site = r.store.add_task(Task(title="site work", project="site", status="in_progress",
+                                   assignee="wren"))
+    assert r.working_task_id("wren") == t_site.id
+    assert r.working_task_id("magpie") is None
+    seen: list[int | None] = []
+    orig = r.trigger_bird
+
+    async def spy(bird_id, *a, task_id=None, **kw):
+        seen.append(task_id)
+        return await orig(bird_id, *a, task_id=task_id, **kw)
+
+    r.trigger_bird = spy
+    task = r.spawn_trigger("wren", reason="mentioned", trigger_text="@wren look",
+                           source_bird="magpie")
+    assert task is not None
+    r._bg_tasks.add(task)
+    task.add_done_callback(r._bg_tasks.discard)
+    await r.wait_background()
+    assert seen == [t_site.id]

@@ -450,7 +450,7 @@ class RoostBridge:
             if roost.shifts.enabled and not roost.shifts.is_active_bird(bid):
                 task = asyncio.create_task(roost.trigger_bird(
                     bid, reason="mentioned", trigger_text=text, source_name=source_name,
-                    _guarded=True))
+                    _guarded=True, task_id=roost.working_task_id(bid)))
                 roost._bg_tasks.add(task)
                 task.add_done_callback(roost._bg_tasks.discard)
                 continue
@@ -459,7 +459,7 @@ class RoostBridge:
             roost._mention_last[bid] = _time.monotonic()
             task = asyncio.create_task(roost.trigger_bird(
                 bid, reason="mentioned", trigger_text=text, source_name=source_name,
-                _guarded=True))
+                _guarded=True, task_id=roost.working_task_id(bid)))
             roost._bg_tasks.add(task)
             task.add_done_callback(roost._bg_tasks.discard)
 

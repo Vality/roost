@@ -390,6 +390,20 @@ class Roost:
             await self._emit_event("message_approved", None, message=_msg_dict(out))
         return out
 
+    def working_task_id(self, bird_id: str) -> int | None:
+        """The id of the in_progress task assigned to `bird_id`, if any (#188).
+
+        Mention/command activations carry it so a bird that already owns an in_progress
+        task gets that task's project workspace/room on a mention too, same as a nudge.
+        Several in-progress tasks -> the highest-priority one (list_tasks orders open work
+        by priority, id)."""
+        try:
+            tasks = self.store.list_tasks(status="in_progress", assignee=bird_id)
+        except Exception:
+            log.exception("could not look up the in-progress task for %s", bird_id)
+            return None
+        return tasks[0].id if tasks else None
+
     async def post_message(self, text: str, author: str | None = None, channel: str = "general",
                            content: list[ContentBlock] | None = None,
                            author_type: str = "human",
@@ -438,7 +452,8 @@ class Roost:
                     task = asyncio.create_task(self.trigger_bird(bid, reason="mentioned",
                                                                  trigger_text=text,
                                                                  trigger_content=content,
-                                                                 source_name=author, _guarded=True))
+                                                                 source_name=author, _guarded=True,
+                                                                 task_id=self.working_task_id(bid)))
                     self._bg_tasks.add(task)
                     task.add_done_callback(self._bg_tasks.discard)
                     continue
@@ -448,7 +463,8 @@ class Roost:
                 task = asyncio.create_task(self.trigger_bird(bid, reason="mentioned",
                                                              trigger_text=text,
                                                              trigger_content=content,
-                                                             source_name=author, _guarded=True))
+                                                             source_name=author, _guarded=True,
+                                                             task_id=self.working_task_id(bid)))
                 self._bg_tasks.add(task)
                 task.add_done_callback(self._bg_tasks.discard)
                 triggered.append(bid)
@@ -648,7 +664,7 @@ class Roost:
 
     def spawn_trigger(self, bird_id: str, reason: str = "nudge", trigger_text: str | None = None,
                       source_bird: str | None = None, source_name: str | None = None,
-                      guarded: bool = True) -> asyncio.Task | None:
+                      guarded: bool = True, task_id: int | None = None) -> asyncio.Task | None:
         """Fire-and-forget trigger, tracked so the event loop keeps it alive.
 
         Bird-to-bird mentions go through the anti-ping-pong guard (`guarded=True`);
@@ -660,8 +676,12 @@ class Roost:
             if not ok:
                 self.store.add_event("mention_skipped", bird_id, reason=why, source=source_bird)
                 return None
+        if task_id is None:
+            # a mention/command activation still carries the bird's own in_progress task
+            task_id = self.working_task_id(bird_id)
         task = asyncio.create_task(self.trigger_bird(bird_id, reason, trigger_text, None,
-                                                      source_bird, source_name, _guarded=True))
+                                                      source_bird, source_name, _guarded=True,
+                                                      task_id=task_id))
         self._bg_tasks.add(task)
         task.add_done_callback(self._bg_tasks.discard)
         return task

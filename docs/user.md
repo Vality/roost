@@ -339,6 +339,29 @@ mission is the standing direction, the board is the concrete work.
   and the WebSocket/SSE stream also emit `task` events (`added`, `updated`,
   `note`, `deleted`).
 
+## Prompt and context
+
+- **Who said it, and when** — every feed line in the prompt carries the full date and the
+  author's kind: `[2026-12-31 01:24] operator (human, admin): …`, `(human, member)`,
+  `(bird)`, `(system)`. The compressed buckets and the extractive summary use the same
+  shape, and the model-summariser prompt (`SUMMARY_SYSTEM_PROMPT`) asks for attribution
+  of critical events (who asked / said it).
+- **The board is the source of truth** — the static preamble says so: a feed message was
+  true when written; if the board and the feed disagree the board wins (re-read
+  `task_list` before acting on a claim), and a message older than an hour is a record of
+  a past moment, not current state.
+- **"New since your last activation"** — a concise block at the end of the bundle lists
+  human messages and board changes (assignee/status) since the bird's last activation
+  (`last_active_at`), right before the volatile live-state line.
+- **Static ordering for the KV cache** — the shared block (preamble, mission, roster,
+  catalogue) comes first and the per-bird static parts (identity, prompt) last, so the
+  front block is a common prefix across birds.
+- **Bundle ordered by rate of change** — summaries → notes → memory → tasks → blog →
+  local context → hint → new-since → live state (slowest first; the per-activation
+  `local` and one-shot hint sit at the tail).
+- **Compressed tiers are anchored to absolute epochs** (a 15-minute wall for the
+  `short` tier), so bucket texts stay stable between activations inside the same epoch.
+
 ## Identity and permissions
 
 Every connection has an **identity** with one of four roles (ascending):

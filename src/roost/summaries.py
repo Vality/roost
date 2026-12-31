@@ -19,6 +19,18 @@ BUCKET_ORDER = ["hour", "day", "week", "month", "year"]
 
 Summariser = Callable[[str, list[Message]], Awaitable[str]]
 
+# #177: a model summariser must capture ATTRIBUTION of critical events — who asked or
+# said it (the operator / a human member / a bird) — so later readers of the summary know
+# whose word it was. The extractive fallback tags each line with the author's kind too.
+SUMMARY_SYSTEM_PROMPT = """You summarise the conversation of a team of AI agents ("birds") and their
+human operator. Write a short factual digest of what happened in the period.
+
+Attribution is critical: for every important event, decision, request or claim, say WHO said
+or asked for it — the operator (human, admin/operator), a human member, or a named bird — e.g.
+"the operator asked for X", "wren (bird) reported Y", "a human member proposed Z". Do not
+attribute something to the room collectively when a specific speaker is known. Keep the order
+of events, keep it concise, and do not invent facts the messages do not contain."""
+
 
 def bucket_start(ts: datetime, bucket: str) -> datetime:
     """Floor a timestamp to the start of its bucket period (UTC)."""
@@ -87,7 +99,13 @@ def extractive_summary(messages: list[Message], max_chars: int = 2000) -> str:
             continue
         prev_text = first
         stamp = m.ts[11:16] if len(m.ts) >= 16 else ""
-        lines.append(f"[{stamp}] {m.author_name}: {first}")
+        tag = ""
+        at = (m.author_type or "").lower()
+        if at == "bird":
+            tag = " (bird)"
+        elif at == "human":
+            tag = " (human)"
+        lines.append(f"[{stamp}] {m.author_name}{tag}: {first}")
     if not lines:
         return ""
     out = "\n".join(lines)

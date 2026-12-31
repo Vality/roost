@@ -288,3 +288,22 @@ async def test_webapp_password_login_without_operator_key_for_existing_user():
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app2), base_url="http://roost") as c:
         assert (await c.post("/api/login", json={"name": "first", "password": "pw"})).status_code == 401
         assert r2.auth.list_users() == []
+
+
+def test_feed_css_hover_does_not_reflow_and_bubbles_share_left_inset():
+    """#185: the moderation row reserves its space (no display:none -> flex jump on hover),
+    so hovering never changes a bubble's height or the feed layout. #187: bird and human
+    bubbles share the same left inset for the author name and bubble."""
+    css = (WEB / "style.css").read_text()
+    # hover must not switch the modbar from display:none to display:flex (that reflowed)
+    assert ".msg .modbar" in css
+    modbar_rule = css.split(".msg .modbar", 1)[1][:400]
+    assert "visibility: hidden" in modbar_rule and "height:" in modbar_rule
+    assert "display: none; gap" not in modbar_rule
+    assert ".msg:hover .modbar" in css and "visibility: visible" in css
+    # one shared .msg padding for every bubble kind (bird/human/system)
+    for kind in (".msg {", ".msg.human", ".msg.bird"):
+        assert kind in css
+    msg_rule = css.split(".msg {", 1)[1].split("}", 1)[0]
+    assert "padding: 9px 13px" in msg_rule
+    assert ".msg .who" in css and "display: inline-block" in css

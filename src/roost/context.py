@@ -65,6 +65,14 @@ def count_message_tokens(m: Message) -> int:
 BUCKETS = ["verbatim", "short", "medium", "long", "ancient"]
 
 
+def bucket_epoch(now: datetime) -> str:
+    """Anchor the compression tiers to an absolute time wall (#183): the SHORT tier is the
+    last hour ending at the current 15-minute epoch, so bucket texts stay byte-identical
+    between activations that fall in the same epoch (KV prefix cache friendly)."""
+    now = now.astimezone(UTC)
+    return now.replace(minute=(now.minute // 15) * 15, second=0, microsecond=0).isoformat()
+
+
 def bucket_of(age: timedelta) -> str:
     """Tier a message by its age: verbatim (recent) is assigned by count, not age."""
     if age <= timedelta(hours=1):
@@ -76,7 +84,40 @@ def bucket_of(age: timedelta) -> str:
     return "ancient"
 
 
-def compress_messages(messages: list[Message], level: str, max_chars: int = 1200) -> str:
+# --- author attribution rendering (#177) ------------------------------------------------
+
+def _author_meta(m: Message, role_lookup: dict[str, str] | None = None) -> str:
+    """How a message's author is tagged in the prompt: `(human, admin)`, `(human, member)`,
+    `(bird)`, `system` — so a bird can weigh who is speaking."""
+    at = (m.author_type or "system").strip().lower()
+    if at == "bird":
+        return "(bird)"
+    if at == "human":
+        role = None
+        if role_lookup:
+            role = role_lookup.get((m.author_id or m.author_name or "").strip().lower())
+        if role is None:
+            role = "operator" if (m.author_id or "").strip().lower() in ("operator", "system") else "member"
+        return f"(human, {role})"
+    return "(system)"
+
+
+def format_message_line(m: Message, content: str, role_lookup: dict[str, str] | None = None,
+                        with_date: bool = True) -> str:
+    """One prompt line: `[2026-12-31 01:24] operator (human, admin): text` (#177)."""
+    if with_date and len(m.ts) >= 16:
+        stamp = f"{m.ts[:10]} {m.ts[11:16]}"
+    elif len(m.ts) >= 16:
+        stamp = m.ts[11:16]
+    else:
+        stamp = ""
+    tag = _author_meta(m, role_lookup)
+    who = f"{m.author_name} {tag}" if tag else m.author_name
+    return f"[{stamp}] {who}: {content}"
+
+
+def compress_messages(messages: list[Message], level: str, max_chars: int = 1200,
+                      role_lookup: dict[str, str] | None = None) -> str:
     """Deterministic progressive compression.
 
     - short:   first sentence per message (one line each)
@@ -91,7 +132,7 @@ def compress_messages(messages: list[Message], level: str, max_chars: int = 1200
         return (t[: n - 1].rstrip() + "…") if len(t) > n else t
 
     if level == "short":
-        text = "\n".join(f"[{m.ts[11:16]}] {m.author_name}: {one(m)}" for m in messages)
+        text = "\n".join(format_message_line(m, one(m), role_lookup) for m in messages)
     elif level == "medium":
         lines = []
         for i in range(0, len(messages), 5):
@@ -194,12 +235,17 @@ class ContextBuilder:
                 "dropping it):\n" + mission)
 
     def static_system(self, bird_id: str) -> str:
+        """#181: three-tier static ordering — shared long-term static across ALL birds
+        first (preamble, mission, roster, catalogue), then per-bird static across turns
+        (identity, bird prompt) last. The front block is then a common prefix for every
+        bird's activation, which is the largest available KV-cache win."""
         cfg_bird = self.cfg.bird(bird_id)
         prompt = cfg_bird.prompt if cfg_bird else ""
-        parts = [self.preamble, self. _bird_identity(bird_id), prompt, self.mission_text(),
-                 self.roster_text(bird_id)]
+        parts = [self.preamble, self.mission_text(), self.roster_text(bird_id)]
         if self.catalogue:
             parts.append(self.catalogue)
+        # per-bird static sits after the shared block
+        parts += [self._bird_identity(bird_id), prompt]
         return "\n\n".join(p for p in parts if p)
 
     def _bird_identity(self, bird_id: str) -> str:
@@ -231,6 +277,14 @@ class ContextBuilder:
 
     # --- zone 3: local context -------------------------------------------------------------
 
+    def _role_lookup(self) -> dict[str, str]:
+        """name -> role for human authors (users table), so messages render `(human, admin)`."""
+        try:
+            return {str(u["name"]).lower(): str(u["role"]) for u in
+                    self.store._query("SELECT name, role FROM users") if u["name"]}
+        except Exception:
+            return {}
+
     def local_context(self, channel: str, now: datetime, max_tokens: int,
                       keep_verbatim: int, recent_pct: float = 0.6) -> tuple[str, dict[str, int]]:
         """Messages the bird sees: verbatim recent, then compressed buckets.
@@ -241,6 +295,7 @@ class ContextBuilder:
         floored at 0.6 for backwards compatibility when a caller does not pass it).
         """
         rows = self.store.list_messages(channel=channel)
+        role_lookup = self._role_lookup()
         # exclude the current trigger message (it is presented in zone 4)
         now_aware = now.astimezone(UTC)
         rows = [m for m in rows if parse_ts(m.ts) <= now_aware]
@@ -250,9 +305,13 @@ class ContextBuilder:
         recent = rows[-keep_verbatim:] if keep_verbatim > 0 else []
         older = rows[:-keep_verbatim] if keep_verbatim > 0 else rows[:]
 
+        # #183: tiers are anchored to the absolute epoch (15-min wall for short), not to
+        # the wall-clock age at this very instant, so bucket texts stay stable between
+        # activations inside the same epoch.
+        epoch = parse_ts(bucket_epoch(now_aware))
         tiers: dict[str, list[Message]] = {"short": [], "medium": [], "long": [], "ancient": []}
         for m in older:
-            age = now_aware - parse_ts(m.ts)
+            age = epoch - parse_ts(m.ts)
             tiers[bucket_of(age)].append(m)
 
         # budget split: verbatim first (up to recent_pct of the local budget), then buckets
@@ -276,7 +335,7 @@ class ContextBuilder:
             content = " ".join(m.text.split())
             if len(content) > 800:
                 content = content[:797] + "…"
-            verbatim_lines.append(f"[{m.ts[11:16]}] {m.author_name}: {content}")
+            verbatim_lines.append(format_message_line(m, content, role_lookup))
         verbatim_text = "\n".join(verbatim_lines)
         remaining = max(0, max_tokens - used)
 
@@ -290,7 +349,7 @@ class ContextBuilder:
             msgs = tiers.get(name) or []
             if not msgs:
                 continue
-            text = compress_messages(msgs, name)
+            text = compress_messages(msgs, name, role_lookup=role_lookup)
             cap_chars = caps[name] * 4
             if cap_chars <= 0:
                 continue
@@ -434,6 +493,66 @@ class ContextBuilder:
             text = text[: max(0, keep_chars - 1)].rstrip() + "…"
         return text
 
+    # --- #179: new since your last activation -------------------------------------------
+
+    def new_since_text(self, bird_id: str, channel: str, now: datetime) -> str:
+        """New human messages + board diff since this bird's last activation.
+
+        Uses the bird's `last_active_at` as the cursor: human messages after it
+        (store.list_messages(since_ts=…, author_type="human")) and tasks whose
+        assignee/status changed after it (task updated_at). Concise (a few hundred
+        tokens max) and placed LAST in the bundle, right before the volatile state line.
+        Returns "" when there is nothing new or no last-activation time."""
+        try:
+            st = self.store.get_bird_state(bird_id)
+        except Exception:
+            st = None
+        last = getattr(st, "last_active_at", None) if st is not None else None
+        if not last:
+            return ""
+        try:
+            last_dt = parse_ts(last)
+        except Exception:
+            return ""
+        role_lookup = self._role_lookup()
+        lines: list[str] = []
+        # new human messages since the last activation
+        try:
+            rows = self.store.list_messages(channel=channel, since_ts=last, author_type="human")
+            humans = [m for m in rows if parse_ts(m.ts) > last_dt and parse_ts(m.ts) <= now][-10:]
+        except Exception:
+            humans = []
+        if humans:
+            hlines = []
+            for m in humans:
+                content = " ".join(m.text.split())
+                if len(content) > 300:
+                    content = content[:297] + "…"
+                hlines.append("  " + format_message_line(m, content, role_lookup))
+            lines.append(f"New human messages since your last activation ({len(humans)}):")
+            lines.extend(hlines)
+        # board diff: tasks whose assignee/status changed after the last activation
+        diff_lines: list[str] = []
+        try:
+            tasks = self.store.list_tasks()
+        except Exception:
+            tasks = []
+        for t in tasks:
+            try:
+                updated = parse_ts(getattr(t, "updated_at", "") or "")
+            except Exception:
+                continue
+            if updated <= last_dt:
+                continue
+            who = f" @{t.assignee}" if t.assignee else ""
+            diff_lines.append(f"  #{t.id} {t.status}{who} — {t.title[:60]}")
+        if diff_lines:
+            lines.append(f"Board changes since your last activation ({len(diff_lines)}):")
+            lines.extend(diff_lines[:10])
+        if not lines:
+            return ""
+        return "--- new since your last activation ---\n" + "\n".join(lines)
+
     # --- build --------------------------------------------------------------------------
 
     def build(self, bird_id: str, trigger: str, now: datetime | None = None,
@@ -511,11 +630,13 @@ class ContextBuilder:
             channel, now, local_budget, b.keep_verbatim, recent_pct=getattr(b, "recent_pct", 0.6))
 
         # assemble the context bundle (zone 2 + 3 + notes + memory) as one user message
+        # #182: order by RATE OF CHANGE (slowest first): summaries → notes → memory →
+        # tasks → blog → local → hint → (new-since) → state. `local` changes every
+        # activation and `hint` is one-shot, so they sit at the tail, right before the
+        # volatile live state — any per-activation change then only invalidates the tail.
         bundle_parts = []
         if summaries_text:
             bundle_parts.append(summaries_text)
-        if local_text:
-            bundle_parts.append("Conversation so far (oldest → newest):\n" + local_text)
         if notes_text:
             bundle_parts.append(notes_text)
         if mem_text:
@@ -524,8 +645,15 @@ class ContextBuilder:
             bundle_parts.append(tasks_text)
         if blog_text:
             bundle_parts.append(blog_text)
+        if local_text:
+            bundle_parts.append("Conversation so far (oldest → newest):\n" + local_text)
         if hint_text:
             bundle_parts.append(hint_text)
+        # #179: new-since-your-last-activation (new human messages + board diff), placed
+        # last right before the volatile state line.
+        new_since_text = self.new_since_text(bird_id, channel, now)
+        if new_since_text:
+            bundle_parts.append(new_since_text)
         # live state goes at the END of the bundle: it is volatile, so keeping it after
         # the shared summaries/conversation preserves the cacheable prefix
         state_line = self.state_text(bird_id)
@@ -554,7 +682,7 @@ class ContextBuilder:
         tokens = sys_tokens + count_tokens(bundle) + trigger_tokens
         breakdown = {"system": sys_tokens, "summaries": sum_tokens, "notes": notes_tokens,
                      "memory": mem_tokens, "tasks": tasks_tokens, "hint": hint_tokens,
-                     "blog": blog_tokens,
+                     "blog": blog_tokens, "new_since": count_tokens(new_since_text),
                      "local": count_tokens(local_text), "trigger": trigger_tokens,
                      **{f"bucket_{k}": v for k, v in bucket_tokens.items()}}
         return BuiltContext(system=system, messages=messages, tokens=tokens, budget=budget,
@@ -562,7 +690,8 @@ class ContextBuilder:
                             zone_text={"summaries": summaries_text, "local": local_text,
                                        "notes": notes_text, "memory": mem_text,
                                        "tasks": tasks_text, "hint": hint_text,
-                                       "blog": blog_text, "trigger": trigger})
+                                       "blog": blog_text, "new_since": new_since_text,
+                                       "trigger": trigger})
 
 
 DEFAULT_PREAMBLE = """You are a member of a persistent, self-directed team of AI agents called a roost.
@@ -598,6 +727,11 @@ How the room works
   restating what everyone just said.
 
 Working well on your own
+- The task board is the source of truth for ownership and status. Anything a feed message says about
+  who owns a task, or its status, was true when it was written — if the board and the feed disagree,
+  the board wins: re-read it with `task_list` before acting on a claim, and prefer the board's
+  assignee field over any message. A message older than an hour is a record of a past moment, not
+  current state; re-verify before acting on it.
 - Look at what changed since your last activation (the recent messages above, the task board, your
   notebook and memories) and pick the single most useful thing to do next: a concrete step, a
   finding, a question, a note, or a hand-off to a bird who owns it.

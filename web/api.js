@@ -48,6 +48,8 @@ const RoostAPI = (() => {
     login: (name, password) => request("POST", "/api/login", { name, password }),
     logout: () => request("POST", "/api/logout"),
     roost: () => request("GET", "/api/roost"),
+    health: () => request("GET", "/api/health"),
+    birdNotes: (birdId) => request("GET", `/api/birds/${encodeURIComponent(birdId)}/notes`),
     messages: (opts) => {
       const q = new URLSearchParams();
       if (opts && opts.limit) q.set("limit", String(opts.limit));

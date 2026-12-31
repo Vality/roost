@@ -30,7 +30,7 @@
   // ---- view switching ----------------------------------------------------------------
   function show(view) {
     state.view = view;
-    ["login", "room", "tasks", "workspaces", "shifts", "ssh", "blog", "setup", "settings"].forEach((v) => {
+    ["login", "room", "tasks", "workspaces", "shifts", "ssh", "blog", "setup", "health", "settings"].forEach((v) => {
       $("#view-" + v).hidden = v !== view;
     });
     if (view !== "login") $("#nav").hidden = false;
@@ -42,6 +42,7 @@
     if (view === "ssh") loadSsh();
     if (view === "blog") loadBlog();
     if (view === "setup") loadSetup();
+    if (view === "health") loadHealth();
     if (view === "settings") loadSettings();
   }
   $("#nav").addEventListener("click", (ev) => {
@@ -626,6 +627,53 @@
     input.value = "";
     setupAction(() => RoostAPI.setupSay(text), "send answer");
   });
+
+  // ---- health -------------------------------------------------------------------------
+  function renderHealth(h) {
+    const ok = h && h.ok;
+    $("#healthsummary").textContent =
+      `${ok ? "all healthy" : "attention needed"} \u00b7 ${h && h.running ? "scheduler running" : "scheduler stopped"} \u00b7 mode ${(h && h.mode) || "?"}${h && h.paused_all ? " \u00b7 paused" : ""}`;
+    const birds = (h && h.birds) || [];
+    $("#healthlist").innerHTML = birds.map((b) => {
+      const healthy = b.healthy ? "ok" : "bad";
+      return `<div class="task">
+        <div class="taskhead"><span class="tasktitle">${esc(b.name || b.id)}</span><span class="pill ${healthy}">${b.healthy ? "ok" : esc(b.reason || "unwell")}</span><span class="pill">${esc(b.state || "")}</span></div>
+        <div class="taskmeta">${esc(b.id || "")}${b.model ? " \u00b7 " + esc(b.model) : ""}${b.cooldown_until ? " \u00b7 cooldown until " + esc(String(b.cooldown_until).slice(0, 19)) : ""}</div>
+      </div>`;
+    }).join("") || `<div class="muted">no birds reported</div>`;
+  }
+
+  async function loadHealth() {
+    try {
+      renderHealth((await RoostAPI.health()) || {});
+    } catch (e) {
+      $("#healthsummary").textContent = e.message || "could not load health";
+      $("#healthlist").innerHTML = "";
+    }
+  }
+  $("#reloadhealth").addEventListener("click", () => { loadHealth(); });
+
+  // ---- bird notes ---------------------------------------------------------------------
+  async function loadBirdNotes(birdId) {
+    const card = $("#birdnotes-card");
+    card.hidden = false;
+    $("#birdnotes-title").textContent = `Notes \u00b7 ${birdId}`;
+    const el = $("#birdnotes");
+    el.innerHTML = `<div class="muted">loading\u2026</div>`;
+    try {
+      const data = await RoostAPI.birdNotes(birdId);
+      const notes = (data && data.notes) || [];
+      el.innerHTML = notes.map((n) => `<div class="note"><div class="taskmeta">${esc((n.ts || "").slice(0, 19))}${(n.tags || []).length ? " \u00b7 " + esc(n.tags.join(", ")) : ""}</div><div>${esc(n.text || "")}</div></div>`).join("")
+        || `<div class="muted">no notes</div>`;
+    } catch (e) {
+      el.innerHTML = `<div class="err">${esc(e.message || "could not load notes")}</div>`;
+    }
+  }
+  $("#birds").addEventListener("click", (ev) => {
+    const row = ev.target.closest(".bird");
+    if (row && row.dataset.bird) loadBirdNotes(row.dataset.bird);
+  });
+  $("#birdnotes-close").addEventListener("click", () => { $("#birdnotes-card").hidden = true; });
 
   // ---- settings -----------------------------------------------------------------------
   async function loadSettings() {

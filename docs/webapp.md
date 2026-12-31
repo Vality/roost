@@ -54,6 +54,7 @@ the (future) Telegram bridge.
 | SSH | `GET /api/ssh`, `POST /api/ssh/approve/{id}`, `POST /api/ssh/deny/{id}` | host list (user@host:port, key-on-file, window) + pending requests with Approve/Deny |
 | Blog | `GET /api/blog`, `GET /api/blog/entries`, `POST /api/blog/approve/{id}` | status/counts header, entry cards, Approve on pending |
 | Setup | `GET /api/setup`, `POST /api/setup/start|say|save|cancel` | team-builder interview: status + summary, Start/Save/Cancel, answer box → steward reply (control+) |
+| Health | `GET /api/health`, `GET /api/birds/{id}/notes` | overall ok/running/mode line + per-bird cards (ok/reason, state, model, cooldown); click a bird in the Room sidebar to read its notes |
 | Settings | `GET/PUT /api/settings` (per-user: name/theme/channel), `GET /api/roost` (mission, mode), `POST /api/mission`, `GET/POST /api/mode` | user prefs for any signed-in user; mission/mode for operators/admins |
 
 ## API-first rules

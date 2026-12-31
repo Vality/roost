@@ -40,10 +40,10 @@ def test_webapp_files_exist_and_are_self_contained():
     assert 'href="style.css"' not in html and 'src="api.js"' not in html
     # the views the app implements
     for vid in ("view-login", "view-room", "view-tasks", "view-workspaces", "view-shifts",
-                "view-ssh", "view-blog", "view-setup", "view-settings", "feed", "birdlist",
-                "tasklist", "projsel", "wslist", "shiftlist", "sshlist", "bloglist",
-                "setupstatus", "setupsummary", "setupreply", "ws-id", "ws-root", "ws-save",
-                "wserr"):
+                "view-ssh", "view-blog", "view-setup", "view-health", "view-settings", "feed",
+                "birdlist", "tasklist", "projsel", "wslist", "shiftlist", "sshlist", "bloglist",
+                "setupstatus", "setupsummary", "setupreply", "healthsummary", "healthlist",
+                "birdnotes", "birdnotes-card", "ws-id", "ws-root", "ws-save", "wserr"):
         assert f'id="{vid}"' in html or vid in ("birdlist",)
     appjs = (WEB / "app.js").read_text()
     for token in ("RoostAPI.whoami", "RoostAPI.login", "RoostAPI.roost", "RoostAPI.messages",
@@ -53,14 +53,16 @@ def test_webapp_files_exist_and_are_self_contained():
                   "RoostAPI.sshApprove", "RoostAPI.sshDeny", "RoostAPI.blog",
                   "RoostAPI.blogEntries", "RoostAPI.blogApprove", "RoostAPI.setup",
                   "RoostAPI.setupStart", "RoostAPI.setupSay", "RoostAPI.setupSave",
-                  "RoostAPI.setupCancel", "RoostAPI.addWorkspace",
-                  "RoostAPI.updateWorkspace", "RoostAPI.deleteWorkspace"):
+                  "RoostAPI.setupCancel", "RoostAPI.health", "RoostAPI.birdNotes",
+                  "RoostAPI.addWorkspace", "RoostAPI.updateWorkspace",
+                  "RoostAPI.deleteWorkspace"):
         assert token in appjs, token
     apijs = (WEB / "api.js").read_text()
     for path in ("/api/whoami", "/api/login", "/api/roost", "/api/messages", "/api/projects",
                  "/api/tasks", "/api/stream", "/api/workspaces", "/api/shifts", "/api/ssh",
                  "/api/blog", "/api/blog/entries", "/api/setup", "/api/setup/start",
-                 "/api/setup/say", "/api/setup/save", "/api/setup/cancel"):
+                 "/api/setup/say", "/api/setup/save", "/api/setup/cancel", "/api/health",
+                 "/api/birds/"):
         assert path in apijs, path
 
 

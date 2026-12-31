@@ -18,6 +18,7 @@
       <button data-view="ssh" class="navbtn">SSH</button>
       <button data-view="blog" class="navbtn">Blog</button>
       <button data-view="setup" class="navbtn">Setup</button>
+      <button data-view="health" class="navbtn">Health</button>
       <button data-view="settings" class="navbtn">Settings</button>
     </nav>
     <div class="topright">
@@ -55,6 +56,10 @@
         <div class="card">
           <div class="cardtitle">Birds</div>
           <div id="birds"></div>
+        </div>
+        <div class="card" id="birdnotes-card" hidden>
+          <div class="cardtitle"><span id="birdnotes-title">Notes</span> <button class="ghost sm" id="birdnotes-close">close</button></div>
+          <div id="birdnotes" class="birdnotes"></div>
         </div>
         <div class="card rowcontrols" id="room-controls" hidden>
           <button id="pauseall" class="ghost">Pause all</button>
@@ -170,6 +175,18 @@
           <button class="ghost sm" id="setup-send">Send</button>
         </div>
         <div id="setupreply" class="taskdesc"></div>
+      </section>
+    </section>
+
+    <!-- Health -->
+    <section id="view-health" class="view health" hidden>
+      <section class="taskmain">
+        <div class="taskbar">
+          <div class="cardtitle" style="margin:0">Health</div>
+          <button class="ghost sm" id="reloadhealth">Refresh</button>
+        </div>
+        <div id="healthsummary" class="taskmeta"></div>
+        <div id="healthlist" class="healthlist"></div>
       </section>
     </section>
 

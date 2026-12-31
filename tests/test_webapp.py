@@ -307,3 +307,19 @@ def test_feed_css_hover_does_not_reflow_and_bubbles_share_left_inset():
     msg_rule = css.split(".msg {", 1)[1].split("}", 1)[0]
     assert "padding: 9px 13px" in msg_rule
     assert ".msg .who" in css and "display: inline-block" in css
+
+def test_feed_timestamps_are_formatted_in_the_browser_local_timezone():
+    """#189: message timestamps in the feed are rendered in the browser's local zone, not
+    sliced straight out of the UTC ISO string. The raw UTC string stays in the title attr, and a
+    visible timezone hint names the zone the times are displayed in."""
+    appjs = (WEB / "app.js").read_text()
+    # the old UTC slice is gone from the feed renderer; a local formatter replaces it
+    assert 'm.ts || "").slice(11, 19)' not in appjs
+    assert "function fmtLocalTime" in appjs and "toLocaleTimeString" in appjs
+    assert "resolvedOptions().timeZone" in appjs and "timeZoneName" in appjs
+    assert 'title="${esc(m.ts || "")}"' in appjs and "fmtLocalTime(m.ts)" in appjs
+    assert "tzHintText" in appjs and "tz-hint" in appjs
+    html = (WEB / "index.html").read_text()
+    assert 'id="tz-hint"' in html
+    css = (WEB / "style.css").read_text()
+    assert ".tz-hint" in css

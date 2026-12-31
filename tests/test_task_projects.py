@@ -428,6 +428,9 @@ async def test_project_room_via_core_and_http(tmp_path):
     assert r.project_info("site")["room"] == "site-room"
     p2 = await r.add_project("nope", name="Nope", room="ghost-room")
     assert p2.room is None
+    # an unknown channel on update is ignored: the existing room is kept
+    kept = await r.update_project("site", room="ghost-room")
+    assert kept is not None and kept.room == "site-room"
     # clearing the room with an empty string
     up = await r.update_project("site", room="")
     assert up is not None and up.room in ("", None)

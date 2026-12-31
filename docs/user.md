@@ -731,6 +731,23 @@ scope even if the project's room (channel) names a different workspace; the room
 only decides where messages land. Note: a project workspace's `model` does not
 apply yet — the model route still follows the bird/channel workspace.
 
+### A project's room
+
+A project can also name a **room**: `projects.room` is a channel id (or null).
+When a bird is activated for a task whose project names a known channel, the whole
+activation talks in that room instead of the bird's home channel — `say`, posts,
+summaries and the prompt's channel context all go to the project's room. A project
+with no `room` (or one naming an unknown channel) leaves the bird in its home
+channel, so the default `general` project behaves exactly as before.
+
+Room and workspace are independent: the project's `workspace` wins for cwd and tool
+scope, the `room` only decides where messages land. Set the room with
+`POST /api/projects` / `PATCH /api/projects/{id}` (`"room": "<channel id>"`);
+`"room": ""` clears it, and an unknown channel id is ignored (null on create, the
+old room kept on update). Only activations that carry a `task_id` (a scheduler nudge
+for a bird's in-progress task) are routed this way; a mention activation has no
+task id yet and stays in the bird's home channel.
+
 ## Destructive-action classifier
 
 `shell`, `bgtask_start` and `write_file` are first checked by a separate model

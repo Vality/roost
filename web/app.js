@@ -28,7 +28,7 @@
   // ---- view switching ----------------------------------------------------------------
   function show(view) {
     state.view = view;
-    ["login", "room", "tasks", "workspaces", "settings"].forEach((v) => {
+    ["login", "room", "tasks", "workspaces", "shifts", "settings"].forEach((v) => {
       $("#view-" + v).hidden = v !== view;
     });
     if (view !== "login") $("#nav").hidden = false;
@@ -36,6 +36,7 @@
     if (view === "room") { startRoom(); } else { stopRoom(); }
     if (view === "tasks") loadTasks();
     if (view === "workspaces") loadWorkspaces();
+    if (view === "shifts") loadShifts();
     if (view === "settings") loadSettings();
   }
   $("#nav").addEventListener("click", (ev) => {
@@ -409,6 +410,45 @@
       $("#ws-err").textContent = e.message || "could not load workspaces";
     }
   }
+
+  // ---- shifts -------------------------------------------------------------------------
+  function renderShifts(st) {
+    const el = $("#shiftlist");
+    const cur = st.active || "";
+    const shifts = st.shifts || [];
+    const vote = st.vote || {};
+    const tally = st.tally || {};
+    const head = `<div class="taskmeta">${st.enabled === false ? "shifts are disabled" : "active: " + esc(cur || "(none)")} · policy ${esc(st.policy || "")}${st.queued ? " · queued " + st.queued : ""}</div>`;
+    const rows = shifts.map((s) => {
+      const on = s.id === cur;
+      const votes = tally[s.id] ? ` <span class="chip">votes ${esc(String(tally[s.id]))}</span>` : "";
+      return `<div class="task${on ? " active" : ""}">
+        <div class="taskhead"><span class="taskid">${esc(s.id)}</span><span class="tasktitle">${esc(s.name || s.id)}</span>${on ? '<span class="chip">active</span>' : ""}${votes}</div>
+        <div class="taskmeta">${esc((s.birds || []).map((b) => "@" + b).join(" "))} · ${esc(String(s.length_seconds || 0))}s</div>
+        ${s.description ? `<div class="taskdesc">${esc(s.description)}</div>` : ""}
+        <div class="chips"><button class="ghost sm" data-shift="${esc(s.id)}">Set active</button></div>
+      </div>`;
+    }).join("");
+    const voteLine = vote && vote.open
+      ? `<div class="task"><div class="taskhead"><span class="tasktitle">Vote open</span></div><div class="taskmeta">${esc(JSON.stringify(tally))}</div></div>`
+      : "";
+    el.innerHTML = head + voteLine + (rows || '<div class="muted">No shifts configured.</div>');
+    el.querySelectorAll("[data-shift]").forEach((b) => {
+      b.addEventListener("click", async () => {
+        try { await RoostAPI.setShift(b.getAttribute("data-shift")); await loadShifts(); } catch (e) { el.insertAdjacentHTML("afterbegin", `<div class="err">${esc(e.message || "could not set shift")}</div>`); }
+      });
+    });
+  }
+
+  async function loadShifts() {
+    try {
+      const st = await RoostAPI.shifts();
+      renderShifts(st || {});
+    } catch (e) {
+      $("#shiftlist").innerHTML = `<div class="err">${esc(e.message || "could not load shifts")}</div>`;
+    }
+  }
+  $("#reloadshifts").addEventListener("click", () => { loadShifts(); });
 
   // ---- settings -----------------------------------------------------------------------
   async function loadSettings() {

@@ -268,6 +268,56 @@ async def test_workspace_cli_add_list_remove(tmp_path):
     assert yaml.safe_load(cfg_path.read_text())["workspaces"] == []
 
 
+def test_workspace_cli_error_paths_and_json_listing(tmp_path, capsys):
+    """Pin the CLI error arms (#198): dup add, malformed --perm, ghost show/remove, list --json."""
+    from roost.cli import main as cli_main
+    import yaml
+    cfg_path = tmp_path / "roost.yaml"
+    cfg_path.write_text("name: roost\nstore_path: ':memory:'\nchannels:\n  - id: general\n")
+    root = tmp_path / "proj"
+
+    def run(*argv):
+        rc = cli_main(["--config", str(cfg_path), "workspace", *argv])
+        out = capsys.readouterr()
+        return rc, out.out, out.err
+
+    # empty state: list prints the hint, list --json prints []
+    rc, out, err = run("list")
+    assert rc == 0 and "No workspaces configured" in out
+    rc, out, err = run("list", "--json")
+    assert rc == 0 and json.loads(out) == []
+
+    # happy add, then a duplicate id is refused and the file keeps exactly one entry
+    rc, out, err = run("add", "proj", str(root))
+    assert rc == 0 and "added workspace 'proj'" in out
+    rc, out, err = run("add", "proj", str(root))
+    assert rc == 1 and "already exists" in err
+    assert [w["id"] for w in yaml.safe_load(cfg_path.read_text())["workspaces"]] == ["proj"]
+
+    # malformed --perm is refused, and nothing is appended
+    rc, out, err = run("add", "other", str(tmp_path / "other"), "--perm", "novalue")
+    assert rc == 1 and "expects KEY=VALUE" in err
+    assert [w["id"] for w in yaml.safe_load(cfg_path.read_text())["workspaces"]] == ["proj"]
+
+    # list --json carries the added entry
+    rc, out, err = run("list", "--json")
+    entries = json.loads(out)
+    assert rc == 0 and len(entries) == 1 and entries[0]["id"] == "proj"
+    assert entries[0]["root"] == str(root)
+
+    # show / remove of an unknown id fail with rc=1 and a message on stderr
+    rc, out, err = run("show", "ghost")
+    assert rc == 1 and "no workspace 'ghost'" in err
+    rc, out, err = run("remove", "ghost")
+    assert rc == 1 and "no workspace 'ghost'" in err
+    assert [w["id"] for w in yaml.safe_load(cfg_path.read_text())["workspaces"]] == ["proj"]
+
+    # and the real remove still works afterwards
+    rc, out, err = run("remove", "proj")
+    assert rc == 0 and "removed workspace 'proj'" in out
+    assert yaml.safe_load(cfg_path.read_text())["workspaces"] == []
+
+
 # --- runner integration ----------------------------------------------------------------
 
 

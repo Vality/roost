@@ -617,7 +617,7 @@ bash ~/code/roost/scripts/room-health.sh --json
 
 ```bash
 cd ~/code/roost
-.venv/bin/python -m pytest tests/ -m "not live" -q     # 349 tests, no network
+.venv/bin/python -m pytest tests/ -m "not live" -q     # non-live suite, no network
 .venv/bin/python -m pytest tests/test_live.py -s -q    # 12 live tests; needs LiteLLM at :4000
 .venv/bin/python scripts/calibrate.py --out /var/tmp/roost-calibration.md
 # cluster / any OpenAI-compatible endpoint:

@@ -231,15 +231,16 @@
     RoostDrafts.clearInputDraft(input, RoostDrafts.draftKeys.room(state.channel));
     $("#composer-err").textContent = "";
     try {
-      // Both endpoints return {reply}: the command ack (also posted as a system message)
-      // or the reason a plain message was refused (e.g. anonymous viewer is read-only,
-      // reply starts with 🔒). Surface a refusal in the error line so a read-only click
-      // does not look like a no-op.
+      // Both endpoints return {reply}: the command ack (already posted as a system
+      // message by commands.handle, so it does not belong in the red error line) or the
+      // reason a plain message was refused (e.g. anonymous viewer is read-only, reply
+      // starts with 🔒). Surface a refusal in the error line so a read-only click does
+      // not look like a no-op.
       const out = text.startsWith("!")
         ? await RoostAPI.command(text, state.channel)
         : await RoostAPI.postMessage(text, state.channel);
       const reply = out && typeof out.reply === "string" ? out.reply.trim() : "";
-      if (reply && (!out.message || /^🔒/.test(reply))) $("#composer-err").textContent = reply;
+      if (reply && /^🔒/.test(reply)) $("#composer-err").textContent = reply;
       await fetchFeed();
     } catch (e) { $("#composer-err").textContent = e.message || "could not post"; }
   });

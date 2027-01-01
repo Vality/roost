@@ -287,7 +287,10 @@ def test_composer_surfaces_the_api_reply_on_refusal():
     assert "const out = text.startsWith(\"!\")" in body
     assert "out.reply" in body
     assert "$(\"#composer-err\").textContent = reply" in body
-    assert "🔒" in body
+    # only a 🔒 refusal goes in the error line: a command ack is already posted to the
+    # feed as a system message and must not also render red in #composer-err
+    assert "if (reply && /^🔒/.test(reply)) $(\"#composer-err\").textContent = reply;" in body
+    assert "out.message" not in body
 
 
 def test_health_view_reads_the_fields_the_api_actually_returns():

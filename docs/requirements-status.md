@@ -58,7 +58,7 @@ done / 4 partial / 1 missing; v0.3.0 closed the hardening partials, v0.4.0 sandb
 | 30 | Summary of last hour/day/week/month/year each activation + ask-more | DONE | `context.summaries_zone` (exact five buckets); `summary`/`search_log` |
 | 31 | Backend server with a systemd service | DONE (v0.4.0) | `roost install-service` writes/enables the `systemd --user` unit (`~/.config/systemd/user/roost.service`); `roost doctor` reports `service.installed`; installed, enabled and running on this box against `~/.config/roost/roost.yaml` (paused while not under test) |
 | 32 | Live testing via LiteLLM DeepSeek-Flash | DONE | 12 live tests including autonomous room, classifier, shifts, ssh, blog, setup; transcript in `docs/live-validation.md` |
-| 33 | Rich automated tests | DONE | 514 non-live tests in 32 files + 12 live (`pytest --collect-only`: 526 items in 33 files) |
+| 33 | Rich automated tests | DONE | non-live suite (`pytest -m "not live"`) plus 12 live tests in `test_live.py`; counts drift as tests are added, so run `pytest --collect-only` for the current totals |
 | 34 | Agents encouraged to message each other, opinions, notes | DONE | `DEFAULT_PREAMBLE`; degeneracy detector + cooldown |
 | 35 | Never destructive; never silently drop objective | DONE | fail-closed classifier on shell/write/bgtask/ssh; preamble commitment |
 | 36 | Prefix-cache-friendly prompt | DONE | `context.py` static zone first; cache-reporting verified live |

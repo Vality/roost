@@ -39,7 +39,7 @@ done / 4 partial / 1 missing; v0.3.0 closed the hardening partials, v0.4.0 sandb
 | 11 | Other common chat commands | DONE | 30+ commands (`commands.py`); docs↔code parity test `test_docs_deploy.py:51` |
 | 12 | Base CLI mode | DONE | `cli.py` (`init/serve/acp/status/send/run/repl/doctor/setup`); `test_e005_frontdoors.py:286,309` |
 | 13 | HTTP API / server for clients like Paseo | DONE | `api.py` REST+SSE+WS+status page; 13 front-door tests |
-| 14 | Paseo extension | DONE (v0.5.0) | `paseo-plugin/` — 10 RPCs and a tabbed panel: Room, Tasks, Shifts, SSH, Blog, Setup; typechecks clean |
+| 14 | Paseo extension | DONE (v0.5.0) | `paseo-plugin/` — 11 RPCs and a tabbed panel: Room, Tasks, Workspaces, Shifts, SSH, Blog, Setup; typechecks clean |
 | 15 | See all agents + info + health + what they're doing | DONE | `core.bird_info` (role/model/thinking/state/intent/health); status page; `!status` |
 | 16 | Human messages → feed → fed to every model at each trigger | DONE | `core.post_message`; `context.local_context` in every build |
 | 17 | @mention triggers immediately, regardless of activation status | DONE | `core._resolve_mentions`; `runner.py` force bypasses pause; `test_e003_runner.py:584` |
@@ -142,9 +142,9 @@ done / 4 partial / 1 missing; v0.3.0 closed the hardening partials, v0.4.0 sandb
 - **Deploy / service** (v0.4.0) — `roost install-service` writes the user unit (keeps
   the venv path), `roost doctor` reports `service.installed` / `sandbox_effective_profile`;
   unit installed, enabled and running on this box.
-- **Paseo plugin** (v0.5.0, docs v0.7.0) — 10 RPCs (`roost.status|feed|say|trigger|
-  control|tasks|shifts|ssh|blog|setup`) and a tabbed panel: Room, Tasks, Shifts, SSH,
-  Blog, Setup; `npx tsc --noEmit` clean. v0.7.0: `paseo-plugin/README.md` documents the
+- **Paseo plugin** (v0.5.0, docs v0.7.0) — 11 RPCs (`roost.status|feed|say|trigger|
+  control|tasks|workspaces|shifts|ssh|blog|setup`) and a tabbed panel: Room, Tasks,
+  Workspaces, Shifts, SSH, Blog, Setup; `npx tsc --noEmit` clean. v0.7.0: `paseo-plugin/README.md` documents the
   architecture (client ↔ RPC ↔ HTTP), how to add an action, how to develop/typecheck
   and how UI permissions map to server roles. No automated runtime test (Paseo host
   required) — typecheck plus the documented HTTP contract are the verification.

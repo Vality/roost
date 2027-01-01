@@ -143,3 +143,74 @@ def test_mkdocs_strict_build_succeeds(tmp_path):
     assert "md-button--primary" in land and "grid cards" in land
     # the built pages link to each other by relative directory URL
     assert 'href="../user/#concepts"' in (out / "guide" / "index.html").read_text()
+
+
+# --- #206: pin the Paseo plugin's RPC + tab counts to source -------------------
+
+PASEO_RPC_TS = ROOT / "paseo-plugin" / "shared" / "rpc.ts"
+PASEO_PANEL_TSX = ROOT / "paseo-plugin" / "client" / "RoostPanel.tsx"
+
+
+def _paseo_rpc_names() -> list[str]:
+    """The `name: "roost.x"` literals of the defineRpc({...}) blocks in rpc.ts."""
+    text = PASEO_RPC_TS.read_text()
+    return re.findall(r'defineRpc\(\{[^}]*?\bname:\s*"(roost\.[a-z_]+)"', text, re.S)
+
+
+def _paseo_doc_rpc_names() -> list[str]:
+    """The RPC column of the `| RPC | Calls |` table in docs/paseo-plugin.md."""
+    text = (ROOT / "docs" / "paseo-plugin.md").read_text()
+    table = text.split("| RPC | Calls |", 1)[1].split("\n\n", 1)[0]
+    return re.findall(r"^\|\s*`(roost\.[a-z_]+)`\s*\|", table, re.M)
+
+
+def _paseo_tab_labels() -> list[str]:
+    """The `label: "..."` values of the TABS array in RoostPanel.tsx."""
+    text = PASEO_PANEL_TSX.read_text()
+    tabs = text.split("const TABS", 1)[1].split("];", 1)[0]
+    return re.findall(r'label:\s*"([^"]+)"', tabs)
+
+
+def test_paseo_rpc_count_and_names_match_source():
+    """#206: docs/paseo-plugin.md's RPC table and prose count must match rpc.ts.
+
+    The README/notes drifted to "10 RPCs / six tabs" because nothing tied the prose
+    to source; this pins the table to the defineRpc blocks (names and count) and
+    the prose number to the same count.
+    """
+    src = _paseo_rpc_names()
+    assert len(src) == len(set(src)), f"duplicate defineRpc names in rpc.ts: {src}"
+    doc = _paseo_doc_rpc_names()
+    assert sorted(doc) == sorted(src), \
+        f"docs/paseo-plugin.md RPC table != rpc.ts: {doc} vs {src}"
+    assert len(doc) == len(src), "docs table duplicates/misses an RPC row"
+    prose = (ROOT / "docs" / "paseo-plugin.md").read_text()
+    assert f"The plugin registers {len(src)} RPCs." in prose, \
+        f"docs/paseo-plugin.md:51 prose count is stale (source has {len(src)} RPCs)"
+    # every other doc that states the count must agree with source too
+    for rel in ("README.md", "docs/0.9.0-notes.md", "docs/reuse-decision.md",
+                "docs/requirements-status.md"):
+        text = (ROOT / rel).read_text()
+        stale = re.findall(r"\b(\d+)\s+RPCs?\b", text)
+        for n in stale:
+            assert int(n) == len(src), f"{rel} says {n} RPCs, source has {len(src)}"
+
+
+def test_paseo_tab_count_matches_source():
+    """#206: the documented tab count/list must match the TABS array in RoostPanel.tsx."""
+    tabs = _paseo_tab_labels()
+    assert tabs == ["Room", "Tasks", "Workspaces", "Shifts", "SSH", "Blog", "Setup"]
+    words = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six",
+             7: "seven", 8: "eight", 9: "nine", 10: "ten"}
+    for rel in ("README.md", "docs/0.9.0-notes.md", "docs/reuse-decision.md",
+                "docs/requirements-status.md"):
+        text = (ROOT / rel).read_text()
+        for n, word in words.items():
+            if n == len(tabs):
+                continue
+            assert not re.search(rf"\b{word}\s+tabs\b", text, re.I), \
+                f"{rel} still says '{word} tabs', source has {len(tabs)}"
+        for m in re.finditer(r"tabs ([A-Z][A-Za-z]+(?: / [A-Z][A-Za-z]+)+)", text):
+            listed = [t.strip() for t in m.group(1).split(" / ")]
+            if set(listed) <= set(tabs) or set(listed) & set(tabs):
+                assert listed == tabs, f"{rel} tab list {listed} != source {tabs}"

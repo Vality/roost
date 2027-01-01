@@ -236,6 +236,26 @@ async def test_telegram_commands_allowed_uses_telegram_identity_prefix():
         await shutdown(r)
 
 
+@pytest.mark.asyncio
+async def test_telegram_command_reply_is_mirrored_back_to_the_chat():
+    # docs/user.md: a plain bridged message is never echoed back, but the roost's reply
+    # to a !command is a system message and IS mirrored to the chat as a bare line
+    # (same as the IRC bridge; see tests/test_bridge.py).
+    tg = FakeTelegram()
+    r, _ = make_roost(allow_commands=True)
+    try:
+        await start_tg(r, tg)
+        tg.push_message(-1001, "!whoami")
+        await wait_for(lambda: any("alice" in m.text and "member" in m.text
+                                   for m in r.store.list_messages()))
+        await wait_for(lambda: any("alice" in p["text"] for p in tg.sent()))
+        reply = next(p for p in tg.sent() if "alice" in p["text"])
+        assert reply["chat_id"] == "-1001"
+        assert not reply["text"].startswith("alice: ")  # system messages take the bare-line arm
+    finally:
+        await shutdown(r)
+
+
 # --- outbound: roost -> Telegram ---------------------------------------------------------
 
 

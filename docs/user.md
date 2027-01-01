@@ -538,8 +538,11 @@ bridge:
   not an error.
 - Incoming messages are posted into the mapped roost channel as a human message from
   the sender's username (or `tg<chat id>` when there is none); `@bird` mentions
-  trigger the bird as usual, and bridged messages are never echoed back (the bot skips
-  `is_bot` senders, so its own mirrored lines cannot re-enter the roost).
+  trigger the bird as usual. Plain bridged messages are not echoed back (they carry
+  `meta.from_bridge`, so the bot skips its own mirror). Command replies are the
+  exception: with `allow_commands: true` the roost's reply to a `!command` is posted
+  as a system message and mirrored back to the chat as a bare line (no `name:` prefix),
+  the same as for IRC.
 - Errors (missing token, failed `getUpdates`/`sendMessage`) surface as
   `GET /api/roost` → `bridge.errors.telegram`; the loop retries after
   `reconnect_seconds`.

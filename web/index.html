@@ -17,6 +17,8 @@
       <button data-view="shifts" class="navbtn">Shifts</button>
       <button data-view="ssh" class="navbtn">SSH</button>
       <button data-view="blog" class="navbtn">Blog</button>
+      <button data-view="setup" class="navbtn">Setup</button>
+      <button data-view="health" class="navbtn">Health</button>
       <button data-view="settings" class="navbtn">Settings</button>
     </nav>
     <div class="topright">
@@ -55,6 +57,10 @@
           <div class="cardtitle">Birds</div>
           <div id="birds"></div>
         </div>
+        <div class="card" id="birdnotes-card" hidden>
+          <div class="cardtitle"><span id="birdnotes-title">Notes</span> <button class="ghost sm" id="birdnotes-close">close</button></div>
+          <div id="birdnotes" class="birdnotes"></div>
+        </div>
         <div class="card rowcontrols" id="room-controls" hidden>
           <button id="pauseall" class="ghost">Pause all</button>
           <button id="resumeall" class="ghost">Resume all</button>
@@ -91,11 +97,29 @@
 
     <!-- Workspaces -->
     <section id="view-workspaces" class="view workspaces" hidden>
-      <div class="card">
-        <div class="cardtitle">Workspaces</div>
-        <div id="wslist" class="muted">Loading...</div>
+      <section class="taskmain">
+        <div class="taskbar">
+          <div class="cardtitle" style="margin:0">Workspaces</div>
+          <button class="ghost sm" id="reloadworkspaces">Refresh</button>
+        </div>
+        <div id="wslist" class="workspacelist muted">Loading...</div>
         <div id="ws-err" class="err"></div>
-      </div>
+        <div class="task workspaceform">
+          <div class="taskhead"><span class="tasktitle" id="wsformtitle">New workspace</span></div>
+          <input id="ws-id" placeholder="id (e.g. roost-dev)" />
+          <input id="ws-root" placeholder="root (absolute path)" />
+          <input id="ws-name" placeholder="display name (optional)" />
+          <input id="ws-model" placeholder="model (optional)" />
+          <input id="ws-sandbox" placeholder="sandbox profile (optional)" />
+          <textarea id="ws-desc" rows="2" placeholder="description (optional)"></textarea>
+          <input id="ws-tools" placeholder="tools, comma-separated (optional)" />
+          <div class="chips">
+            <button class="sm" id="ws-save">Save workspace</button>
+            <button class="ghost sm" id="ws-reset">Clear</button>
+          </div>
+          <div id="wserr" class="err"></div>
+        </div>
+      </section>
     </section>
 
     <!-- Shifts -->
@@ -131,6 +155,41 @@
       </section>
     </section>
 
+
+    <!-- Setup (team builder interview) -->
+    <section id="view-setup" class="view setup" hidden>
+      <section class="taskmain">
+        <div class="taskbar">
+          <div class="cardtitle" style="margin:0">Setup</div>
+          <button class="ghost sm" id="reloadsetup">Refresh</button>
+        </div>
+        <div id="setupstatus" class="taskmeta"></div>
+        <pre id="setupsummary" class="taskdesc"></pre>
+        <div id="setupcontrols" class="chips">
+          <button class="ghost sm" id="setup-start">Start interview</button>
+          <button class="ghost sm" id="setup-save">Save config</button>
+          <button class="ghost sm" id="setup-cancel">Cancel</button>
+        </div>
+        <div class="taskbar">
+          <input id="setup-say" placeholder="Answer the steward..." autocomplete="off">
+          <button class="ghost sm" id="setup-send">Send</button>
+        </div>
+        <div id="setupreply" class="taskdesc"></div>
+      </section>
+    </section>
+
+    <!-- Health -->
+    <section id="view-health" class="view health" hidden>
+      <section class="taskmain">
+        <div class="taskbar">
+          <div class="cardtitle" style="margin:0">Health</div>
+          <button class="ghost sm" id="reloadhealth">Refresh</button>
+        </div>
+        <div id="healthsummary" class="taskmeta"></div>
+        <div id="healthlist" class="healthlist"></div>
+      </section>
+    </section>
+
     <!-- Settings -->
     <section id="view-settings" class="view settings" hidden>
       <div class="card">
@@ -161,6 +220,7 @@
   </main>
 </div>
 <script src="/app/api.js"></script>
+<script src="/app/drafts.js"></script>
 <script src="/app/app.js"></script>
 </body>
 </html>

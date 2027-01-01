@@ -48,6 +48,8 @@ const RoostAPI = (() => {
     login: (name, password) => request("POST", "/api/login", { name, password }),
     logout: () => request("POST", "/api/logout"),
     roost: () => request("GET", "/api/roost"),
+    health: () => request("GET", "/api/health"),
+    birdNotes: (birdId) => request("GET", `/api/birds/${encodeURIComponent(birdId)}/notes`),
     messages: (opts) => {
       const q = new URLSearchParams();
       if (opts && opts.limit) q.set("limit", String(opts.limit));
@@ -86,6 +88,11 @@ const RoostAPI = (() => {
     blogEntry: (id) => request("GET", `/api/blog/entries/${encodeURIComponent(id)}`),
     blogDraft: (title, body) => request("POST", "/api/blog/draft", { title, body }),
     blogApprove: (id, annotation) => request("POST", `/api/blog/approve/${encodeURIComponent(id)}`, { annotation: annotation || "" }),
+    setup: () => request("GET", "/api/setup"),
+    setupStart: () => request("POST", "/api/setup/start", {}),
+    setupSay: (text) => request("POST", "/api/setup/say", { text }),
+    setupSave: (path) => request("POST", "/api/setup/save", path ? { path } : {}),
+    setupCancel: () => request("POST", "/api/setup/cancel", {}),
     projects: () => request("GET", "/api/projects"),
     tasks: (project) => request("GET", "/api/tasks" + (project ? "?project=" + encodeURIComponent(project) : "")),
     addTask: (body) => request("POST", "/api/tasks", body),

@@ -15,6 +15,8 @@
     messages: [],
     projects: [],
     projectFilter: "",
+    workspaces: [],
+    wsEditing: null,
     tasks: [],
     workspaces: [],
     es: null,
@@ -28,7 +30,7 @@
   // ---- view switching ----------------------------------------------------------------
   function show(view) {
     state.view = view;
-    ["login", "room", "tasks", "workspaces", "shifts", "ssh", "blog", "settings"].forEach((v) => {
+    ["login", "room", "tasks", "workspaces", "shifts", "ssh", "blog", "setup", "health", "settings"].forEach((v) => {
       $("#view-" + v).hidden = v !== view;
     });
     if (view !== "login") $("#nav").hidden = false;
@@ -39,6 +41,8 @@
     if (view === "shifts") loadShifts();
     if (view === "ssh") loadSsh();
     if (view === "blog") loadBlog();
+    if (view === "setup") loadSetup();
+    if (view === "health") loadHealth();
     if (view === "settings") loadSettings();
   }
   $("#nav").addEventListener("click", (ev) => {
@@ -98,6 +102,9 @@
   async function enterApp() {
     await loadPrefs();
     await loadChannels();
+    RoostDrafts.bindDraft($("#text"), RoostDrafts.draftKeys.room(state.channel));
+    RoostDrafts.bindDraft($("#newtask"), RoostDrafts.draftKeys.newTaskTitle);
+    RoostDrafts.bindDraft($("#setup-say"), RoostDrafts.draftKeys.setupSay);
     show("room");
     if ($("#tz-hint")) $("#tz-hint").textContent = tzHintText();
     await refreshRoost();
@@ -221,7 +228,7 @@
     const input = $("#text");
     const text = input.value.trim();
     if (!text) return;
-    input.value = "";
+    RoostDrafts.clearInputDraft(input, RoostDrafts.draftKeys.room(state.channel));
     $("#composer-err").textContent = "";
     try {
       if (text.startsWith("!")) await RoostAPI.command(text, state.channel);
@@ -269,6 +276,7 @@
 
   $("#channelsel").addEventListener("change", async (ev) => {
     state.channel = ev.target.value || "general";
+    RoostDrafts.bindDraft($("#text"), RoostDrafts.draftKeys.room(state.channel));
     state.lastId = 0; state.messages = [];
     if (state.es) { try { state.es.close(); } catch (e) {} state.es = null; }
     if (state.feedTimer) { clearInterval(state.feedTimer); state.feedTimer = null; }
@@ -362,7 +370,7 @@
     const input = $("#newtask");
     const title = input.value.trim();
     if (!title) return;
-    input.value = "";
+    RoostDrafts.clearInputDraft(input, RoostDrafts.draftKeys.newTaskTitle);
     const body = { title };
     if (state.projectFilter) body.project = state.projectFilter;
     try { await RoostAPI.addTask(body); await loadTasks(); } catch (e) {}
@@ -396,9 +404,61 @@
         ${w.description ? `<div class="taskdesc">${esc(w.description)}</div>` : ""}
         <div class="taskmeta">${meta}</div>
         ${perms}
+        <div class="chips"><button class="ghost sm" data-ws-edit="${esc(w.id)}">Edit</button><button class="ghost sm" data-ws-del="${esc(w.id)}">Delete</button></div>
       </div>`;
     }).join("");
+    el.querySelectorAll("[data-ws-edit]").forEach((b) => b.addEventListener("click", () => fillWorkspaceForm(b.getAttribute("data-ws-edit"))));
+    el.querySelectorAll("[data-ws-del]").forEach((b) => b.addEventListener("click", async () => {
+      $("#wserr").textContent = "";
+      try { await RoostAPI.deleteWorkspace(b.getAttribute("data-ws-del")); await loadWorkspaces(); } catch (e) { $("#wserr").textContent = e.message || "could not delete workspace"; }
+    }));
   }
+
+  function fillWorkspaceForm(id) {
+    const w = (state.workspaces || []).find((x) => String(x.id) === String(id));
+    if (!w) return;
+    $("#wsformtitle").textContent = `Edit workspace ${w.id}`;
+    $("#ws-id").value = w.id || "";
+    $("#ws-id").disabled = true;
+    $("#ws-root").value = w.root || "";
+    $("#ws-name").value = w.name || "";
+    $("#ws-model").value = w.model || "";
+    $("#ws-sandbox").value = w.sandbox_profile || "";
+    $("#ws-desc").value = w.description || "";
+    $("#ws-tools").value = (w.tools || []).join(", ");
+    state.wsEditing = w.id;
+  }
+
+  function resetWorkspaceForm() {
+    state.wsEditing = null;
+    $("#wsformtitle").textContent = "New workspace";
+    $("#ws-id").disabled = false;
+    ["#ws-id", "#ws-root", "#ws-name", "#ws-model", "#ws-sandbox", "#ws-desc", "#ws-tools"].forEach((k) => { $(k).value = ""; });
+    $("#wserr").textContent = "";
+  }
+
+  async function saveWorkspace() {
+    const err = $("#wserr");
+    err.textContent = "";
+    const id = $("#ws-id").value.trim();
+    const root = $("#ws-root").value.trim();
+    if (!id || !root) { err.textContent = "id and root are required"; return; }
+    const body = { id, root };
+    if ($("#ws-name").value.trim()) body.name = $("#ws-name").value.trim();
+    if ($("#ws-model").value.trim()) body.model = $("#ws-model").value.trim();
+    if ($("#ws-sandbox").value.trim()) body.sandbox_profile = $("#ws-sandbox").value.trim();
+    if ($("#ws-desc").value.trim()) body.description = $("#ws-desc").value.trim();
+    const tools = $("#ws-tools").value.split(",").map((t) => t.trim()).filter(Boolean);
+    if (tools.length) body.tools = tools;
+    try {
+      if (state.wsEditing) await RoostAPI.updateWorkspace(state.wsEditing, body);
+      else await RoostAPI.addWorkspace(body);
+      resetWorkspaceForm();
+      await loadWorkspaces();
+    } catch (e) { err.textContent = e.message || "could not save workspace"; }
+  }
+  $("#ws-save").addEventListener("click", saveWorkspace);
+  $("#ws-reset").addEventListener("click", resetWorkspaceForm);
 
   async function loadWorkspaces() {
     $("#ws-err").textContent = "";
@@ -526,6 +586,102 @@
     }
   }
   $("#reloadblog").addEventListener("click", () => { loadBlog(); });
+
+  // ---- setup (team-builder interview) ---------------------------------------------------
+  function renderSetup(st) {
+    const el = $("#setupstatus");
+    const active = !!(st && st.active);
+    el.textContent = `${st && st.enabled === false ? "setup is disabled" : "setup enabled"} \u00b7 ${active ? "interview active" : "no interview active"}`;
+    $("#setupsummary").textContent = (st && st.summary) || "";
+    $("#setup-say").disabled = !active;
+    $("#setup-send").disabled = !active;
+  }
+
+  async function loadSetup() {
+    try {
+      const st = await RoostAPI.setup();
+      renderSetup(st || {});
+    } catch (e) {
+      $("#setupstatus").textContent = "";
+      $("#setupsummary").textContent = e.message || "could not load setup";
+    }
+  }
+
+  async function setupAction(fn, label) {
+    const reply = $("#setupreply");
+    reply.textContent = "";
+    try {
+      const out = await fn();
+      if (out && out.reply) reply.textContent = out.reply;
+      else if (out && out.message) reply.textContent = out.message;
+      await loadSetup();
+    } catch (e) {
+      reply.textContent = e.message || ("could not " + label);
+    }
+  }
+
+  $("#reloadsetup").addEventListener("click", () => { loadSetup(); });
+  $("#setup-start").addEventListener("click", () => setupAction(() => RoostAPI.setupStart(), "start setup"));
+  $("#setup-save").addEventListener("click", () => setupAction(() => RoostAPI.setupSave(), "save setup"));
+  $("#setup-cancel").addEventListener("click", () => setupAction(() => RoostAPI.setupCancel(), "cancel setup"));
+  $("#setup-send").addEventListener("click", () => {
+    const input = $("#setup-say");
+    const text = input.value.trim();
+    if (!text) return;
+    RoostDrafts.clearInputDraft(input, RoostDrafts.draftKeys.setupSay);
+    setupAction(() => RoostAPI.setupSay(text), "send answer");
+  });
+
+  // ---- health -------------------------------------------------------------------------
+  function renderHealth(h) {
+    const ok = h && h.ok;
+    $("#healthsummary").textContent =
+      `${ok ? "all healthy" : "attention needed"} \u00b7 ${h && h.running ? "scheduler running" : "scheduler stopped"} \u00b7 mode ${(h && h.mode) || "?"}${h && h.paused_all ? " \u00b7 paused" : ""}`;
+    const birds = (h && h.birds) || [];
+    const known = {};
+    for (const kb of ((state.roost && state.roost.birds) || [])) known[kb.id] = kb;
+    $("#healthlist").innerHTML = birds.map((b) => {
+      const bid = b.bird_id || b.id || "";
+      const kb = known[bid] || {};
+      const healthy = b.healthy ? "ok" : "bad";
+      return `<div class="task">
+        <div class="taskhead"><span class="tasktitle">${esc(kb.name || bid)}</span><span class="pill ${healthy}">${b.healthy ? "ok" : esc(b.reason || "unwell")}</span><span class="pill">${esc(b.state || "")}</span></div>
+        <div class="taskmeta">${esc(bid)}${kb.model ? " \u00b7 " + esc(kb.model) : ""}${b.cooldown_until ? " \u00b7 cooldown until " + esc(String(b.cooldown_until).slice(0, 19)) : ""}</div>
+      </div>`;
+    }).join("") || `<div class="muted">no birds reported</div>`;
+  }
+
+  async function loadHealth() {
+    try {
+      renderHealth((await RoostAPI.health()) || {});
+    } catch (e) {
+      $("#healthsummary").textContent = e.message || "could not load health";
+      $("#healthlist").innerHTML = "";
+    }
+  }
+  $("#reloadhealth").addEventListener("click", () => { loadHealth(); });
+
+  // ---- bird notes ---------------------------------------------------------------------
+  async function loadBirdNotes(birdId) {
+    const card = $("#birdnotes-card");
+    card.hidden = false;
+    $("#birdnotes-title").textContent = `Notes \u00b7 ${birdId}`;
+    const el = $("#birdnotes");
+    el.innerHTML = `<div class="muted">loading\u2026</div>`;
+    try {
+      const data = await RoostAPI.birdNotes(birdId);
+      const notes = (data && data.notes) || [];
+      el.innerHTML = notes.map((n) => `<div class="note"><div class="taskmeta">${esc((n.ts || "").slice(0, 19))}${(n.tags || []).length ? " \u00b7 " + esc(n.tags.join(", ")) : ""}</div><div>${esc(n.text || "")}</div></div>`).join("")
+        || `<div class="muted">no notes</div>`;
+    } catch (e) {
+      el.innerHTML = `<div class="err">${esc(e.message || "could not load notes")}</div>`;
+    }
+  }
+  $("#birds").addEventListener("click", (ev) => {
+    const row = ev.target.closest(".bird");
+    if (row && row.dataset.bird) loadBirdNotes(row.dataset.bird);
+  });
+  $("#birdnotes-close").addEventListener("click", () => { $("#birdnotes-card").hidden = true; });
 
   // ---- settings -----------------------------------------------------------------------
   async function loadSettings() {

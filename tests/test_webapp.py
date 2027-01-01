@@ -27,7 +27,7 @@ def _roost():
 
 
 def test_webapp_files_exist_and_are_self_contained():
-    for name in ("index.html", "style.css", "api.js", "app.js"):
+    for name in ("index.html", "style.css", "api.js", "drafts.js", "app.js"):
         p = WEB / name
         assert p.is_file() and p.stat().st_size > 200, name
     html = (WEB / "index.html").read_text()
@@ -35,13 +35,17 @@ def test_webapp_files_exist_and_are_self_contained():
     # no CDN dependencies: the app must work on a LAN without internet
     assert "http://" not in html.replace("http://127.0.0.1", "") or "https://" not in html
     # absolute /app/... asset refs so /app (no trailing slash) resolves them correctly
-    for ref in ('href="/app/style.css"', 'src="/app/api.js"', 'src="/app/app.js"'):
+    for ref in ('href="/app/style.css"', 'src="/app/api.js"', 'src="/app/drafts.js"', 'src="/app/app.js"'):
         assert ref in html
+    # drafts.js loads before app.js (app.js calls RoostDrafts at startup)
+    assert html.index('src="/app/drafts.js"') < html.index('src="/app/app.js"')
     assert 'href="style.css"' not in html and 'src="api.js"' not in html
     # the views the app implements
     for vid in ("view-login", "view-room", "view-tasks", "view-workspaces", "view-shifts",
-                "view-ssh", "view-blog", "view-settings", "feed", "birdlist", "tasklist",
-                "projsel", "wslist", "shiftlist", "sshlist", "bloglist"):
+                "view-ssh", "view-blog", "view-setup", "view-health", "view-settings", "feed",
+                "birdlist", "tasklist", "projsel", "wslist", "shiftlist", "sshlist", "bloglist",
+                "setupstatus", "setupsummary", "setupreply", "healthsummary", "healthlist",
+                "birdnotes", "birdnotes-card", "ws-id", "ws-root", "ws-save", "wserr"):
         assert f'id="{vid}"' in html or vid in ("birdlist",)
     appjs = (WEB / "app.js").read_text()
     for token in ("RoostAPI.whoami", "RoostAPI.login", "RoostAPI.roost", "RoostAPI.messages",
@@ -49,12 +53,18 @@ def test_webapp_files_exist_and_are_self_contained():
                   "RoostAPI.addTask", "RoostAPI.stream", "RoostAPI.workspaces",
                   "RoostAPI.shifts", "RoostAPI.setShift", "RoostAPI.ssh",
                   "RoostAPI.sshApprove", "RoostAPI.sshDeny", "RoostAPI.blog",
-                  "RoostAPI.blogEntries", "RoostAPI.blogApprove"):
+                  "RoostAPI.blogEntries", "RoostAPI.blogApprove", "RoostAPI.setup",
+                  "RoostAPI.setupStart", "RoostAPI.setupSay", "RoostAPI.setupSave",
+                  "RoostAPI.setupCancel", "RoostAPI.health", "RoostAPI.birdNotes",
+                  "RoostAPI.addWorkspace", "RoostAPI.updateWorkspace",
+                  "RoostAPI.deleteWorkspace"):
         assert token in appjs, token
     apijs = (WEB / "api.js").read_text()
     for path in ("/api/whoami", "/api/login", "/api/roost", "/api/messages", "/api/projects",
                  "/api/tasks", "/api/stream", "/api/workspaces", "/api/shifts", "/api/ssh",
-                 "/api/blog", "/api/blog/entries"):
+                 "/api/blog", "/api/blog/entries", "/api/setup", "/api/setup/start",
+                 "/api/setup/say", "/api/setup/save", "/api/setup/cancel", "/api/health",
+                 "/api/birds/"):
         assert path in apijs, path
 
 
@@ -265,6 +275,20 @@ def test_webapp_js_wires_slice3_features():
     html = (WEB / "index.html").read_text()
     for el in ('id="channelsel"', 'id="pref-name"', 'id="pref-theme"', 'id="pref-channel"', 'id="saveprefs"'):
         assert el in html, el
+
+
+def test_health_view_reads_the_fields_the_api_actually_returns():
+    """The Health tab's per-bird card must read `bird_id` (the key HealthReport.to_dict()
+    emits), not `id`/`name`/`model` which /api/health does not carry — otherwise every
+    card rendered a blank title and blank id."""
+    from roost.health import HealthReport
+    keys = set(HealthReport(bird_id="x", state="idle", healthy=True, score=0.0).to_dict())
+    assert "bird_id" in keys and "id" not in keys and "name" not in keys
+    appjs = (WEB / "app.js").read_text()
+    start = appjs.index("function renderHealth(")
+    body = appjs[start:appjs.index("async function loadHealth", start)]
+    assert "b.bird_id" in body, "renderHealth must read bird_id from the /api/health payload"
+    assert "known[bid]" in body and "state.roost" in body, "name/model come from room_info birds"
 
 
 @pytest.mark.asyncio

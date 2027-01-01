@@ -451,6 +451,7 @@ class AgentRunner:
                 # tokens=0). Retry this turn once with the remaining budget instead of
                 # ending the activation empty-handed; if the retry also runs out, the
                 # whole budget is spent and the activation ends as a timeout.
+                res.capped_attempts += 1
                 retry_left = deadline - time.monotonic()
                 if retry_left > 1.0 and turn_idx < max_turns - 1:
                     res.retried_turns += 1
@@ -460,12 +461,14 @@ class AgentRunner:
                             self.router.turn(req, deadline=time.monotonic() + retry_left),
                             timeout=retry_left)
                     except TimeoutError:
+                        res.capped_attempts += 1
                         turn = None
                 else:
                     turn = None
                 if turn is None:
                     res.outcome = "timeout"
-                    await self._emit_activity("timeout", bird_id)
+                    await self._emit_activity("timeout", bird_id,
+                                              capped_attempts=res.capped_attempts)
                     break
             res.turns += 1
             res.usage.prompt_tokens += turn.usage.prompt_tokens
@@ -748,7 +751,8 @@ class AgentRunner:
             log.exception("usage accounting failed")
         await self._event("activation", bird_id, outcome=res.outcome, turns=res.turns,
                           tool_calls=res.tool_calls, tokens=res.usage.total(),
-                          duration_ms=res.duration_ms, score=round(score, 3))
+                          duration_ms=res.duration_ms, score=round(score, 3),
+                          capped_attempts=res.capped_attempts)
         # a discovery hint shown in this prompt is consumed (do not repeat it next time);
         # a hint the classifier adds *during* this activation stays pending for the next one
         if shown_hint:

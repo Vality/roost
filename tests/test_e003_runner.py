@@ -827,6 +827,39 @@ async def test_turn_timeout_seconds_is_configurable_beyond_the_180s_cap():
 
 
 @pytest.mark.asyncio
+async def test_capped_attempts_are_counted_when_the_activation_times_out():
+    """A provider that never answers inside the per-turn cap must leave a trace of
+    the capped calls: turns=0 + tokens=0 alone cannot tell "never asked" from
+    "asked twice and both cut off" (the 900 s timeout activations of 2026-12-29)."""
+
+    class NeverAnswers(FakeProvider):
+        async def turn(self, req):
+            self.calls.append(req)
+            await asyncio.sleep(5)
+            return ModelTurn(text="too late")
+
+    cfg = default_config()
+    cfg.store_path = ":memory:"
+    cfg.sandbox = SandboxConfig(profile="none", timeout_seconds=10)
+    cfg.classifier = ClassifierConfig(enabled=False)
+    cfg.run.default_interval_seconds = 3600
+    for b in cfg.birds:
+        b.nudge = {}
+    cfg.run.activation_seconds = 3.0
+    cfg.run.turn_timeout_seconds = 1.0
+    r = Roost(cfg, fake=NeverAnswers())
+    try:
+        res = await r.trigger_bird("wren", reason="nudge")
+    finally:
+        await r.stop()
+    assert res.outcome == "timeout", res.outcome
+    assert res.turns == 0
+    # first attempt capped by the turn cap (1.0 s), retry capped by the remaining
+    # budget (~2.0 s): two provider calls were cut off without a single token back
+    assert res.capped_attempts == 2
+
+
+@pytest.mark.asyncio
 async def test_first_turn_hitting_the_turn_cap_is_retried_with_the_activation_budget():
     """A cold long prompt on the local keeper can exceed the per-turn cap on turn 1
     (10:39 UTC: all three birds ended the activation with turns=0, tokens=0 at 600 s).

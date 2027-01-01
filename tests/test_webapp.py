@@ -366,3 +366,17 @@ def test_feed_timestamps_are_formatted_in_the_browser_local_timezone():
     assert 'id="tz-hint"' in html
     css = (WEB / "style.css").read_text()
     assert ".tz-hint" in css
+
+
+def test_composer_err_element_carries_the_composer_err_class():
+    """#210: style.css has a `.composer-err { padding: 0 16px; }` rule to align the error line
+    with the composer's 16px padding, but the element only carried class="err" — so the rule
+    matched nothing and the line sat flush against the edge. Every other err div is .err only;
+    the composer one needs both classes."""
+    html = (WEB / "index.html").read_text()
+    assert 'id="composer-err"' in html
+    line = next(l for l in html.splitlines() if 'id="composer-err"' in l)
+    classes = line.split('class="', 1)[1].split('"', 1)[0].split()
+    assert "err" in classes and "composer-err" in classes, line
+    css = (WEB / "style.css").read_text()
+    assert ".composer-err" in css

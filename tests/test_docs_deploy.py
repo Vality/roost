@@ -52,6 +52,9 @@ def test_docs_commands_match_implemented_commands():
     """Every !command documented in docs/user.md exists on the CommandHandler."""
     from roost.commands import CommandHandler
     doc = (ROOT / "docs" / "user.md").read_text()
+    # NB: this regex treats ANY `!word` in user.md as a documented command, so prose
+    # placeholders like "!command" fail the assert below. Write `!help` or a bare
+    # "chat command" instead (this bit #198: a891c39 had to reword user.md).
     cmds = set(re.findall(r"!([a-z_]+)", doc))
     for c in cmds:
         if c in ("help",):

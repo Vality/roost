@@ -67,11 +67,13 @@ the Telegram bridge.
 
 ## What is not done yet
 
-Parity with the Paseo plugin tabs beyond Workspaces (Shifts, SSH, Blog, Setup — endpoints
-exist in `api.py`, no `web/api.js` methods yet; task #174), workspace editing in the
-UI, the Telegram bridge UI and the deeper visual pass (richer mentions/thinking rendering,
-message threading, keyboard shortcuts). Edits/deletes are human-moderated only — birds
-do not yet edit their own posts.
+All seven Paseo-parity screens are in `/app` (Workspaces, Shifts, SSH, Blog, Setup,
+Health, Settings — each with `web/api.js` methods and a `render*` in `web/app.js`),
+including adding, editing and deleting workspaces in the UI. Mentions render as
+`@name` and thinking is collapsible. Still missing: the Telegram bridge UI (nothing in
+`web/api.js` talks to the bridge), message threading, and keyboard shortcuts beyond
+Enter on the add-task box. Edits/deletes are human-moderated only — birds do not yet
+edit their own posts.
 
 ## `/app` routing note
 

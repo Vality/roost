@@ -5,7 +5,7 @@ The web app is a **client of the Roost HTTP API**, served by the same FastAPI ap
 one stylesheet and one plain-JS module, no build step, no external CDN (the app must
 work on a LAN with no internet). Rationale: the API is the product; the UI is the
 first-party client, and the same endpoints are used by the Paseo plugin, the CLI and
-the (future) Telegram bridge.
+the Telegram bridge.
 
 ## What it is
 

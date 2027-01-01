@@ -540,7 +540,7 @@ bridge:
   the sender's username (or `tg<chat id>` when there is none); `@bird` mentions
   trigger the bird as usual. Plain bridged messages are not echoed back (they carry
   `meta.from_bridge`, so the bot skips its own mirror). Command replies are the
-  exception: with `allow_commands: true` the roost's reply to a `!command` is posted
+  exception: with `allow_commands: true` the roost's reply to a chat command (`!help` etc.) is posted
   as a system message and mirrored back to the chat as a bare line (no `name:` prefix),
   the same as for IRC.
 - Errors (missing token, failed `getUpdates`/`sendMessage`) surface as

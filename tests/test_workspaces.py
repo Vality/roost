@@ -270,8 +270,9 @@ async def test_workspace_cli_add_list_remove(tmp_path):
 
 def test_workspace_cli_error_paths_and_json_listing(tmp_path, capsys):
     """Pin the CLI error arms (#198): dup add, malformed --perm, ghost show/remove, list --json."""
-    from roost.cli import main as cli_main
     import yaml
+
+    from roost.cli import main as cli_main
     cfg_path = tmp_path / "roost.yaml"
     cfg_path.write_text("name: roost\nstore_path: ':memory:'\nchannels:\n  - id: general\n")
     root = tmp_path / "proj"

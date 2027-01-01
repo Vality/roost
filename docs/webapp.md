@@ -17,7 +17,8 @@ the Telegram bridge.
   key (no self-enrol), and a fresh/empty users table is gated by the key too.
   `GET /api/whoami` drives capability-gated controls.
 - **Room** — the live feed for a channel, oldest→newest, with the composer
-  (text, `@bird` mentions, `!commands`); a **channel switcher** (`GET /api/channels`)
+  (text, `@bird` mentions, `!commands`; both endpoints return `{reply}` and the composer
+  shows a refusal such as the anonymous-viewer 🔒 notice in the error line under the box); a **channel switcher** (`GET /api/channels`)
   re-scopes the feed and composer to the selected channel; birds roster with state,
   health and intent; pause / resume and per-bird trigger. Mentions of known birds are
   highlighted, and a bird's thinking block is shown collapsed behind a toggle.

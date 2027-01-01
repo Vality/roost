@@ -214,3 +214,21 @@ def test_paseo_tab_count_matches_source():
             listed = [t.strip() for t in m.group(1).split(" / ")]
             if set(listed) <= set(tabs) or set(listed) & set(tabs):
                 assert listed == tabs, f"{rel} tab list {listed} != source {tabs}"
+
+
+def test_tool_count_in_requirements_status_matches_default_tools():
+    """docs/requirements-status.md Row 18 quotes a literal tool count (36) that nothing pinned.
+
+    A tool added to `default_tools()` (or removed) left the row stale with the suite green;
+    this ties the quoted number to the registry so the prose cannot drift silently.
+    """
+    from roost.tools import default_tools
+
+    names = default_tools().names()
+    assert len(names) == len(set(names)), f"duplicate tool names in default_tools(): {names}"
+    row = next(line for line in (ROOT / "docs" / "requirements-status.md").read_text().splitlines()
+               if line.startswith("| 18 |"))
+    m = re.search(r"(\d+)\s+tools registered by `default_tools\(\)`", row)
+    assert m, f"Row 18 no longer quotes a tool count in the pinned wording: {row}"
+    assert int(m.group(1)) == len(names), \
+        f"Row 18 says {m.group(1)} tools, default_tools() registers {len(names)}"

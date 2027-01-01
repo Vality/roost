@@ -12,6 +12,7 @@ The assembled prompt has four ordered zones:
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -114,6 +115,39 @@ def format_message_line(m: Message, content: str, role_lookup: dict[str, str] | 
     tag = _author_meta(m, role_lookup)
     who = f"{m.author_name} {tag}" if tag else m.author_name
     return f"[{stamp}] {who}: {content}"
+
+
+_TASK_REF_RE = re.compile(r"(?<![\w&#])#(\d+)\b")
+
+
+def supersession_markers(messages: list[Message], tasks_by_id: dict[int, Any]) -> dict[int, str]:
+    """#184: map message id -> marker for verbatim lines whose `#N` task refs went stale.
+
+    A feed line like "#154 is Wren's" is a record of a past moment; if the task it
+    names has since changed status/assignee, append the *current* board state so the
+    bird reading the line is not misled by it. Only the verbatim zone gets markers
+    (compressed buckets are gists where a suffix would be noise). Returns {} when
+    nothing is stale, so callers pay zero bytes on the common path.
+    """
+    out: dict[int, str] = {}
+    for m in messages:
+        refs = {int(n) for n in _TASK_REF_RE.findall(m.text or "")}
+        if not refs:
+            continue
+        bits: list[str] = []
+        for tid in sorted(refs):
+            t = tasks_by_id.get(tid)
+            if t is None or not t.updated_at or not m.ts:
+                continue
+            try:
+                if parse_ts(t.updated_at) <= parse_ts(m.ts):
+                    continue  # the line predates no change: it is still current
+            except Exception:
+                continue
+            bits.append(f"#{tid} now: {t.status}, assignee {t.assignee or 'none'}")
+        if bits:
+            out[m.id] = "[" + "; ".join(bits) + "]"
+    return out
 
 
 def compress_messages(messages: list[Message], level: str, max_chars: int = 1200,
@@ -331,11 +365,21 @@ class ContextBuilder:
             kept.append(m)
             used += cost
         kept.reverse()
+        # #184: annotate verbatim lines whose `#N` task refs are now stale (volatile suffix;
+        # only emitted when a referenced task changed after the line was written).
+        markers: dict[int, str] = {}
+        try:
+            markers = supersession_markers(kept, {t.id: t for t in self.store.list_tasks()})
+        except Exception:
+            markers = {}
         for m in kept:
             content = " ".join(m.text.split())
             if len(content) > 800:
                 content = content[:797] + "…"
-            verbatim_lines.append(format_message_line(m, content, role_lookup))
+            line = format_message_line(m, content, role_lookup)
+            if m.id in markers:
+                line += " " + markers[m.id]
+            verbatim_lines.append(line)
         verbatim_text = "\n".join(verbatim_lines)
         remaining = max(0, max_tokens - used)
 

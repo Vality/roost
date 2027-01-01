@@ -289,3 +289,33 @@ def test_compressed_bucket_text_is_stable_between_activations_in_the_same_epoch(
     # and bucket_of still classifies by age as before
     assert bucket_of(timedelta(minutes=30)) == "short"
     assert bucket_of(timedelta(days=30)) == "ancient"
+
+
+# --- #184: supersession markers on verbatim lines about changed tasks -------------------
+
+
+def test_verbatim_line_gets_now_marker_when_its_task_changed_after_it_was_written():
+    from roost.context import supersession_markers
+
+    s, cfg = _room()
+    now = datetime(2026, 12, 31, 1, 30, tzinfo=UTC)
+    t = s.add_task(Task(title="legacy sandbox", status="in_progress", assignee="wren",
+                        created_at="2026-12-31T01:00:00Z", updated_at="2026-12-31T01:00:00Z"))
+    s.add_message(Message(ts="2026-12-31T01:05:00Z", channel="general", author_type="bird",
+                          author_id="wren", author_name="Wren",
+                          text=f"#{t.id} is mine, I'm on it"))
+    # the board moves on after the line was written
+    s.update_task(t.id, status="done", assignee=None)
+    s._exec("UPDATE tasks SET updated_at=? WHERE id=?", ("2026-12-31T01:20:00Z", t.id))
+    cb = ContextBuilder(s, cfg)
+    ctx = cb.build("wren", "nudge", now=now)
+    bundle = ctx.messages[0].text()
+    line = [ln for ln in bundle.splitlines() if f"#{t.id} is mine" in ln][0]
+    assert line.endswith(f"[#{t.id} now: done, assignee none]")
+
+    # a line written AFTER the last change is still current -> no marker (zero bytes on the common path)
+    msgs = [Message(id=1, ts="2026-12-31T01:25:00Z", text=f"#{t.id} is done")]
+    assert supersession_markers(msgs, {t.id: s.get_task(t.id)}) == {}
+    # and a line with no task ref is never touched
+    assert supersession_markers([Message(id=2, ts="2026-12-31T01:25:00Z", text="no ref")],
+                                {t.id: s.get_task(t.id)}) == {}

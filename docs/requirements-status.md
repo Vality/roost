@@ -188,24 +188,41 @@ done / 4 partial / 1 missing; v0.3.0 closed the hardening partials, v0.4.0 sandb
   10; v0.9.0 adds `tests/test_sprint7_dead_config.py` 7). `ruff` clean; plugin
   `tsc --noEmit` clean.
 
-## Gaps ranked (what a next sprint would take)
+## Gaps ranked — as of v0.2.0, all closed by v0.9.0
 
-1. **Security hardening of auth** — throttling/lockout, session TTL, bootstrap lock,
-   ACP `osUser` spoofing review (details in the security scan).
-2. **Wire or remove dead config** — `gate_tools`, `Tool.gated`, `recent_pct`,
-   `short_chunk`, `medium_chunk`, `history_verbatim_messages`; fix the `gate_tools` docs.
-3. **Gate `mcp_call`** through the classifier (or an explicit trusted-server allowlist).
-4. **Per-tool permissions** — honour `permissions` per `Tool.category` (`read`, `write`,
-   `shell`, `net`, `ssh`, `comm`) centrally in `ToolRegistry.execute`.
-5. **Sandbox `user` + `desktop` profiles** so the brief's "own account / virtual desktop"
-   option exists behind a config key.
-6. **Install/enable the systemd unit** (or make it a documented one-step install) and
-   add a `doctor` check.
+This list was the v0.2.0 "what a next sprint would take" ranking. Every item has since
+been closed; the closing version and the code that does the work are noted so the list
+stays a trace rather than a to-do.
+
+1. ~~**Security hardening of auth**~~ — closed v0.3.0: login throttling/lockout
+   (`auth.max_login_attempts`, `auth.lockout_seconds`; `auth.py` `lockout_remaining`),
+   session TTL and a bounded session map (`auth.session_ttl_seconds`, `auth.max_sessions`;
+   `core.py` `_session_ttl` / `_max_sessions`), bootstrap secret
+   (`auth.bootstrap_secret_env` / `ROOST_BOOTSTRAP_SECRET`), ACP `osUser` only trusted
+   when the peer uid is verified (`acp_agent.py` `peer_uid_verified`). Details in the
+   security scan below.
+2. ~~**Wire or remove dead config**~~ — closed v0.3.0: `gate_tools` is wired
+   (`tools.py` `is_gated`, the central gate in `ToolRegistry.execute`), `Tool.gated` was
+   removed, `budget.recent_pct` is honoured, and `short_chunk` / `medium_chunk` /
+   `history_verbatim_messages` were removed (see the Context builder note above).
+3. ~~**Gate `mcp_call`** through the classifier~~ — closed v0.3.0: the default
+   `classifier.gate_tools` includes `mcp_call`; pinned by
+   `tests/test_hardening.py::test_gate_tools_config_controls_the_classifier_gate`.
+4. ~~**Per-tool permissions**~~ — closed v0.3.0: `permissions` is honoured per
+   `Tool.category` centrally in `ToolRegistry.execute` (`tools.py` `permission_allows`),
+   plus the legacy `shell`/`write` keys.
+5. ~~**Sandbox `user` + `desktop` profiles**~~ — closed v0.4.0: `sandbox.profile` is
+   `none|bwrap|nspawn|host|user|desktop`; `user` runs as a dedicated OS account (per-bird
+   `os_user`), `desktop` wraps Xvfb/x11vnc (`sandbox.py`).
+6. ~~**Install/enable the systemd unit**~~ — closed v0.4.0: `roost install-service`
+   writes the user unit (`cli.py` `cmd_install_service`) and `roost doctor` reports
+   `service.installed` / `sandbox_effective_profile`; the unit is installed on this box.
 7. ~~**Paseo plugin round-2 panels**~~ — done in v0.5.0 (plus CLI QOL, status page,
    error envelope, OpenAPI, blog preview).
-8. **SSH approval clarity** — state host-wide window in the prompt (done v0.3.0);
-   optionally require a fresh request outside a window.
-9. **Test gaps** — full store upgrade/migration from a 0.1.x dump (Sprint 6).
+8. ~~**SSH approval clarity**~~ — closed v0.3.0: the approval prompt states the
+   host-wide window; requiring a fresh request outside a window is still optional.
+9. ~~**Test gaps**~~ — closed v0.8.0: store upgrade/migration from a 0.1.x dump is
+   covered in `tests/test_sprint6_persistence.py`.
 10. ~~**Chat-client bridge** and the reuse decision note~~ — the reuse note is
     `docs/reuse-decision.md` and the IRC bridge is `src/roost/bridge.py` (v0.7.0).
 
@@ -230,16 +247,9 @@ A read-only audit of the auth surface found two **Critical**, three **High**, fo
 
 ## Recommendation
 
-`v0.2.0` is a fair tag for the feature set as delivered — round 2 is complete, round 1
-is complete for the core product, and all tests are green. **Do not call it a release
-worth showing off until the security Critical/High items (C1, C2, H1, H2, H3) are fixed**;
-they are small, local changes. A short hardening sprint covering:
-
-1. the Security Critical/High items + L10 + L6 (containment),
-2. wire or remove the dead config (`gate_tools`, `Tool.gated`, budget knobs),
-3. gate `mcp_call` through the classifier,
-4. per-tool permissions in `ToolRegistry.execute`,
-
-then tag `v0.2.1` (or `v0.3.0`). Items 5–6 from the gap list (sandbox `user`/`desktop`,
-systemd install) can follow. The stretch chat bridge is a separate decision — it is the
-only missing item and was declared out of scope in the BRD.
+Written at v0.2.0, this recommendation has been carried out: the hardening sprint
+landed as v0.3.0 (security Critical/High items + L10 + L6, the dead-config sweep,
+`mcp_call` gating, per-tool permissions), v0.4.0 followed with sandbox `user`/`desktop`
+and the systemd unit, and the stretch IRC chat bridge shipped in v0.7.0. As of v0.9.0
+every traced requirement is DONE; what remains before 1.0 is the final text/quality
+pass described in `docs/0.9.0-notes.md`.

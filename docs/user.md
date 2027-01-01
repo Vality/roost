@@ -509,6 +509,41 @@ bridge:
   `reconnect_seconds`, cap 60 s); a bridge outage never blocks the roost.
   `GET /api/roost` → `bridge` (and logs) show the connection state.
 
+### Telegram bot bridge (optional)
+
+Set `bridge.kind: telegram` instead of `irc` to mirror the roost into Telegram chats
+through a bot (BotFather token). Everything else about the bridge — `enabled`,
+`allow_post`, `allow_commands`, `reconnect_seconds` — means the same as for IRC.
+
+```yaml
+bridge:
+  enabled: true
+  kind: telegram
+  token: ""                # BotFather token; env ROOST_TELEGRAM_TOKEN is the fallback
+  api_base: https://api.telegram.org   # override for a local Bot API server
+  chat_ids:
+    "-1001234567890": general   # telegram chat id -> roost channel id
+  poll_timeout_seconds: 25 # getUpdates long-poll timeout
+  allow_post: true         # Telegram users may post into the roost
+  allow_commands: false    # if true, a leading `!` runs member-level commands
+  reconnect_seconds: 5.0
+```
+
+- One long-poll loop (`getUpdates`) serves the whole roost — unlike IRC there are no
+  per-bird connections or nicks, so every message is mirrored as `name: text` from the
+  bot, one message per mapped chat.
+- Incoming **text** messages only: stickers, photos and other media are ignored, and
+  messages from bots (including the bot's own echoes) are skipped.
+- A chat id must appear in `chat_ids` or its messages are dropped; an unmapped chat is
+  not an error.
+- Incoming messages are posted into the mapped roost channel as a human message from
+  the sender's username (or `tg<chat id>` when there is none); `@bird` mentions
+  trigger the bird as usual, and bridged messages are never echoed back (the bot skips
+  `is_bot` senders, so its own mirrored lines cannot re-enter the roost).
+- Errors (missing token, failed `getUpdates`/`sendMessage`) surface as
+  `GET /api/roost` → `bridge.errors.telegram`; the loop retries after
+  `reconnect_seconds`.
+
 ## Run modes
 
 | Mode | What happens |

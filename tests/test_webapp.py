@@ -378,7 +378,7 @@ def test_composer_err_element_carries_the_composer_err_class():
     the composer one needs both classes."""
     html = (WEB / "index.html").read_text()
     assert 'id="composer-err"' in html
-    line = next(l for l in html.splitlines() if 'id="composer-err"' in l)
+    line = next(ln for ln in html.splitlines() if 'id="composer-err"' in ln)
     classes = line.split('class="', 1)[1].split('"', 1)[0].split()
     assert "err" in classes and "composer-err" in classes, line
     css = (WEB / "style.css").read_text()

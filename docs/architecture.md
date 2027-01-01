@@ -263,6 +263,17 @@ directly callable for tests/CLI:
   allowed with `bridge.allow_commands`. Each connection is supervised and
   reconnects with exponential backoff (base `reconnect_seconds`, cap 60 s).
   `Roost.start()` starts the bridge; `Roost.stop()` stops it first.
+  With `bridge.kind: telegram` the same `RoostBridge` runs a single bot
+  connection instead of per-bird IRC connections: one `getUpdates` long-poll
+  loop task (`_telegram_loop`, timeout `poll_timeout_seconds`) serves the whole
+  roost, so there are no nicks — outgoing events are sent as `name: text` from
+  the bot to each chat in `bridge.chat_ids` (Telegram chat id → roost channel),
+  and incoming updates are accepted for mapped chats only, text messages only
+  (bots and the bot's own echoes are skipped), posted as a human message from
+  the sender's username (or `tg<chat id>`) with `meta={"from_bridge": True}`
+  and `@mentions` triggering birds as usual. Failures (missing token, failed
+  `getUpdates`/`sendMessage`) land in `bridge.errors.telegram`, and the loop
+  retries after `reconnect_seconds`.
 
 ## Safety
 

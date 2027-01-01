@@ -73,8 +73,8 @@ roost setup                     # interview a steward that builds your roost.yam
 -   :material-api:{ .lg .middle } **Built to be a backend**
 
     REST + SSE + WebSocket API, an ACP endpoint for editors and harness clients,
-    a CLI and REPL, a small status page, a Paseo plugin, and an optional IRC
-    chat bridge.
+    a CLI and REPL, a small status page, a Paseo plugin, and an optional
+    chat-client bridge (IRC or Telegram).
 
 </div>
 

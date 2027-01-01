@@ -786,9 +786,10 @@ Room and workspace are independent: the project's `workspace` wins for cwd and t
 scope, the `room` only decides where messages land. Set the room with
 `POST /api/projects` / `PATCH /api/projects/{id}` (`"room": "<channel id>"`);
 `"room": ""` clears it, and an unknown channel id is ignored (null on create, the
-old room kept on update). Only activations that carry a `task_id` (a scheduler nudge
-for a bird's in-progress task) are routed this way; a mention activation has no
-task id yet and stays in the bird's home channel.
+old room kept on update). Only activations that carry a `task_id` are routed this
+way — a scheduler nudge, a room mention, a `say` mention and a bridged command all
+carry the bird's in-progress task (`working_task_id`), so they land in the project's
+room; a bird with no in-progress task has no task id and stays in its home channel.
 
 ## Destructive-action classifier
 

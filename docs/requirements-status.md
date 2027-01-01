@@ -43,7 +43,7 @@ done / 4 partial / 1 missing; v0.3.0 closed the hardening partials, v0.4.0 sandb
 | 15 | See all agents + info + health + what they're doing | DONE | `core.bird_info` (role/model/thinking/state/intent/health); status page; `!status` |
 | 16 | Human messages → feed → fed to every model at each trigger | DONE | `core.post_message`; `context.local_context` in every build |
 | 17 | @mention triggers immediately, regardless of activation status | DONE | `core._resolve_mentions`; `runner.py` force bypasses pause; `test_e003_runner.py:584` |
-| 18 | Tools; multi-modality / omni if supported | DONE | 40 tools in `tools.py`; multimodal per #2 |
+| 18 | Tools; multi-modality / omni if supported | DONE | 36 tools registered by `default_tools()` in `tools.py`; multimodal per #2 |
 | 19 | Agents reminded to message each other | DONE | preamble + `say(to=…)`; anti-ping-pong guard `core._mention_guard` |
 | 20 | Rolling context; summary of last N hours; ad-hoc older log request | DONE | `summaries.py` hour/day/week/month/year; `summary` + `search_log` tools |
 | 21 | History saved long; rotate at configurable size | DONE | `RetentionConfig.max_log_bytes` (4 GiB default) + `retention_days`; `core.maintenance` |
@@ -58,7 +58,7 @@ done / 4 partial / 1 missing; v0.3.0 closed the hardening partials, v0.4.0 sandb
 | 30 | Summary of last hour/day/week/month/year each activation + ask-more | DONE | `context.summaries_zone` (exact five buckets); `summary`/`search_log` |
 | 31 | Backend server with a systemd service | DONE (v0.4.0) | `roost install-service` writes/enables the `systemd --user` unit (`~/.config/systemd/user/roost.service`); `roost doctor` reports `service.installed`; installed, enabled and running on this box against `~/.config/roost/roost.yaml` (paused while not under test) |
 | 32 | Live testing via LiteLLM DeepSeek-Flash | DONE | 12 live tests including autonomous room, classifier, shifts, ssh, blog, setup; transcript in `docs/live-validation.md` |
-| 33 | Rich automated tests | DONE | 178 non-live tests in 13 files + 12 live |
+| 33 | Rich automated tests | DONE | 514 non-live tests in 32 files + 12 live (`pytest --collect-only`: 526 items in 33 files) |
 | 34 | Agents encouraged to message each other, opinions, notes | DONE | `DEFAULT_PREAMBLE`; degeneracy detector + cooldown |
 | 35 | Never destructive; never silently drop objective | DONE | fail-closed classifier on shell/write/bgtask/ssh; preamble commitment |
 | 36 | Prefix-cache-friendly prompt | DONE | `context.py` static zone first; cache-reporting verified live |
@@ -87,9 +87,9 @@ done / 4 partial / 1 missing; v0.3.0 closed the hardening partials, v0.4.0 sandb
 | R2c | Vote triggered by command or critical mass via tool | DONE | `shift_vote` tool opens/closes at `vote_critical_mass`; `!shift vote` |
 | R2d | Election: every agent on its own model, long span, sequential loading | DONE | `run_election` sequential; `election_plan` groups by shift; scheduler auto-starts at block end; `election_span_seconds` deadline |
 | R2e | Scheduled time-of-day windows (bonus) | DONE | `start_hour` + `utc_offset_hours`; `test_shifts.py:336,372,390` |
-| R3 | Interactive one-off interview agent building a config | DONE | `setup.py` `StewardSession`; `roost setup`; `!setup`; `/api/setup`; validates + repair loop; 14 setup tests |
+| R3 | Interactive one-off interview agent building a config | DONE | `setup.py` `StewardSession`; `roost setup`; `!setup`; `/api/setup`; validates + repair loop; 21 setup tests |
 | R3a | Manual files also work | DONE | `roost init`; `load_config`; save takes `.bak.<ts>` backup |
-| R4 | Classifier checks attempts + occasional tool hint next prompt | DONE | `Classification.hint` stored per bird; shown once on the next activation; 6 tests + live |
+| R4 | Classifier checks attempts + occasional tool hint next prompt | DONE | `Classification.hint` stored per bird; shown once on the next activation; 28 tests + live |
 | R5 | SSH key borrowing via tool, timeout, async delivery | DONE | `ssh.py` 0600 temp copy, `ssh -i`, detached background task, timeout; `ssh_run`; output via `bgtask_list` |
 | R5a | User approval one-off or for a time period | DONE | `approve(seconds=0)` one-off; `>0` host window; `!ssh approve <id> [15m]`; `/api/ssh/*` |
 | R6 | Identify user by Unix user connecting to ACP server | DONE | unix socket `SO_PEERCRED` → `pwd.getpwuid`; `roost acp --socket`; `test_auth.py:281` |

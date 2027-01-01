@@ -305,6 +305,7 @@ class ActivationResult:
     turns: int = 0
     tool_calls: int = 0
     retried_turns: int = 0  # turns whose first attempt hit the per-turn cap and were retried
+    capped_attempts: int = 0  # provider calls that were cut off by the per-turn cap
     usage: Usage = field(default_factory=Usage)
     outcome: str = "done"  # done | yielded | timeout | error | cooldown | paused | skipped
     error: str | None = None

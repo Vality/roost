@@ -58,7 +58,7 @@ memory-decay and tiered-compression designs.
 
 ## What a future fork/adapter could reuse
 
-- **Paseo**: `paseo-plugin/` is already the client integration path (10 RPCs,
+- **Paseo**: `paseo-plugin/` is already the client integration path (11 RPCs,
   tabbed workspace panel).
 - **ACP clients (editors, harnesses)**: `roost acp` (stdio or unix socket) is the
   adapter surface for an existing harness to drive Roost as an agent.

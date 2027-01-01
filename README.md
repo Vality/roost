@@ -27,7 +27,7 @@ Roost is primarily a **backend**:
 - **HTTP API** (REST + SSE + WebSocket + a small status page)
 - **ACP** endpoint over stdio (`roost acp`) for editors and harness clients
 - a **CLI** (`roost ...`) and a terminal REPL
-- a **Paseo plugin** (`paseo-plugin/`) that talks to the HTTP API (10 RPCs, six tabs)
+- a **Paseo plugin** (`paseo-plugin/`) that talks to the HTTP API (11 RPCs, seven tabs)
 - an optional **IRC chat bridge** (`bridge:` config) so the birds can join a literal chatroom
 
 It backs onto any **OpenAI-compatible** (`/v1/chat/completions`) or **Anthropic

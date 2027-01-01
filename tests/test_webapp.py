@@ -277,6 +277,19 @@ def test_webapp_js_wires_slice3_features():
         assert el in html, el
 
 
+def test_composer_surfaces_the_api_reply_on_refusal():
+    """Both /api/command and /api/messages return {reply}; the composer must keep the
+    reply instead of discarding it, and show a 🔒 refusal (anonymous viewer is read-only)
+    in #composer-err — otherwise clicking send looks like a silent no-op."""
+    appjs = (WEB / "app.js").read_text()
+    i = appjs.index('$("#composer").addEventListener("submit"')
+    body = appjs[i:appjs.index("\n  });", i)]
+    assert "const out = text.startsWith(\"!\")" in body
+    assert "out.reply" in body
+    assert "$(\"#composer-err\").textContent = reply" in body
+    assert "🔒" in body
+
+
 def test_health_view_reads_the_fields_the_api_actually_returns():
     """The Health tab's per-bird card must read `bird_id` (the key HealthReport.to_dict()
     emits), not `id`/`name`/`model` which /api/health does not carry — otherwise every

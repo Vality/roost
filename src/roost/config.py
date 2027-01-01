@@ -430,7 +430,7 @@ class BridgeConfig(BaseModel):
     """Chat-client bridge: mirror the roost into an IRC channel (stretch goal)."""
 
     enabled: bool = False
-    kind: str = "irc"  # irc (the only kind for now)
+    kind: str = "irc"  # irc | telegram
     host: str = "127.0.0.1"
     port: int = 6667
     tls: bool = False
@@ -443,6 +443,11 @@ class BridgeConfig(BaseModel):
     allow_commands: bool = False  # if true, a leading `!` from IRC runs member-level roost commands
     max_line_chars: int = 400  # long messages are split into multiple PRIVMSGs
     reconnect_seconds: float = 5.0  # reconnect backoff base (doubles, capped at 60)
+    # --- telegram kind (kind: telegram) ---
+    token: str = ""  # BotFather token; env ROOST_TELEGRAM_TOKEN is read as a fallback
+    api_base: str = "https://api.telegram.org"  # override for a local Bot API server / tests
+    chat_ids: dict[str, str] = Field(default_factory=dict)  # telegram chat id -> roost channel id
+    poll_timeout_seconds: int = 25  # getUpdates long-poll timeout
 
 
 class SetupConfig(BaseModel):

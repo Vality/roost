@@ -225,11 +225,14 @@ class IrcConnection:
 
 
 class RoostBridge:
-    """Mirrors a Roost into an IRC channel. Constructible synchronously; start() does I/O."""
+    """Mirrors a Roost into a chat client (IRC or Telegram). Synchronous to construct; start() does I/O."""
 
-    def __init__(self, roost: Any, cfg: BridgeConfig):
+    def __init__(self, roost: Any, cfg: BridgeConfig, *, http_client: Any = None):
         self.roost = roost
         self.cfg = cfg
+        self._http_client = http_client  # httpx.AsyncClient override (tests inject a MockTransport)
+        self._tg_client: Any = None
+        self._tg_offset = 0
         self._tasks: list[asyncio.Task] = []
         self._conns: dict[str, IrcConnection] = {}  # nick -> connection (birds + relay)
         self._errors: dict[str, str] = {}
@@ -261,6 +264,12 @@ class RoostBridge:
         relay = (self.cfg.relay_nick or "").strip()
         used = {n.lower() for n in nicks.values()}
         self._relay_nick = relay if relay and relay.lower() not in used else ""
+        # telegram: roost channel id -> telegram chat id (first chat that maps to it)
+        tg_rev: dict[str, str] = {}
+        for chat_id, roost_chan in (self.cfg.chat_ids or {}).items():
+            if roost_chan and roost_chan not in tg_rev:
+                tg_rev[roost_chan] = str(chat_id)
+        self._roost_to_chat = tg_rev
 
     def _irc_to_roost(self, irc_chan: str) -> str | None:
         ch = (self.cfg.channels or {}).get(irc_chan)
@@ -285,13 +294,16 @@ class RoostBridge:
         """Start the bridge connections in the background. No-op when disabled."""
         if self._started:
             return
-        if not self.cfg.enabled or self.cfg.kind != "irc":
+        if not self.cfg.enabled or self.cfg.kind not in ("irc", "telegram"):
             return
         self._refresh_maps()
         self._stop_event = asyncio.Event()
         self._errors.clear()
         self._conns = {}
         self._tasks = []
+        if self.cfg.kind == "telegram":
+            await self._start_telegram()
+            return
         self._inbound_nick = self._relay_nick or next(iter(self._bird_nicks.values()), None)
         channels = list((self.cfg.channels or {}).keys())
 
@@ -342,6 +354,13 @@ class RoostBridge:
             await asyncio.gather(*tasks, return_exceptions=True)
         for conn in list(self._conns.values()):
             await conn.close()
+        tg = self._tg_client
+        self._tg_client = None
+        if tg is not None and self._http_client is None:
+            try:
+                await tg.aclose()
+            except Exception:
+                pass
 
     async def _supervise(self, nick: str, conn: IrcConnection) -> None:
         """Keep one connection alive: reconnect with exponential backoff until stopped."""
@@ -382,6 +401,9 @@ class RoostBridge:
         text = msg.get("text") or ""
         if not text.strip():
             return
+        if self.cfg.kind == "telegram":
+            await self._on_event_telegram(msg, text)
+            return
         irc_chan = self._roost_to_irc.get(msg.get("channel") or "")
         if not irc_chan:
             return
@@ -421,11 +443,11 @@ class RoostBridge:
                            allow_commands=bool(self.cfg.allow_commands))
 
     async def _inject(self, nick: str, roost_channel: str, text: str, *,
-                      allow_commands: bool) -> None:
+                      allow_commands: bool, source: str = "irc") -> None:
         roost = self.roost
         if allow_commands and text.startswith("!"):
             from .auth import Identity
-            ident = Identity(user_id=f"irc:{nick}", name=nick, role="member", source="bridge",
+            ident = Identity(user_id=f"{source}:{nick}", name=nick, role="member", source="bridge",
                              authenticated=True)
             await roost.post_message(text, author=nick, channel=roost_channel,
                                      author_type="human", identity=ident)
@@ -435,7 +457,7 @@ class RoostBridge:
         msg = roost.store.add_message(Message(
             channel=roost_channel, author_type="human", author_id=nick, author_name=nick,
             text=text, mentions=mentions, trigger="human",
-            meta={"from_bridge": True, "irc_nick": nick}))
+            meta={"from_bridge": True, f"{source}_nick": nick}))
         from .core import _msg_dict
         await roost._emit_event("message", None, message=_msg_dict(msg))
         await self._trigger_mentions(mentions, text, nick)
@@ -463,6 +485,119 @@ class RoostBridge:
             roost._bg_tasks.add(task)
             task.add_done_callback(roost._bg_tasks.discard)
 
+    # --- telegram ---------------------------------------------------------------------
+
+    def _telegram_token(self) -> str:
+        tok = (self.cfg.token or "").strip()
+        if not tok:
+            import os
+            tok = (os.environ.get("ROOST_TELEGRAM_TOKEN") or "").strip()
+        return tok
+
+    async def _start_telegram(self) -> None:
+        """Start the long-poll loop (one task). No per-bird connections exist for Telegram."""
+        import httpx
+
+        token = self._telegram_token()
+        if not token:
+            self._errors["telegram"] = "no token (set bridge.token or ROOST_TELEGRAM_TOKEN)"
+            return
+        base = (self.cfg.api_base or "https://api.telegram.org").rstrip("/")
+        self._tg_client = self._http_client or httpx.AsyncClient(
+            base_url=f"{base}/bot{token}", timeout=httpx.Timeout(40.0, connect=10.0))
+        self._started = True
+        self.roost.subscribe(self._on_event)
+        self._tasks.append(asyncio.create_task(self._telegram_loop(), name="roost-telegram"))
+
+    async def _telegram_call(self, method: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """POST /<method> to the Bot API; returns the decoded body (raises on HTTP error)."""
+        client = self._tg_client
+        if client is None:
+            raise RuntimeError("telegram client not started")
+        resp = await client.post(f"/{method}", json=payload)
+        resp.raise_for_status()
+        return resp.json()
+
+    async def _telegram_loop(self) -> None:
+        """Long-poll getUpdates forever (until the task is cancelled / stop_event set)."""
+        stop_ev = self._stop_event
+        raw_timeout = getattr(self.cfg, "poll_timeout_seconds", 25)
+        timeout = max(0, int(25 if raw_timeout is None else raw_timeout))
+        while stop_ev is not None and not stop_ev.is_set():
+            try:
+                body = await self._telegram_call("getUpdates", {
+                    "offset": self._tg_offset, "timeout": timeout,
+                    "allowed_updates": ["message"]})
+                if not body.get("ok", False):
+                    self._errors["telegram"] = str(body.get("description") or "getUpdates failed")
+                else:
+                    self._errors.pop("telegram", None)
+                    updates = body.get("result") or []
+                    for upd in updates:
+                        uid = int(upd.get("update_id") or 0)
+                        if uid >= self._tg_offset:
+                            self._tg_offset = uid + 1
+                        await self._handle_tg_update(upd)
+                    if not updates:
+                        # An empty poll with timeout=0 (or an instantly-answering API /
+                        # mock transport) can loop without ever hitting a real suspension
+                        # point, starving every other task on the event loop. Yield first,
+                        # then pause briefly so an instant-answering server is not hammered
+                        # (2640 polls/0.2s measured without the pause).
+                        await asyncio.sleep(0)
+                        if timeout == 0:
+                            await asyncio.sleep(0.05)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                self._errors["telegram"] = f"{type(exc).__name__}: {exc}"
+                if stop_ev is None or stop_ev.is_set():
+                    break
+                try:
+                    await asyncio.wait_for(stop_ev.wait(), timeout=max(0.01, float(self.cfg.reconnect_seconds or 5.0)))
+                    break
+                except TimeoutError:
+                    continue
+
+    async def _handle_tg_update(self, upd: dict[str, Any]) -> None:
+        """One Telegram update -> a roost message (if the chat is mapped and posting allowed)."""
+        if not self._started or not self.cfg.allow_post:
+            return
+        msg = upd.get("message") or {}
+        chat = msg.get("chat") or {}
+        chat_id = str(chat.get("id") or "")
+        roost_channel = (self.cfg.chat_ids or {}).get(chat_id)
+        if not roost_channel:
+            return
+        sender = msg.get("from") or {}
+        text = (msg.get("text") or "").strip()
+        if not text:
+            return  # stickers/photos/etc. are ignored
+        if sender.get("is_bot"):
+            return  # never react to bots (including our own echoes)
+        nick = (sender.get("username") or f"tg{chat_id}")[:64]
+        await self._inject(nick, roost_channel, text,
+                           allow_commands=bool(self.cfg.allow_commands), source="telegram")
+
+    async def _on_event_telegram(self, msg: dict[str, Any], text: str) -> None:
+        """Outgoing: mirror a roost message into its Telegram chat (one message per chat)."""
+        chat_id = self._roost_to_chat.get(msg.get("channel") or "")
+        if not chat_id or self._tg_client is None:
+            return
+        author_type = msg.get("author_type")
+        if author_type == "bird":
+            name = msg.get("author_name") or msg.get("author_id") or "bird"
+            line = f"{name}: {text}"
+        elif author_type == "human":
+            name = msg.get("author_name") or msg.get("author_id") or "human"
+            line = f"{name}: {text}"
+        else:
+            line = text
+        try:
+            await self._telegram_call("sendMessage", {"chat_id": chat_id, "text": line})
+        except Exception as exc:
+            self._errors["telegram"] = f"sendMessage: {type(exc).__name__}: {exc}"
+
     # --- status -----------------------------------------------------------------------
 
     def status(self) -> dict[str, Any]:
@@ -476,4 +611,5 @@ class RoostBridge:
             "connected": {nick: bool(conn.connected) for nick, conn in self._conns.items()},
             "errors": dict(self._errors),
             "started": bool(self._started),
+            "chat_ids": dict(self.cfg.chat_ids or {}),
         }

@@ -19,7 +19,7 @@ straight to the part you need.
 | [SSH key borrowing](user.md#ssh-key-borrowing) | `ssh_run`, approvals one-off or window, async delivery |
 | [Blog](user.md#blog) | periodic posts, drafts, review + annotation, static-site export |
 | [Team builder (setup steward)](user.md#team-builder-setup-steward) | `roost setup` / `!setup`, validation, repair loop |
-| [IRC chat-client bridge](user.md#irc-chat-client-bridge-optional-stretch) | the optional IRC mirror of the roost |
+| [Chat-client bridge](user.md#irc-chat-client-bridge-optional-stretch) | the optional mirror of the roost into IRC or a Telegram bot (see [Telegram bot bridge](user.md#telegram-bot-bridge-optional)) |
 | [Run modes](user.md#run-modes) | `timer` · `fast` · `alternating` · `time_blocked` · `concurrent` |
 | [Activation budget and background tasks](user.md#activation-budget-and-background-tasks) | time budget, `[TIME NOTICE]`, `bgtask_*` |
 | [Tools](user.md#tools) | the built-in tool table, web access, MCP, Agent-Skills |

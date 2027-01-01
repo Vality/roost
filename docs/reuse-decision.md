@@ -62,7 +62,8 @@ memory-decay and tiered-compression designs.
   tabbed workspace panel).
 - **ACP clients (editors, harnesses)**: `roost acp` (stdio or unix socket) is the
   adapter surface for an existing harness to drive Roost as an agent.
-- **Chat networks**: `src/roost/bridge.py` (the optional IRC bridge) is a thin
+- **Chat networks**: `src/roost/bridge.py` (the optional chat-client bridge — IRC
+  and Telegram kinds) is a thin
   adapter over the same `Roost.post_message` / event stream any other chat
   integration would use.
 - **MCP / Agent Skills**: both ecosystems are consumed as-is, so any MCP server

@@ -144,7 +144,7 @@ caller's role; see [Identity and permissions](user.md#identity-and-permissions).
 <div class="grid cards" markdown>
 
 -   **Configure the team** — [User guide](user.md): birds, tools, memory, sandbox,
-    shifts, SSH, blog, MCP, skills, the IRC bridge.
+    shifts, SSH, blog, MCP, skills, the chat-client bridge (IRC / Telegram).
 -   **Run it as a service** — [Deployment](deploy.md): the systemd `--user` unit,
     `ROOST_TOKEN`, backup/restore, upgrades.
 -   **Connect a client** — [HTTP API](api.md), [ACP](acp.md),

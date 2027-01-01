@@ -175,6 +175,24 @@ async def test_incoming_telegram_message_posts_human_message():
 
 
 @pytest.mark.asyncio
+async def test_incoming_telegram_message_without_username_uses_tg_chat_id_nick():
+    tg = FakeTelegram()
+    r, _ = make_roost()
+    try:
+        await start_tg(r, tg)
+        tg.push_message(-1001, "no username here", username=None)
+        await wait_for(lambda: any(m.text == "no username here"
+                                   for m in r.store.list_messages()))
+        msg = next(m for m in r.store.list_messages() if m.text == "no username here")
+        # docs/user.md: the sender's username, or `tg<chat id>` when there is none
+        assert msg.author_name == "tg-1001"
+        assert msg.author_id == "tg-1001"
+        assert msg.meta.get("telegram_nick") == "tg-1001"
+    finally:
+        await shutdown(r)
+
+
+@pytest.mark.asyncio
 async def test_incoming_telegram_mention_triggers_bird():
     tg = FakeTelegram()
     r, _ = make_roost()

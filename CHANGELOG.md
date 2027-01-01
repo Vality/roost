@@ -2,6 +2,32 @@
 
 ## [Unreleased]
 
+### Added — web app parity with the Paseo plugin (#174)
+
+- The `/app` single-page app now covers the Paseo plugin's screens: **Workspaces**
+  (list + add/edit/delete form wired to `POST/PUT/DELETE /api/workspaces`, edits
+  `roost.yaml`), **Shifts** (active/policy header, per-shift cards, vote tally,
+  "Set active"), **SSH** (host list + pending requests with Approve/Deny), **Blog**
+  (status/counts + entry cards + Approve), **Setup** (team-builder interview:
+  Start/Save/Cancel, answer box → steward reply), **Health** (overall ok/running/mode
+  line + per-bird cards reading `bird_id`/state/model/cooldown, click a bird in the
+  Room sidebar to read its notes) and **Settings** (per-user name/theme/channel,
+  mission/mode for operators). Drafts persist in `localStorage` (`web/drafts.js`) for
+  the room composer, new-task title and setup answer. Front-end only (`web/`), no API
+  changes. Tests: `tests/test_webapp.py` (incl.
+  `test_health_view_reads_the_fields_the_api_actually_returns`,
+  `test_webapp_js_wires_slice3_features`).
+
+### Fixed — composer: 🔒 refusals in `#composer-err`; command replies no longer duplicated (#209/#210/#211)
+
+- The composer discarded the API `{reply}` on a refused send, so clicking send looked
+  like a silent no-op. It now keeps the reply: only a 🔒 refusal (e.g. anonymous viewer
+  is read-only) goes in `#composer-err`; a `!command` ack is already posted to the feed
+  as a system message and is no longer rendered red as well. `#composer-err` carries the
+  `composer-err` class alongside `err` so the `.composer-err` padding rule applies.
+  Tests: `test_composer_surfaces_the_api_reply_on_refusal`,
+  `test_composer_err_element_carries_the_composer_err_class`.
+
 ### Added — `sandbox.bind_paths` (host paths bound into the sandbox)
 
 - `sandbox.bind_paths: [<path>, ...]` bind-mounts host paths read-write at the same path

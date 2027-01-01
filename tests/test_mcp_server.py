@@ -78,6 +78,38 @@ def _json(res):
     return json.loads(res.content[0].text)
 
 
+# --- the registered tool surface == the docs table (#196) -------------------------------
+
+
+@pytest.mark.asyncio
+async def test_registered_tools_match_the_docs_table():
+    """Every registered tool is documented in docs/mcp-server.md's Tools table and vice versa.
+
+    Set equality, so a dropped tool (undocumented by omission) and a new tool added
+    without a docs row both go red — the table cannot drift from the code.
+    """
+    import re
+    from pathlib import Path
+
+    srv = build_server(RoostClient("http://roost"))
+    registered = {t.name for t in await srv.list_tools()}
+
+    doc = Path(__file__).resolve().parents[1] / "docs" / "mcp-server.md"
+    lines = doc.read_text().splitlines()
+    start = lines.index("## Tools")
+    documented: set[str] = set()
+    for line in lines[start:]:
+        if not line.startswith("|"):
+            continue
+        cell = line.strip("|").split("|")[0]  # the Tool column
+        for part in cell.split("/"):          # paired row: `roost_birds` / `roost_bird`
+            documented.update(re.findall(r"`([^`]+)`", part))
+
+    assert registered == documented
+    # the four tools the round trip never names (they used to vanish with the suite green)
+    assert {"roost_bird", "roost_birds", "roost_roost_info", "roost_task_update"} <= registered
+
+
 # --- full MCP round trip against the real API ------------------------------------------
 
 

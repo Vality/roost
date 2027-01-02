@@ -88,6 +88,11 @@ class BudgetConfig(BaseModel):
     recent_pct: float = 0.30
     # when the verbatim zone overflows, how many recent messages stay verbatim
     keep_verbatim: int = 20
+    # share of the budget reserved for the bird's own recent turns ("your recent turns")
+    turn_digest_pct: float = 0.06
+    # how many of the bird's previous activations to show as a digest (0 = off: the
+    # prompt is exactly as without turn digests)
+    turn_digest_turns: int = 3
 
 
 class MemoryConfig(BaseModel):

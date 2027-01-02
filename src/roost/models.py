@@ -241,6 +241,28 @@ class Note:
 
 
 @dataclass
+class TurnDigest:
+    """A small structured digest of one bird's activation (its "previous turn").
+
+    Written when an activation ends and rendered back into the bird's next prompt as
+    immediate context ("your recent turns"): why it woke, what it did (tools, posts,
+    task changes, errors) and where it left off."""
+
+    id: int | None = None
+    bird_id: str = ""
+    ts: str = field(default_factory=utcnow)
+    trigger: str = ""            # why it woke: nudge | mentioned | human | command | start
+    outcome: str = "done"        # done | yielded | timeout | max_turns | error | ...
+    turns: int = 0               # model turns in the activation
+    tool_calls: int = 0          # tool calls made
+    tools: list[str] = field(default_factory=list)       # distinct tool names (bounded)
+    posts: list[str] = field(default_factory=list)       # short excerpts of what it posted
+    task_changes: list[str] = field(default_factory=list)  # e.g. "task_update #12 -> done"
+    next_step: str = ""          # where it left off / what it intends next
+    error: str | None = None
+
+
+@dataclass
 class Project:
     """A project on the roost's task board that tasks belong to."""
 

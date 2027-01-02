@@ -19,7 +19,7 @@ from typing import Any
 
 from .config import RoostConfig
 from .memory import MemoryManager
-from .models import ChatMessage, ContentBlock, Message, parse_ts
+from .models import ChatMessage, ContentBlock, Message, TurnDigest, parse_ts
 from .store import Store
 from .summaries import SummaryManager
 
@@ -607,6 +607,53 @@ class ContextBuilder:
             return ""
         return "--- new since your last activation ---\n" + "\n".join(lines)
 
+    # --- your recent turns: per-bird turn digests -----------------------------------------
+
+    @staticmethod
+    def _digest_block(d: TurnDigest) -> str:
+        """One activation digest rendered for the prompt (deterministic, bounded)."""
+        stamp = f"{d.ts[:10]} {d.ts[11:16]}Z" if len(d.ts) >= 16 else (d.ts or "?")
+        head = [f"[{stamp}] woke: {d.trigger or 'nudge'}", f"outcome: {d.outcome or 'done'}"]
+        if d.turns or d.tool_calls:
+            head.append(f"{d.turns} turns, {d.tool_calls} tool calls")
+        if d.error:
+            head.append("error: " + " ".join(str(d.error).split())[:140])
+        lines = [" · ".join(head)]
+        if d.tools:
+            lines.append("  used: " + ", ".join(d.tools[:12]))
+        if d.task_changes:
+            lines.append("  board: " + "; ".join(d.task_changes[:8]))
+        for post in (d.posts or [])[:3]:
+            lines.append('  posted: "' + " ".join(str(post).split())[:200] + '"')
+        if d.next_step:
+            lines.append("  next step: " + " ".join(str(d.next_step).split())[:280])
+        return "\n".join(lines)
+
+    def turn_digest_zone(self, bird_id: str, max_turns: int, max_tokens: int) -> str:
+        """A bird's own previous turns as immediate context ("your recent turns").
+
+        Reads the last `max_turns` TurnDigest rows for this bird (written at the end of
+        each activation by the runner), oldest first. Deterministic, no model call.
+        `max_turns <= 0` (config `budget.turn_digest_turns: 0`) = off → "". Under the
+        token budget the oldest digests are dropped whole (never cut mid-digest).
+        """
+        if max_turns <= 0 or max_tokens <= 0:
+            return ""
+        try:
+            digs = self.store.list_turn_digests(bird_id, limit=int(max_turns))
+        except Exception:
+            return ""
+        if not digs:
+            return ""
+        blocks = [self._digest_block(d) for d in digs]
+        header = (f"--- your recent turns ({len(blocks)}, oldest first; your own digest of "
+                  f"what you did on your last activations) ---")
+        while blocks and count_tokens(header + "\n" + "\n".join(blocks)) > max_tokens:
+            blocks.pop(0)
+        if not blocks:
+            return ""
+        return header + "\n" + "\n".join(blocks)
+
     # --- build --------------------------------------------------------------------------
 
     def build(self, bird_id: str, trigger: str, now: datetime | None = None,
@@ -675,8 +722,16 @@ class ContextBuilder:
             blog_text = ""
         blog_tokens = count_tokens(blog_text)
 
+        # the bird's own previous turns (digests written at the end of each activation)
+        digest_turns = int(getattr(b, "turn_digest_turns", 0) or 0)
+        digest_text = ""
+        if digest_turns > 0:
+            digest_text = self.turn_digest_zone(bird_id, digest_turns,
+                                                max(40, int(budget * getattr(b, "turn_digest_pct", 0.06))))
+        digest_tokens = count_tokens(digest_text)
+
         local_budget = max(0, remaining - sum_tokens - notes_tokens - mem_tokens - tasks_tokens
-                           - hint_tokens - blog_tokens)
+                           - hint_tokens - blog_tokens - digest_tokens)
         # never let local context alone exceed recent_pct of the whole budget?
         # recent_pct is a floor-share guide: the verbatim zone is capped inside
         # local_context; the rest of the budget can be used by compressed tiers.
@@ -703,6 +758,10 @@ class ContextBuilder:
             bundle_parts.append("Conversation so far (oldest → newest):\n" + local_text)
         if hint_text:
             bundle_parts.append(hint_text)
+        # your recent turns: per-bird digests of the previous activations — per-activation
+        # changing, so it sits at the tail (rate-of-change order), before new-since/state.
+        if digest_text:
+            bundle_parts.append(digest_text)
         # #179: new-since-your-last-activation (new human messages + board diff), placed
         # last right before the volatile state line.
         new_since_text = self.new_since_text(bird_id, channel, now)
@@ -737,6 +796,7 @@ class ContextBuilder:
         breakdown = {"system": sys_tokens, "summaries": sum_tokens, "notes": notes_tokens,
                      "memory": mem_tokens, "tasks": tasks_tokens, "hint": hint_tokens,
                      "blog": blog_tokens, "new_since": count_tokens(new_since_text),
+                     "turn_digest": digest_tokens,
                      "local": count_tokens(local_text), "trigger": trigger_tokens,
                      **{f"bucket_{k}": v for k, v in bucket_tokens.items()}}
         return BuiltContext(system=system, messages=messages, tokens=tokens, budget=budget,
@@ -745,6 +805,7 @@ class ContextBuilder:
                                        "notes": notes_text, "memory": mem_text,
                                        "tasks": tasks_text, "hint": hint_text,
                                        "blog": blog_text, "new_since": new_since_text,
+                                       "turn_digest": digest_text,
                                        "trigger": trigger})
 
 

@@ -101,6 +101,8 @@ budget:
   notes_pct: 0.08
   recent_pct: 0.30           # max share of the local-context budget the verbatim zone may use
   keep_verbatim: 20          # recent messages kept verbatim before tiered compression
+  turn_digest_pct: 0.06      # share of the prompt budget for the bird's own recent turns
+  turn_digest_turns: 3       # how many previous activations to show (0 = off)
 
 memory:
   half_life_hours: 168       # 7 days — strength halves every half-life without access
@@ -363,6 +365,15 @@ mission is the standing direction, the board is the concrete work.
   `local` and one-shot hint sit at the tail).
 - **Compressed tiers are anchored to absolute epochs** (a 15-minute wall for the
   `short` tier), so bucket texts stay stable between activations inside the same epoch.
+- **"Your recent turns"** — at the end of every activation a small digest is persisted
+  per bird (`turn_digests` table): why it woke (trigger), outcome, turns and tool calls,
+  tools used, task-board changes, what it posted, and where it left off / next step. On
+  the next activation the last `budget.turn_digest_turns` digests (default 3) are
+  rendered into the prompt as `--- your recent turns ---` within
+  `budget.turn_digest_pct` of the budget (oldest digests dropped whole when tight;
+  `turn_digest_turns: 0` turns the feature off and leaves the prompt exactly as before).
+  Deterministic/extractive — no model call. It sits at the tail of the bundle (after the
+  feed, before new-since and the live state line), so the cacheable prefix is untouched.
 
 ## Identity and permissions
 

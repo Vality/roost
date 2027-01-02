@@ -19,6 +19,7 @@ from .models import (
     Project,
     Summary,
     Task,
+    TurnDigest,
     utcnow,
 )
 
@@ -182,6 +183,22 @@ CREATE TABLE IF NOT EXISTS task_notes (
 );
 CREATE INDEX IF NOT EXISTS idx_task_notes_task ON task_notes(task_id);
 
+CREATE TABLE IF NOT EXISTS turn_digests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bird_id TEXT NOT NULL,
+    ts TEXT NOT NULL DEFAULT '',
+    trigger TEXT NOT NULL DEFAULT '',
+    outcome TEXT NOT NULL DEFAULT 'done',
+    turns INTEGER NOT NULL DEFAULT 0,
+    tool_calls INTEGER NOT NULL DEFAULT 0,
+    tools_json TEXT NOT NULL DEFAULT '[]',
+    posts_json TEXT NOT NULL DEFAULT '[]',
+    tasks_json TEXT NOT NULL DEFAULT '[]',
+    next_step TEXT NOT NULL DEFAULT '',
+    error TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_turn_digests_bird_ts ON turn_digests(bird_id, ts);
+
 CREATE TABLE IF NOT EXISTS usage (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ts TEXT NOT NULL,
@@ -203,7 +220,8 @@ CREATE INDEX IF NOT EXISTS idx_usage_bird ON usage(bird_id);
 # v3: adds the `projects` table and `tasks.project` (default 'general').
 # v4: adds `projects.workspace` (nullable ref to a WorkspaceConfigModel id; #188).
 # v5: adds `projects.room` (nullable channel id; the project's room; #188 slice 3).
-SCHEMA_VERSION = 5
+# v6: adds the `turn_digests` table (per-bird activation digests, "your recent turns").
+SCHEMA_VERSION = 6
 
 # Every non-primary-key column declared in SCHEMA, written out by hand so that
 # `_migrate_locked` can add any column an older database is missing.
@@ -744,6 +762,60 @@ class Store:
             params.append(limit)
         return [Note(id=r["id"], bird_id=r["bird_id"], ts=r["ts"], text=r["text"],
                      tags=json.loads(r["tags"]) if r["tags"] else []) for r in self._query(sql, params)]
+
+    # --- turn digests: per-bird activation digests ("your recent turns") -----------------
+
+    #: keep at most this many digests per bird (bounded store; oldest pruned)
+    TURN_DIGEST_KEEP = 20
+
+    def add_turn_digest(self, d: TurnDigest) -> TurnDigest:
+        cur = self._exec(
+            "INSERT INTO turn_digests(bird_id,ts,trigger,outcome,turns,tool_calls,"
+            "tools_json,posts_json,tasks_json,next_step,error) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (d.bird_id, d.ts, (d.trigger or "")[:120], (d.outcome or "done")[:40],
+             int(d.turns or 0), int(d.tool_calls or 0),
+             json.dumps(list(d.tools or [])[:20]),
+             json.dumps([str(x)[:240] for x in (d.posts or [])[:6]]),
+             json.dumps([str(x)[:160] for x in (d.task_changes or [])[:10]]),
+             (d.next_step or "")[:400], (d.error or None)),
+        )
+        d.id = cur.lastrowid
+        self.prune_turn_digests(d.bird_id)
+        return d
+
+    def _row_to_turn_digest(self, r: sqlite3.Row) -> TurnDigest:
+        def _lst(raw: Any) -> list[str]:
+            try:
+                v = json.loads(raw or "[]")
+                return [str(x) for x in v] if isinstance(v, list) else []
+            except Exception:
+                return []
+        return TurnDigest(id=r["id"], bird_id=r["bird_id"], ts=r["ts"], trigger=r["trigger"],
+                          outcome=r["outcome"], turns=int(r["turns"] or 0),
+                          tool_calls=int(r["tool_calls"] or 0), tools=_lst(r["tools_json"]),
+                          posts=_lst(r["posts_json"]), task_changes=_lst(r["tasks_json"]),
+                          next_step=r["next_step"] or "", error=r["error"])
+
+    def list_turn_digests(self, bird_id: str, limit: int | None = None) -> list[TurnDigest]:
+        """A bird's turn digests, oldest first; `limit` keeps the newest N."""
+        if limit is not None and limit <= 0:
+            return []
+        if limit:
+            sql = ("SELECT * FROM turn_digests WHERE bird_id=? ORDER BY id DESC LIMIT ?")
+            rows = list(reversed(self._query(sql, (bird_id, int(limit)))))
+        else:
+            rows = self._query("SELECT * FROM turn_digests WHERE bird_id=? ORDER BY id ASC",
+                               (bird_id,))
+        return [self._row_to_turn_digest(r) for r in rows]
+
+    def prune_turn_digests(self, bird_id: str, keep: int | None = None) -> int:
+        """Drop a bird's oldest digests beyond `keep` (bounded store)."""
+        keep = self.TURN_DIGEST_KEEP if keep is None else max(0, int(keep))
+        cur = self._exec(
+            "DELETE FROM turn_digests WHERE bird_id=? AND id NOT IN "
+            "(SELECT id FROM turn_digests WHERE bird_id=? ORDER BY id DESC LIMIT ?)",
+            (bird_id, bird_id, keep))
+        return cur.rowcount or 0
 
     # --- background tasks -----------------------------------------------------------------
 

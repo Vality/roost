@@ -77,7 +77,7 @@ def test_old_store_is_migrated_with_default_project(tmp_path):
     conn.commit()
     conn.close()
     s = Store(path)
-    assert s.schema_version() == 5
+    assert s.schema_version() == 6
     assert "tasks.project" in s.migrated_columns
     old = s.list_tasks()[0]
     assert old.title == "legacy task" and old.project == "general"

@@ -22,6 +22,7 @@ from .models import (
     ModelRequest,
     ModelTurn,
     ToolResult,
+    TurnDigest,
     utcnow,
 )
 from .providers import ProviderError, ProviderRouter
@@ -402,6 +403,9 @@ class AgentRunner:
         # and the activation ran to the 10-turn cap (562 s).
         malformed_total = 0
         malformed_nudged = False
+        # turn-digest collectors: what this activation did, for the bird's next prompt
+        tools_seen: list[str] = []
+        task_changes: list[str] = []
         # owner directive: think blocks are passed through to the client only when the
         # bird has thinking enabled; the full reasoning text always goes to the event log.
         include_thinking = bool(thinking) and thinking not in ("off", "")
@@ -581,6 +585,10 @@ class AgentRunner:
                 else:
                     await self._emit_activity("tool_call", bird_id, tool=tc.name, args=tc.arguments)
                     result = await self.tools.execute(tc.name, tc.arguments, tool_ctx)
+                if tc.name not in tools_seen:
+                    tools_seen.append(tc.name)
+                if result.ok and tc.name in _TASK_TOOLS:
+                    task_changes.append(_task_change_line(tc.name, tc.arguments, result.data))
                 if not result.ok:
                     # telemetry (31 Dec tool audit): a per-call failure record so the
                     # tool-error rate can be measured (kind='tool_error', tool+error)
@@ -738,6 +746,18 @@ class AgentRunner:
                       f"`!resume {bird_id}` / `!clear {bird_id}`.")
             await self._post_system(channel, notice)
         await self._set_state(bird_id, **updates)
+        # per-bird turn digest ("your recent turns" in the next prompt): why it woke,
+        # what it did (tools, posts, task changes, errors), where it left off.
+        try:
+            self.store.add_turn_digest(TurnDigest(
+                bird_id=bird_id, trigger=inp.reason or "nudge", outcome=res.outcome,
+                turns=res.turns, tool_calls=res.tool_calls, tools=tools_seen,
+                posts=[m.text for m in posts_this_activation if m.text],
+                task_changes=task_changes,
+                next_step=(res.text or yield_reason or "").strip()[:400],
+                error=(res.error[:240] if res.error else None)))
+        except Exception:
+            log.exception("turn digest write failed")
         # stamp the wall time before accounting so usage/events carry a real duration
         res.duration_ms = int((time.monotonic() - started) * 1000)
         # token accounting per activation (for /api/metrics and `roost usage`)
@@ -820,6 +840,24 @@ _PLAN_ANNOUNCE_RE = re.compile(
 #: (the tool's own "needs `x`" validation), as opposed to a real runtime failure
 _MALFORMED_ARGS_RE = re.compile(
     r"^(?:[a-z_]+ needs [`(]|[a-z_]+ needs at least one of|yield needs |arguments must be )")
+
+
+#: task-board tools whose successful calls become a one-line entry in the turn digest
+_TASK_TOOLS = ("task_add", "task_update", "task_note", "task_delete")
+
+
+def _task_change_line(name: str, args: Any, data: Any) -> str:
+    """One compact entry for the turn digest, e.g. `task_update #12 -> done`."""
+    tid = None
+    if isinstance(args, dict):
+        tid = args.get("id")
+    if tid is None and isinstance(data, dict):
+        tid = data.get("task_id") or data.get("id")
+    if tid is None:
+        return name
+    if name == "task_update" and isinstance(args, dict) and args.get("status"):
+        return f"task_update #{tid} -> {str(args['status'])[:20]}"
+    return f"{name} #{tid}"
 
 
 def _is_malformed_args_error(error: str | None) -> bool:

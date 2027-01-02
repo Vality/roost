@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Added — per-bird turn digests: "your recent turns" in the prompt
+
+- Each activation now persists a small structured digest per bird (`turn_digests`
+  table, schema v6): trigger, outcome, turns/tool calls, tools used, task-board changes,
+  messages posted, and where it left off / next step. On its next activation the bird
+  sees the last `budget.turn_digest_turns` digests (default 3) rendered as
+  `--- your recent turns ---` within `budget.turn_digest_pct` (default 0.06) of the
+  prompt budget — deterministic/extractive, no model call. Placed at the tail of the
+  bundle (after the feed, before new-since and the live state line) to keep the
+  prefix cache stable. `turn_digest_turns: 0` disables it (prompt unchanged).
+  Tests: `tests/test_turn_digest.py` (store round-trip/prune, written on activation end,
+  injected next activation, N-turn cap, budget truncation, disabled config, ordering).
+
 ### Added — web app parity with the Paseo plugin (#174)
 
 - The `/app` single-page app now covers the Paseo plugin's screens: **Workspaces**

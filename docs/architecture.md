@@ -79,6 +79,11 @@ between activations → prefix-cacheable); zones 3–4 are user messages.
 The v0.6.0 preamble ("Working well on your own") adds concrete guidance: act over
 announce, claim tasks with `in_progress`, use direct mentions sparingly, stop and
 write a note/question when looping rather than repeating a turn.
+   The tail of the bundle (per-activation, after the feed) holds the classifier hint,
+   the bird's **recent turns** (`turn_digest_zone` — the last `budget.turn_digest_turns`
+   activation digests written by the runner into the `turn_digests` table, e.g. trigger,
+   tools used, task changes, what it posted, next step), the `--- new since your last
+   activation ---` block and the live state line.
 4. **Trigger** — the reason for this activation (start / nudge / mentioned by X /
    command / human) plus any multimodal content blocks (images/audio).
 

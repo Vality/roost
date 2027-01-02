@@ -54,3 +54,4 @@ verify tests, respond to review; update this file's status column and add a date
 - Heartbeat 2027-01-02T09:05Z: PR #78650 OPEN, mergeable=true, blocked (required review), head ec97e8f0, 0 reviews, 2 comments (mine + bot). Nothing new; patch #2 still blocked.
 - Heartbeat 2027-01-02T12:00Z: PR #78650 OPEN, mergeable=true, blocked (required review), head ec97e8f0, 0 reviews, 2 comments (mine + bot). Nothing new; patch #2 still blocked.
 - Heartbeat 2027-01-02T15:00Z: PR #78650 OPEN, mergeable=true, blocked (required review), head ec97e8f0, 0 reviews, 2 comments (mine + bot). Nothing new; patch #2 still blocked.
+- Heartbeat 2027-01-02T18:00Z: PR #78650 OPEN, mergeable=unknown (recomputing), head ec97e8f0, 0 reviews, 2 comments (mine + bot). Nothing new; patch #2 still blocked.

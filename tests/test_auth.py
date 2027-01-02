@@ -387,3 +387,48 @@ async def test_login_password_never_reaches_the_event_log():
     # the redacted rest is what got logged
     evs = [e for e in r.store.list_events(limit=50) if e.get("kind") == "command"]
     assert any(e.get("data", {}).get("rest") == "[redacted]" for e in evs)
+
+
+# --- conftest ambient-env pin -----------------------------------------------------------
+
+_OPERATOR_KEY_ENV_VARS = ("ROOST_TOKEN", "ROOST_OPERATOR_KEY", "ROOST_BOOTSTRAP_SECRET")
+
+
+def test_conftest_clears_ambient_operator_key_env_vars():
+    """Pin tests/conftest.py's autouse fixture that clears the operator-key env vars.
+
+    The roost exports ROOST_TOKEN into every bird's shell, and ServerConfig.resolved_token()
+    falls back to it, so without the conftest fixture the login/enrolment tests take the
+    "operator key configured" path and fail. This asserts the fixture ran (all three vars
+    absent inside a test) and is non-vacuous even in a clean shell: a nested pytest is
+    spawned with all three vars set in its environment, and the child test must still see
+    them absent. Deleting the conftest fixture makes the child assertion fail.
+    """
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    for var in _OPERATOR_KEY_ENV_VARS:
+        assert var not in os.environ, f"{var} leaked into the test process (conftest fixture missing?)"
+
+    tests_dir = Path(__file__).resolve().parent
+    # The child must live beside tests/conftest.py: pytest discovers conftest.py by walking
+    # up from the test file's directory, so a file in tmp_path would never see the fixture.
+    child = tests_dir / f"_child_env_pin_{os.getpid()}.py"
+    child.write_text(
+        "import os\n"
+        "def test_child_sees_cleared_env():\n"
+        f"    for var in {_OPERATOR_KEY_ENV_VARS!r}:\n"
+        "        assert var not in os.environ, f'{var} not cleared by conftest'\n"
+    )
+    env = dict(os.environ)
+    for var in _OPERATOR_KEY_ENV_VARS:
+        env[var] = "polluted-value"
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-o", "addopts=", str(child)],
+            capture_output=True, text=True, env=env, cwd=str(tests_dir.parent),
+        )
+    finally:
+        child.unlink(missing_ok=True)
+    assert proc.returncode == 0, proc.stdout + proc.stderr

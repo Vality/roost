@@ -182,10 +182,12 @@ done / 4 partial / 1 missing; v0.3.0 closed the hardening partials, v0.4.0 sandb
   `shift_queue_max`, `ssh.default_approval_seconds` via `!ssh approve <id> default`;
   `sandbox.bwrap_bind_mode` removed); regression tests in
   `tests/test_sprint7_dead_config.py`. No TODO/FIXME markers in `src/`.
-- **Tests** — 336 non-live + 12 live by v0.9.0, 25 test files (v0.7.0 added
-  `tests/test_bridge.py` 19 and `tests/test_sprint5_extensibility.py` 13; v0.8.0
-  added `tests/test_sprint6_persistence.py` 20 and `tests/test_sprint6_resilience.py`
-  10; v0.9.0 adds `tests/test_sprint7_dead_config.py` 7). `ruff` clean; plugin
+- **Tests** — a non-live suite plus 12 live tests in `tests/test_live.py`; the
+  totals drift as tests are added, so run `pytest --collect-only` for the current
+  count (see Row 33). Per-version additions: v0.7.0 added `tests/test_bridge.py` 19
+  and `tests/test_sprint5_extensibility.py` 13; v0.8.0 added
+  `tests/test_sprint6_persistence.py` 20 and `tests/test_sprint6_resilience.py` 20;
+  v0.9.0 adds `tests/test_sprint7_dead_config.py` 7. `ruff` clean; plugin
   `tsc --noEmit` clean.
 
 ## Gaps ranked — as of v0.2.0, all closed by v0.9.0
